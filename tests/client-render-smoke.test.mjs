@@ -244,9 +244,15 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
     assert.match(src, /onClose: \(\) => setOpen\(false\)/, '面板关闭回调复位 open（重开前提）')
     assert.match(src, /onClick: \(\) => \{\s*try \{\s*ensureCss\(\);\s*setOpen\(true\);/, '入口点击置 open（重开入口）')
     assert.match(src, /const panel = open && canPortal\s*\?/, '面板仅由 open 状态条件挂载（无遗留容器；\\s* 允许排版换行，源锚不依赖格式）')
+    // B1 故障隔离守卫（评审 S-2）：边界必须直接包住面板；边界在日志失败时仍须关闭面板（评审 B-2）
+    assert.match(src, /h\(PanelBoundary,\s*\{\s*onError:[^}]*\},\s*h\(MarketPanel/, '边界直接包住 MarketPanel（崩溃不穿透到宿主；\\s* 容许换行）')
+    assert.match(src, /static getDerivedStateFromError\(\)/, '边界实现 getDerivedStateFromError（渲染崩溃的捕获入口）')
+    assert.match(src, /componentDidCatch\(error\)\s*\{[\s\S]*?try\s*\{[\s\S]*?console\.error\([\s\S]*?\}\s*catch[\s\S]*?\}\s*if \(typeof this\.props\.onError === "function"\) this\.props\.onError\(\);\s*\}/, '边界 componentDidCatch：日志在 try 中，onError 位于 try/catch 之后无条件执行（容许注释；日志失败不阻断关闭）')
     // S4：createPortal 缺席时必须告警（否则“点击无反应、零报错”的静默失败回归）；只告警一次（模块级标记）
-    assert.match(src, /let portalWarned = false;/, '告警标记为模块级（入口多次挂载也只告警一次）')
-    assert.match(src, /if \(!canPortal && !portalWarned\) \{\s*portalWarned = true;\s*console\.warn\("\[dsh-m\] 宿主 react-dom 不提供 createPortal/, 'createPortal 缺席时告警一次')
+    // 作用域判据（S-3）：标记须恰好声明一次，且位于 MarketEntry 之前（组件内声明每次渲染重置，告警失效）
+    assert.equal(src.split('let portalWarned = false;').length - 1, 1, '告警标记恰好声明一处（出现次数语义）')
+    assert.ok(src.indexOf('let portalWarned = false;') < src.indexOf('function MarketEntry('), '告警标记为模块级（先于 MarketEntry 声明，入口多次挂载也只告警一次）')
+    assert.match(src, /if \(!hasPortal && !portalWarned\) \{\s*portalWarned = true;\s*console\.warn\("\[dsh-m\] 宿主 react-dom 不提供 createPortal/, 'createPortal 缺席时告警一次（条件仅针对 createPortal，不误指 document.body）')
     assert.match(stylesSrc, /\.dshm-chips\.dshm-chips-clip\.dshm-chips-gutter\.dshm-chips-reserve\{padding-right:calc\(var\(--dshm-clip-gutter,96px\) \+ 60px\)\}/, '社区区 +N/筛选右侧槽不被 gutter 覆盖')
     assert.match(zoneChipsSrc, /const moreLeft = geom \? geom\.lastVisRight \+ 6 : 0;/, '+N 动态紧贴末可见 chip，而非固定在筛选旁')
     assert.match(zoneChipsSrc, /const moreHeight = geom \? geom\.lastVisHeight/, '+N 框高来自最后可见分类的实测高度')

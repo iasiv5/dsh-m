@@ -924,7 +924,13 @@ class PanelBoundary extends React.Component {
     return { failed: true };
   }
   componentDidCatch(error) {
-    console.error("[dsh-m] 市场面板渲染失败（已关闭面板，入口保持可用）:", error);
+    // 关闭面板是边界的职责，不能依赖日志成功：日志失败（如 console 本身抛错）也必须让 onError 执行，
+    // 否则异常继续上抛会卸掉宿主（B1 失效类别，评审 B-2）
+    try {
+      console.error("[dsh-m] 市场面板渲染失败（已关闭面板，入口保持可用）:", error);
+    } catch {
+      /* 日志失败不得阻断关闭 */
+    }
     if (typeof this.props.onError === "function") this.props.onError();
   }
   render() {
@@ -944,8 +950,10 @@ function MarketEntry(props) {
   const rail = !(props && props.wide);
   // createPortal 缺席（极旧宿主）时不渲染面板——入口仍可见，不抛错；但要告警一次，避免“点击无反应、零报错”的静默失败（S4）
   const rdom = rd && rd.default && typeof rd.default.createPortal === "function" ? rd.default : rd;
-  const canPortal = rdom && typeof rdom.createPortal === "function" && typeof document !== "undefined" && document.body;
-  if (!canPortal && !portalWarned) {
+  // 告警只针对 createPortal 缺席（与 document.body 缺失区分，避免文案误指 createPortal）
+  const hasPortal = !!(rdom && typeof rdom.createPortal === "function");
+  const canPortal = hasPortal && typeof document !== "undefined" && document.body;
+  if (!hasPortal && !portalWarned) {
     portalWarned = true;
     console.warn("[dsh-m] 宿主 react-dom 不提供 createPortal，市场面板无法挂载（入口可见但点击不会打开面板）");
   }
