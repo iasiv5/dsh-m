@@ -41,18 +41,29 @@ describe('host.ts 接线（S5）：/dshm 路由声明 auth 并转发 peer', () =
     assert.equal(dshm.auth, 'required', '/dshm 必须声明 auth:required，否则准入分支不可达')
   })
 
-  // 注意（如实说明）：本条只断言 handler 接受第三参数且不抛错，不能证明 peer 真的被转发到 handleApi。
-  // 转发的端到端正确性由 B1 完整序列验证（准入后面板可打开）覆盖；可观测地单测这一跳需要把转发提为可替换注入点，超出本条范围。
-  it('handler 接受第三参数 peer 而不抛错（弱断言：不证明转发，转发见 B1 端到端）', async () => {
+  // S-1 强断言（转发的可观测守卫）：GET 经准入 peer 通过准入后，在方法检查得 405；
+  // 无 peer 则在准入检查 fail-closed 得 403。若 handler 丢弃 peer，带 peer 的 GET 会变成 403，本断言即红。
+  it('准入 peer 被转发：带 peer 的 GET 得 405（过准入），无 peer 得 403（fail-closed）', async () => {
     const { apply } = await import('../lib/host.js')
     const { ctx, routes } = makeCtx()
     try { apply(ctx, {}) } catch (e) { void e }
     const dshm = routes.find((r) => r.path === '/dshm')
     assert.ok(dshm, '/dshm 路由必须被注册')
-    // 用一个假 req/res 调用 handler，并附带 peer：handler 不得因签名变化而丢弃 peer
-    const req = { headers: {}, method: 'POST', url: '/dshm', on() {}, once() {} }
-    const res = { writeHead() {}, end() {}, once() {} }
-    const peer = { id: 'probe-peer' }
-    assert.doesNotThrow(() => dshm.handler(req, res, peer), 'handler 必须接受第三参数而不抛错')
+    const call = (peer) => new Promise((resolve) => {
+      const req = { headers: { 'content-type': 'application/json' }, method: 'GET', url: '/dshm', on() {}, once() {}, resume() {} }
+      const res = {
+        statusCode: 0,
+        writeHead(code) { this.statusCode = code },
+        setHeader() {},
+        end(body) { clearTimeout(timer); resolve({ status: this.statusCode, body: String(body || '') }) },
+        once() {},
+      }
+      const timer = setTimeout(() => resolve({ status: -1, body: 'timeout' }), 2000)
+      dshm.handler(req, res, peer)
+    })
+    const withPeer = await call({ id: 'probe-peer' })
+    const withoutPeer = await call(undefined)
+    assert.equal(withPeer.status, 405, '带准入 peer 的 GET 必须过准入、在方法检查得 405（peer 被转发）')
+    assert.equal(withoutPeer.status, 403, '无 peer 的 GET 必须在准入检查 fail-closed 得 403')
   })
 })
