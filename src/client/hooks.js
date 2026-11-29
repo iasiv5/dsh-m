@@ -20,11 +20,17 @@ async function api(method, params, signal) {
   });
   // 框架层拒绝（alpha：纯文本 unauthorized/forbidden/503）不是 JSON：保留纯文本作为原因（S6），
   // 而不是退化成 “API 403” 把分流信息全部丢掉（issue #86 的 0.12.28 分流依赖这段文案）
+  // S-4：框架 HTTP 拒绝不带 Content-Type（运行时实测 fetch 得 null），判据为「无 Content-Type 或 text/plain」；
+  // text/html 代理页（如 413）与 “<” 开头的正文不展示，退化为 API <status>；非对象 JSON 不作为框架原文。
   const raw = await res.text().catch(() => "");
-  let data = {};
-  try { data = raw ? JSON.parse(raw) : {}; } catch { data = {}; }
+  let value = {};
+  let parsed = false;
+  try { value = raw ? JSON.parse(raw) : {}; parsed = true; } catch { value = {}; }
+  const data = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   if (!res.ok || data.ok === false) {
-    const frameworkReason = !data.error && raw && !raw.trim().startsWith("{") ? raw.trim().slice(0, 200) : "";
+    const ctype = (res.headers && typeof res.headers.get === "function" && res.headers.get("content-type")) || "";
+    const plainFramework = !parsed && raw.trim() !== "" && (ctype === "" || /^text\/plain\b/i.test(ctype)) && !raw.trimStart().startsWith("<") && raw.trim().length <= 200;
+    const frameworkReason = plainFramework ? raw.trim() : "";
     const err = new Error(data.error || frameworkReason || `API ${res.status}`);
     err.status = res.status;
     if (data && typeof data === "object" && data.issue) err.issue = data.issue; // IncompatibleError 结构化载体
@@ -41,7 +47,7 @@ async function api(method, params, signal) {
     if (data && typeof data === "object" && typeof data.failureClass === "string") err.failureClass = data.failureClass;
     throw err;
   }
-  return data;
+  return value;
 }
 
 function fmtDate(iso) {
