@@ -8,6 +8,16 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 0.12.28 兼容与修复：DSH 0.2.3 alpha 线接入（准入分支 + portal 面板）+ 面板故障隔离 + 客户端错误原因保留
+
+- **兼容**：DSH 0.2.3-alpha 系列删除了 `connection.requestRejection`，dsh-m 此前委派它判定信任，缺失时按设计 fail-closed，`/dshm` 全部 403，市场面板整体失效（issue #86 同源）。现在信任判定为三分支：宿主有 `requestRejection` 则原样委派（既有宿主线结果逐字不变）；宿主没有、但路由以 `auth: 'required'` 注册且本请求带框架准入 peer 时放行（框架已完成 Host/Origin/跨站与凭据检查，只有通过门禁的请求才带 peer）；两者都没有则仍 fail-closed（文案与 code 不变）。准入 peer 必须是对象，`null`/`false`/`0`/空串等假值一律 fail-closed。**不引入 `admit()`、不自写 Host/Origin 判断**（ADR-0005 0.12.28 追记）。
+- **面板挂载**：`0.2.3-alpha.3` 的客户端 `react-dom` 不再提供 `createRoot`/`render`，原命令式挂载静默失败（入口可见、点击无反应、无报错）。侧栏入口改为 `createPortal` 挂载面板；`createPortal` 缺席时面板不渲染、入口仍可见，并且告警一次（不再静默）。
+- **面板故障隔离**：面板与宿主共享 React 树（portal），面板渲染崩溃若无边界会卸掉宿主侧栏。现在面板外包了错误边界：崩溃时关闭面板、入口与宿主保持可用，可再次打开。同时修复面板在数据不完整（`installed.data.items` 缺失）时的渲染崩溃（防御性读取）。
+- **客户端错误原因保留**：框架层拒绝（alpha 线的纯文本 `unauthorized`/`forbidden`）此前被客户端显示为 `API 401/403`，分流信息全部丢失；现在保留框架原文作为错误原因，并把 HTTP 状态挂到错误上。dsh-m 自身的 JSON 错误与成功路径行为不变。
+- **测试**：`tests/host-api.test.mjs` 准入分支用例（准入放行 / 无 peer 仍 fail-closed / 假值 peer fail-closed / 对象 peer 放行 / 有 requestRejection 时 peer 不改变结果）；`tests/host-wiring.test.mjs` 新增（`/dshm` 以 `auth: 'required'` 注册）；`tests/hooks-api.test.mjs` 新增（`api()` 错误原因保留与成功路径）；`tests/client-render-smoke.test.mjs` 把挂载断言改为绑定新机制（重开路径、告警一次）。`scripts/verify-panel-mobile.mjs` 修复为可运行（原依赖已不存在的 UMD 与 `mountPanel`）。
+- **实测**：隔离环境下同一份改动在 DSH `0.2.2-rc.5`、`0.2.0-rc.1`（支持下限）、`0.2.3-alpha.2`、`0.2.3-alpha.3` 上验证：信任层（无 cookie 401 / 有 cookie 200 / 跨站 403）与面板（首次点击打开、数据完整、零报错）均通过；面板崩溃边界在持续崩溃下捕获并保留宿主，崩溃区间结束后可重开。
+- **兼容性**：`dshm` CLI 接口零变化；有 `requestRejection` 的宿主线（rc.5 及更早）信任结果与 0.12.27 逐字一致；真拒绝/401/405/400 响应不变。回退面：revert 本版本提交 + 版本递增。
+
 ### 0.12.27 修复：委派 fail-closed 与宿主真拒绝的报错区分——专用文案 + code（issue #86 沉淀）
 
 - **修复**：`/dshm` 入口的「委派 fail-closed」（connection 服务缺席或检查调用抛错）此前与宿主真拒绝共用同一 403 文案「请求未通过宿主信任检查（不可信 Host/Origin 或跨站）」，用户无法从报错分辨该修访问配置还是该查插件（issue #86 诊断沉淀：远程访问 authority 未声明是高频成因，fail-closed 分支则须翻服务日志才能分流）。现在委派不可用以专用文案「请求未通过宿主信任检查（宿主信任检查服务不可用，已按 fail-closed 全拒）」+ 结构化 `code: trust-delegation-unavailable` 区分。**fail-closed 判定不变**（仍 403 全拒；ADR-0005 追记：原「异常细节不外泄」收窄为「检查异常细节不外泄，委派不可用状态除外」，安全评估＝该状态可探测但栅栏仍全拒，无可利用信息增益；journal warn 文案不变，grep 口径不破）。
@@ -1163,6 +1173,16 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 ---
 
 ## English
+
+### 0.12.28 Compatibility & fixes: DSH 0.2.3 alpha line support (admission branch + portal panel) + panel fault isolation + client error reason preserved
+
+- **Compatibility**: the DSH 0.2.3-alpha series removed `connection.requestRejection`. dsh-m previously delegated trust checks to it; when it was absent the entry failed closed by design, so every `/dshm` call returned 403 and the marketplace panel broke entirely (issue #86 root). Trust checks are now three-branched: a host that provides `requestRejection` is delegated to unchanged (results on existing host lines are byte-for-byte identical); a host that does not, on a route registered with `auth: 'required'` and a request carrying the framework admission peer, passes through (the framework has already performed the Host/Origin/cross-site and credential checks, so only gated requests carry a peer); with neither, it still fails closed (message and code unchanged). An admission peer must be an object: `null`, `false`, `0`, empty string and similar falsy values fail closed. **No `admit()` is introduced and no Host/Origin logic is hand-written** (ADR-0005 0.12.28 addendum).
+- **Panel mounting**: the `0.2.3-alpha.3` client `react-dom` no longer provides `createRoot`/`render`, so the previous imperative mount failed silently (entry visible, click does nothing, no error). The sidebar entry now mounts the panel via `createPortal`; when `createPortal` is absent the panel is not rendered, the entry stays visible, and a warning is logged once (no longer silent).
+- **Panel fault isolation**: the panel shares the React tree with the host (portal), so an unhandled panel render crash would tear down the host sidebar. The panel is now wrapped in an error boundary: on a crash the panel closes, the entry and host stay usable, and it can be reopened. Also fixes a render crash when installed data is incomplete (`installed.data.items` missing), via a defensive read.
+- **Client error reason preserved**: framework-level rejections on the alpha line (plain-text `unauthorized`/`forbidden`) were shown by the client as `API 401/403`, losing all triage information; the framework text is now kept as the error reason and the HTTP status is attached to the error. dsh-m's own JSON errors and the success path are unchanged.
+- **Tests**: `tests/host-api.test.mjs` admission-branch cases (admitted pass-through / no peer still fails closed / falsy peer fails closed / object peer passes / with `requestRejection` the peer does not change the result); `tests/host-wiring.test.mjs` new (`/dshm` registered with `auth: 'required'`); `tests/hooks-api.test.mjs` new (`api()` error reason preservation and success path); `tests/client-render-smoke.test.mjs` mount assertions bound to the new mechanism (reopen path, warn once). `scripts/verify-panel-mobile.mjs` repaired to run again (it depended on a UMD build and a `mountPanel` that no longer exist).
+- **Verification**: an isolated run of this same change on DSH `0.2.2-rc.5`, `0.2.0-rc.1` (supported floor), `0.2.3-alpha.2` and `0.2.3-alpha.3` passed both the trust layer (no cookie 401 / cookie 200 / cross-site 403) and the panel (opens on first click, data complete, no errors); under a persistent panel crash the boundary catches it and the host is kept, and once the crash window ends the panel reopens.
+- **Compatibility**: the `dshm` CLI interface is unchanged; on host lines that provide `requestRejection` (rc.5 and earlier) trust results are identical to 0.12.27; genuine-rejection / 401 / 405 / 400 responses are unchanged. Rollback: revert this release's commit and bump the version.
 
 ### 0.12.27 Fix: delegated fail-closed vs host genuine rejection are now distinguishable — dedicated message + code (issue #86 follow-up)
 
