@@ -1,5 +1,7 @@
 // 市场卡片渲染计数探针（钢人报告 2026-10-10 原 C3 遗留半边：「先测量再决定」）——手动运行，
 // 不进 npm test（verify-panel-mobile.mjs 同款惯例）。
+// 【已失效】0.12.28 起本脚本无法运行：它依赖 React 的 profiling UMD 构建（React 19 已不存在），并通过 __MountPanel 挂载
+// （面板已改为 portal 挂载，入口组件为 MarketEntry）。修复方式参照 scripts/verify-panel-mobile.mjs（esbuild 打包 react + 点击真实入口）。
 // 用法：node scripts/probe-render-count.mjs [--out DIR]（默认 node_modules/.dshm/render-probe，已 gitignore）
 //
 // 方法：零生产改动——探针内对 main.jsx 源做精确字符串变换（每处断言恰好命中一次，源漂移即中止）：

@@ -3,7 +3,7 @@
  * systemd 等服务管理器的 Restart 策略；没有受管服务时再退回 detached helper。
  * 只有无法使用 appExit 且能从 cgroup 识别服务时，才通过 manager-owned transient
  * systemd-run 任务调用 systemctl 作为兼容兜底，避免 helper 留在待停止 unit cgroup。
- * 安全：restart 端点必须通过 trustedRestartRequest（Origin 与 Host 同源）。
+ * 安全：restart 端点只经 /dshm 入口的宿主信任检查进入（0.9.0 起不再有独立的 trustedRestartRequest 守卫，见下文 0.9.0 注释）。
  * 0.12.8（ADR-0032/#51）：helper 九终态写 last-restart.json（restart-state 属主），
  * 调用通道随调用方注入（panel/cli/host-tool）供终态折叠归属。
  */

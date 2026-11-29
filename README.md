@@ -124,7 +124,7 @@ GUI 与 Agent 工具始终跟随**当前宿主 profile**（Web / Desktop）；�
 
 > 表中各代核验对应其时点的 dsh-m 版本：0.10.x 线的完整实测仅覆盖 DSH 0.2.1-rc.2 / rc.3，0.11.x 线覆盖 0.2.1-rc.4（rc.5 为契约面等价重发布，核验结论按等价口径外推），0.12.x 线覆盖 0.2.2-rc.1（2026-11-04 起）与 rc.2/rc.3（随宿主升级，2026-11-14 实机核验）及 rc.5（2026-11-19 无头浏览器实测）；更老代际未经当前版本复测，不代表当前 dsh-m 可在其上运行。
 
-> **alpha 代际未适配**：兼容表只覆盖 rc 代际（verified 截至 `0.2.2-rc.5`）。`dsh.engines.dsh` 为 floor-only 声明（`>=0.2.0-rc.1` 无上盖），alpha 宿主能通过安装门禁常驻运行，但 dsh-m 从未在 alpha 代实测、不声明支持；alpha 宿主上的异常请随 issue 注明宿主完整版本号。
+> **DSH 0.2.3 alpha 线**：`0.2.3-alpha.2` 与 `0.2.3-alpha.3` 已在维护者的隔离环境中验证（信任层与面板挂载）。该线删除了 `connection.requestRejection`，dsh-m 0.12.28 起以框架准入 peer 代替（见 [ADR-0005](docs/adr/0005-dual-profile-support.md) 0.12.28 追记）。兼容表仍以 rc 代际为主要核验依据；`dsh.engines.dsh` 为 floor-only 声明（`>=0.2.0-rc.1` 无上盖），未列出的 alpha 版本不保证可用，如遇异常请在 issue 中注明宿主完整版本号。
 
 **Desktop 与 Web 完全一样吗？** 不是。Desktop 的浏览、安装新包和开关作用于 desktop profile；升级/卸载等操作需宿主官方 `pluginManager` 提供相应能力，缺失时返回结构化拒绝和指引。Desktop 不提供 Web 的一键重启；变更需按应用提示退出并重新打开。两边的收藏、操作记录和已装状态互不串联。
 
@@ -140,7 +140,7 @@ GUI 与 Agent 工具始终跟随**当前宿主 profile**（Web / Desktop）；�
 dsh web --trusted-host <你的域名或IP>   # 可重复传多个；不带端口 = 该主机任意端口
 ```
 
-`--public-url` 只做地址播报、不授予信任，需与 `--trusted-host` 配对。反向代理改写了 `Host` 时，须保证 `Origin` 与改写后的 `Host` 一致（nginx：`proxy_set_header Host 127.0.0.1:3080; proxy_set_header Origin http://127.0.0.1:3080;`），或代理透传真实 `Host` 并把该 authority 加进 `--trusted-host`。若同会话聊天等其他功能正常而仅插件面板 403，属另一分支（插件侧委派 fail-closed）：0.12.27 起报错文案直接标注「宿主信任检查服务不可用」（旧版请在服务日志 grep `requestRejection`），随 issue 附宿主版本号。
+`--public-url` 只做地址播报、不授予信任，需与 `--trusted-host` 配对。反向代理改写了 `Host` 时，须保证 `Origin` 与改写后的 `Host` 一致（nginx：`proxy_set_header Host 127.0.0.1:3080; proxy_set_header Origin http://127.0.0.1:3080;`），或代理透传真实 `Host` 并把该 authority 加进 `--trusted-host`。若同会话聊天等其他功能正常而仅插件面板 403，需区分 403 的来源：① 错误文案为「宿主信任检查服务不可用」（0.12.27 起）→ 宿主缺少信任检查服务，属 dsh-m 委派 fail-closed，附宿主版本号即可；② 响应体为纯文本（不是 JSON），来自宿主框架，常见于 DSH 0.2.3 alpha 线：`forbidden`（403）表示 Host/Origin 信任检查未通过，即访问地址不在 `--trusted-host` 中、或反代改写了 Host/Origin，按上文的配对与反代要求排查；`unauthorized`（401）表示未登录或凭据失效，请用带 token 的完整地址重新打开页面；`authentication unavailable`（503）表示宿主的认证提供方故障，看宿主服务日志。请附宿主版本号与访问地址。
 
 完整沿革见 [CHANGELOG](https://github.com/iasiv5/dsh-m/blob/main/CHANGELOG.md)，设计与开发细节见 [DESIGN](https://github.com/iasiv5/dsh-m/blob/main/docs/DESIGN.md)、[ADR](https://github.com/iasiv5/dsh-m/tree/main/docs/adr)；编码与测试纪律（评审必读）见 [CODING-STANDARDS](https://github.com/iasiv5/dsh-m/blob/main/docs/CODING-STANDARDS.md)；贡献与收录政策见 [CONTRIBUTING](./CONTRIBUTING.md)；收录面维护（条目降级与下架台账）见 [registry-maintenance](./docs/registry-maintenance.md)。截图取自 Web 实例；面板版本、条目数与安装状态会随时间和 profile 变化。在源码仓库运行 `npm install && npm run capture:readme` 可复现截图（需 Web 实例已装 dsh-m；此开发脚本不随 npm 插件包分发）。
 
