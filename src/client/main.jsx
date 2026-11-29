@@ -684,7 +684,7 @@ function MarketPanel({ onClose }) {
   }, [installed.data, stillApplies, installedVersionOf, syncOps]);
   const counts = {
     market: marketCommunity.data ? marketCommunity.data.total : null,
-    installed: installed.data ? installed.data.items.length : null,
+    installed: installed.data && Array.isArray(installed.data.items) ? installed.data.items.length : null,
   };
   // 两段加载（ADR-0008）：updates 就地合并出 merged 视图；updates 未到时 merged 即第一段原样（红点 0，不误点亮）
   const mergedItems = installed.data && Array.isArray(installed.data.items)
@@ -872,40 +872,7 @@ function MarketPanel({ onClose }) {
   );
 }
 
-// ---------- 侧栏入口（命令式挂载，规避宿主 React 与 bundle React 的双实例 state 问题） ----------
-function mountPanel() {
-  if (typeof document === "undefined") return;
-  ensureCss();
-  const existing = document.getElementById("dshm-panel-root");
-  if (existing) {
-    // React 在渲染异常后会清空树，但不移除命令式挂载容器；旧 guard 会使入口永久失效。
-    if (existing.querySelector(".dshm-panel")) return;
-    existing.remove();
-  }
-  const container = document.createElement("div");
-  container.id = "dshm-panel-root";
-  document.body.appendChild(container);
-  // react-dom 可能为 CJS 或 ESM namespace，做一层互操作
-  const rdom = rd && rd.default && (rd.default.createRoot || rd.default.render) ? rd.default : rd;
-  let root = null;
-  const close = () => {
-    try {
-      if (root && typeof root.unmount === "function") root.unmount();
-      else if (rdom && typeof rdom.unmountComponentAtNode === "function") rdom.unmountComponentAtNode(container);
-    } catch {
-      /* ignore */
-    }
-    container.remove();
-  };
-  if (rdom && typeof rdom.createRoot === "function") {
-    root = rdom.createRoot(container);
-    root.render(h(MarketPanel, { onClose: close }));
-  } else if (rdom && typeof rdom.render === "function") {
-    rdom.render(h(MarketPanel, { onClose: close }), container);
-  } else {
-    container.remove();
-  }
-}
+// ---------- 侧栏入口（portal 挂载：面板由入口组件经 createPortal 挂到 body，复用宿主渲染树；0.12.28） ----------
 
 // 同系列线性图标（16×16 / stroke currentColor / 1.4，与 PlazaIcon 同约定）：宫格 + 放大镜
 function MarketIcon() {
@@ -946,19 +913,56 @@ const diagnoseShellTakeover = () => {
   }
 };
 
+// 面板故障隔离（0.12.28 B1）：面板与宿主共享 React 树（portal），面板渲染崩溃若无边界会沿树卸掉宿主。
+// 边界只包住面板：崩溃时调用 onError 关闭面板、渲染 null，入口与宿主侧栏保持可用，可再次打开。
+class PanelBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error) {
+    console.error("[dsh-m] 市场面板渲染失败（已关闭面板，入口保持可用）:", error);
+    if (typeof this.props.onError === "function") this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+// createPortal 缺席告警只发一次（模块级：入口可能被多次挂载，组件内的局部变量每次渲染都会重置）
+let portalWarned = false;
+
 function MarketEntry(props) {
+  const [open, setOpen] = useState(false);
   useEffect(() => ensureCss(), []);
   useEffect(() => {
     diagnoseShellTakeover();
   });
   const rail = !(props && props.wide);
-  return h(
+  // createPortal 缺席（极旧宿主）时不渲染面板——入口仍可见，不抛错；但要告警一次，避免“点击无反应、零报错”的静默失败（S4）
+  const rdom = rd && rd.default && typeof rd.default.createPortal === "function" ? rd.default : rd;
+  const canPortal = rdom && typeof rdom.createPortal === "function" && typeof document !== "undefined" && document.body;
+  if (!canPortal && !portalWarned) {
+    portalWarned = true;
+    console.warn("[dsh-m] 宿主 react-dom 不提供 createPortal，市场面板无法挂载（入口可见但点击不会打开面板）");
+  }
+  const panel = open && canPortal
+    ? rdom.createPortal(
+        h(PanelBoundary, { onError: () => setOpen(false) }, h(MarketPanel, { onClose: () => setOpen(false) })),
+        document.body,
+      )
+    : null;
+  const button = h(
     "button",
     {
       className: rail ? "dshm-entry rail" : "dshm-entry",
       onClick: () => {
         try {
-          mountPanel();
+          ensureCss();
+          setOpen(true);
         } catch (e) {
           console.error("[dsh-m] 打开市场面板失败:", e);
         }
@@ -968,6 +972,7 @@ function MarketEntry(props) {
     h(MarketIcon),
     props && props.wide ? h("span", null, lookup("market.title")) : null,
   );
+  return panel ? h(React.Fragment, null, button, panel) : button;
 }
 
 // ---------- 工具卡片视图（tool.call.toolview slots） ----------

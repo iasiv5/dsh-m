@@ -21,7 +21,7 @@ dsh-m is a DeepSeek Harness (DSH) plugin that adds a plugin marketplace. It runs
 | Release CI | `.github/workflows/**`, `scripts/release*.mjs` | npm publish with provenance; registry check workflow. |
 
 ## Trust boundaries and entry points
-1. **Remote HTTP → `/dshm` (Host API).** With an internet-exposed Web host, anyone on the internet can send requests. The only gate is DSH's `connection.requestRejection` (Host/Origin/cross-site/auth), which dsh-m calls first and which fails closed to 403 if absent or if it throws. After that come: POST only, JSON Content-Type, a capped body. Mutating methods lead directly to code execution on the host (installing a package and running its build scripts, restarting the host).
+1. **Remote HTTP → `/dshm` (Host API).** With an internet-exposed Web host, anyone on the internet can send requests. The gate is DSH's Host/Origin/cross-site check plus authentication, enforced by the host framework before dsh-m is reached. On hosts that expose `connection.requestRejection` (DSH up to 0.2.2-rc.5), dsh-m delegates to it and fails closed to 403 if absent or if it throws. On DSH 0.2.3-alpha hosts, which removed `requestRejection`, dsh-m admits a request only when the framework has already authenticated it and passed the peer to the handler (the route is registered with `auth: 'required'`); any other request is refused by the framework with 401/403/503 and never reaches dsh-m. Which authentication provider backs that admission is decided by the host deployment, not by dsh-m. After the gate come: POST only, JSON Content-Type, a capped body. Mutating methods lead directly to code execution on the host (installing a package and running its build scripts, restarting the host).
 2. **LLM agent → Agent Tools.** Tool arguments can be steered by prompt injection from catalog descriptions, READMEs or web content the agent reads. The tool descriptions ask for user confirmation before force / approvedBuilds retries.
 3. **Catalog / registry / npm / GitHub data → Catalog & Registry, Supply-chain Verification, Web Panel.** Untrusted third-party content: entry names, specs, URLs, descriptions, READMEs, packuments and tarballs. A configurable registry URL (`registry-config-apply`) changes what the curated catalog says.
 4. **Local environment → CLI / Install & Profile Ops.** Environment variables, `.npmrc`, and profile files on disk.
@@ -39,7 +39,7 @@ dsh-m is a DeepSeek Harness (DSH) plugin that adds a plugin marketplace. It runs
 - **Prompt-injection attacker steering the agent.** Not ruled out by the user.
 
 ## Existing controls
-- `/dshm` trust check delegated to DSH `connection.requestRejection`, fail-closed, before any body read. POST + JSON Content-Type only; body cap.
+- `/dshm` trust check: on hosts that expose `connection.requestRejection`, delegated to it and fail-closed (before any body read); on DSH 0.2.3-alpha hosts, admitted only with the framework's authenticated peer on an `auth: 'required'` route, everything else refused by the framework. POST + JSON Content-Type only; body cap.
 - Spec and package-name allowlist regexes (`dsh-cli.ts`, `packument.ts`). Process-group timeout; output capped at 256 KB.
 - npm: exact version + `integrity` verification. GitHub: commit SHA pin. Peer-compat precheck requires explicit `force`.
 - Precise build approval on both web and desktop paths: `allowBuilds.<name>: true` is written only for package names the caller echoes back in `approvedBuilds` (originally returned as `pendingBuilds`, after user confirmation); otherwise a structured `needsBuildApproval` result is returned with zero writes. The `dangerouslyAllowAllBuilds` fallback no longer exists — it was removed by the security fix (a blocked install fails closed instead; ADR-0002 revision).
@@ -53,7 +53,7 @@ dsh-m is a DeepSeek Harness (DSH) plugin that adds a plugin marketplace. It runs
 - **Malicious code inside a plugin the user deliberately chose to install** from the catalog. The catalog is not a security review. Tricking or forcing an install, swapping the artifact, or enabling build scripts without consent stays in scope.
 
 ## Open questions
-- Does DSH's `requestRejection` require authentication on an internet-exposed Web host, or only check Host/Origin? This decides whether an unauthenticated remote request can reach `install`.
+- Answered (2026-11-30, by reading the host source): does `/dshm` require authentication on an internet-exposed Web host? Yes. Both the rc.5 `admit()` and the alpha `authenticate()` refuse an unauthenticated request with 401 (or 503 when a provider failed) before dsh-m runs, so an unauthenticated remote request cannot reach `install`. The remaining question is which provider authenticates on a given deployment; that is decided by host configuration and is not verified by dsh-m.
 - Whether `registry-config-apply` / `set-community` (changing catalog sources) should require extra confirmation.
 
 ## Pending security fixes

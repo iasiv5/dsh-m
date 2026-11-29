@@ -18,9 +18,15 @@ async function api(method, params, signal) {
     body: JSON.stringify({ method, ...(params || {}) }),
     ...(signal ? { signal } : {}),
   });
-  const data = await res.json().catch(() => ({}));
+  // 框架层拒绝（alpha：纯文本 unauthorized/forbidden/503）不是 JSON：保留纯文本作为原因（S6），
+  // 而不是退化成 “API 403” 把分流信息全部丢掉（issue #86 的 0.12.28 分流依赖这段文案）
+  const raw = await res.text().catch(() => "");
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = {}; }
   if (!res.ok || data.ok === false) {
-    const err = new Error(data.error || `API ${res.status}`);
+    const frameworkReason = !data.error && raw && !raw.trim().startsWith("{") ? raw.trim().slice(0, 200) : "";
+    const err = new Error(data.error || frameworkReason || `API ${res.status}`);
+    err.status = res.status;
     if (data && typeof data === "object" && data.issue) err.issue = data.issue; // IncompatibleError 结构化载体
     // 0.9.6：能力表结构化拒绝（ProfileUnsupportedError 409）全字段透传——GUI 据此把
     // 「官方入口指引」渲染成中性 info 横幅，而非红色「升级失败」（Windows 实机反馈）

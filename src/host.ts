@@ -137,7 +137,8 @@ export function apply(ctx: Context, config: Config): void {
   })
 
   // 本地 API：单路由 + method 分发（信任检查与状态映射在 core/host-api.ts）。
-  // 0.9.0（ADR-0005）：入口信任检查全量委派官方 connection.requestRejection——
+  // 0.9.0（ADR-0005）：入口信任检查委派官方 connection（既有线 requestRejection）；
+  // 0.12.28：新代际无 requestRejection 时，由路由 auth:'required' 的框架准入 peer 放行（见 createDelegatedTrustCheck）。
   // Desktop 桥剥 Origin 的请求按官方语义（trustedHosts/loopback/cross-site/Origin:null）判定，
   // 服务缺席或抛错一律 fail-closed 403（warn 一次）。
   ctx.inject(['webServer'], (c) => {
@@ -147,7 +148,8 @@ export function apply(ctx: Context, config: Config): void {
           register: (route: {
             kind: string
             path: string
-            handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+            auth?: 'anonymous' | 'required' | 'deny'
+            handler: (req: IncomingMessage, res: ServerResponse, peer?: unknown) => void | Promise<void>
           }) => void
         }
       }
@@ -168,8 +170,9 @@ export function apply(ctx: Context, config: Config): void {
     server.register({
       kind: 'exact',
       path: '/dshm',
-      handler: (req, res) => {
-        void handleApi(req, res)
+      auth: 'required',
+      handler: (req, res, peer) => {
+        void handleApi(req, res, peer)
       },
     })
   })

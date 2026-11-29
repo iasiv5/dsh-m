@@ -238,7 +238,15 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
     assert.equal((html.match(/data-chip="1"/g) || []).length, 8, '精选区=全部+固定七类（0.11.11 新增 guizang）')
     assert.match(zoneChipsSrc, /const chipsSignature = JSON\.stringify\(chips\.map/, '分类内容签名而非不稳定的对象引用')
     assert.match(zoneChipsSrc, /\[chipsSignature, active, expanded, zone, stuck, rowHeight, measure\]/, '布局测量不依赖自身的 geom')
-    assert.match(src, /if \(existing\.querySelector\("\.dshm-panel"\)\) return;\s*existing\.remove\(\);/, '崩溃遗留空容器不得永久阻挡重新打开（挂载区，main.jsx 保留）')
+    // 0.12.28 portal 挂载：面板由入口组件的 open 状态条件渲染，不存在命令式容器，
+    // 因此「崩溃遗留空容器阻挡重开」的风险结构上不成立。守护的是新机制的重开路径：
+    // 关闭回调复位 open、入口点击置 open、面板仅由 open 条件挂载。
+    assert.match(src, /onClose: \(\) => setOpen\(false\)/, '面板关闭回调复位 open（重开前提）')
+    assert.match(src, /onClick: \(\) => \{\s*try \{\s*ensureCss\(\);\s*setOpen\(true\);/, '入口点击置 open（重开入口）')
+    assert.match(src, /const panel = open && canPortal\s*\?/, '面板仅由 open 状态条件挂载（无遗留容器；\\s* 允许排版换行，源锚不依赖格式）')
+    // S4：createPortal 缺席时必须告警（否则“点击无反应、零报错”的静默失败回归）；只告警一次（模块级标记）
+    assert.match(src, /let portalWarned = false;/, '告警标记为模块级（入口多次挂载也只告警一次）')
+    assert.match(src, /if \(!canPortal && !portalWarned\) \{\s*portalWarned = true;\s*console\.warn\("\[dsh-m\] 宿主 react-dom 不提供 createPortal/, 'createPortal 缺席时告警一次')
     assert.match(stylesSrc, /\.dshm-chips\.dshm-chips-clip\.dshm-chips-gutter\.dshm-chips-reserve\{padding-right:calc\(var\(--dshm-clip-gutter,96px\) \+ 60px\)\}/, '社区区 +N/筛选右侧槽不被 gutter 覆盖')
     assert.match(zoneChipsSrc, /const moreLeft = geom \? geom\.lastVisRight \+ 6 : 0;/, '+N 动态紧贴末可见 chip，而非固定在筛选旁')
     assert.match(zoneChipsSrc, /const moreHeight = geom \? geom\.lastVisHeight/, '+N 框高来自最后可见分类的实测高度')

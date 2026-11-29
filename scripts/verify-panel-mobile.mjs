@@ -1,7 +1,7 @@
 // 面板手机窄屏自适应（0.9.83）真浏览器验证——手动运行，不进 npm test（verify-lightbox.mjs 同款惯例）。
 // 用法：node scripts/verify-panel-mobile.mjs [--out DIR]（默认 node_modules/.dshm/panel-probe，已 gitignore）
 // 方法：esbuild 打包 main.jsx + 测试导出入口（放 src/client/ 才能解析相对 require，用后即删），
-// UMD react 内嵌，真实 CSS 经 __Apply→ensureCss 注入，__MountPanel 挂真实面板。
+// react/react-dom 由 esbuild 打入 bundle（UMD 已在 React 19 下不存在）；真实 CSS 经 __Apply→ensureCss 注入；__MarketEntry 挂真实面板（用户点击路径）。
 // 本地 http 源 + /dshm 桩（评审 R2/R3）：setContent 的 opaque origin 会禁 localStorage、
 // fetch 必败会让 pluginVersion 恒 null（chip 根本不渲染，断言空转）——故照 verify-lightbox
 // 起 http 服务：GET / = 页面；POST /dshm 桩，ping 回真实形状（pluginVersion/profile 生效，
@@ -11,7 +11,7 @@
 // dshm-selfcheck 缓存）/ 还原态 overlay 8px / 宽视口回归。
 import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -21,36 +21,34 @@ const { chromium } = require2('playwright-core')
 
 const argv = process.argv.slice(2)
 const outArg = argv.indexOf('--out')
-const OUT = join(root, outArg >= 0 ? argv[outArg + 1] : 'node_modules/.dshm/panel-probe')
+const OUT_ARG = outArg >= 0 ? argv[outArg + 1] : 'node_modules/.dshm/panel-probe'
+// 绝对路径直接使用；相对路径才拼到仓库根（join(root, '/abs') 会把绝对路径拼进仓库目录，历史上误写出 home/ 产物）
+const OUT = isAbsolute(OUT_ARG) ? OUT_ARG : join(root, OUT_ARG)
 mkdirSync(OUT, { recursive: true })
 
 const entry = join(root, 'src/client/.verify-panel-entry.jsx')
-writeFileSync(entry, readFileSync(join(root, 'src/client/main.jsx'), 'utf8') + '\nmodule.exports = { __Apply: apply, __MountPanel: mountPanel };\n')
+writeFileSync(entry, readFileSync(join(root, 'src/client/main.jsx'), 'utf8') + '\nmodule.exports = { __Apply: apply, __MarketEntry: MarketEntry, __h: h, __createRoot: require("react-dom/client").createRoot };\n')
 let bundle
 try {
   await esbuild.build({
     entryPoints: [entry], bundle: true, platform: 'browser', format: 'cjs',
-    outfile: join(OUT, 'bundle.cjs'), external: ['react', 'react-dom'],
+    outfile: join(OUT, 'bundle.cjs'),
     loader: { '.jsx': 'jsx' }, logLevel: 'silent',
   })
   bundle = readFileSync(join(OUT, 'bundle.cjs'), 'utf8')
 } finally {
   try { rmSync(entry, { force: true }) } catch { /* 清理失败不阻塞 */ }
 }
-const reactUmd = readFileSync(join(root, 'node_modules/react/umd/react.development.js'), 'utf8')
-const reactDomUmd = readFileSync(join(root, 'node_modules/react-dom/umd/react-dom.development.js'), 'utf8')
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
-<script>${reactUmd}<\/script>
-<script>${reactDomUmd}<\/script>
 <script>
-window.__req = (n) => (n === 'react' ? window.React : n === 'react-dom' ? window.ReactDOM : null);
+window.__req = () => null; // react/react-dom 已打入 bundle，不再从全局取
 window.__dshm = (function (module, exports, require) {
 ${bundle}
   return module.exports;
 })({ exports: {} }, {}, window.__req);
 window.__dshm.__Apply({ effect: (fn) => fn(), inject: () => {}, slots: { inject: () => {}, register: () => {} } });
-window.__boot = function () { window.__dshm.__MountPanel(); };
+window.__boot = function () { var root = document.getElementById("__root") || (function(){ var d=document.createElement("div"); d.id="__root"; document.body.appendChild(d); return d; })(); var h = window.__dshm.__h; var c = window.__dshm.__createRoot; c(root).render(h(window.__dshm.__MarketEntry, {})); };
 <\/script></body></html>`
 
 const results = []
@@ -80,7 +78,7 @@ const BASE = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
 const wire = (p) => { p.on('pageerror', (e) => console.log('PAGEERROR', e.message)) }
-const boot = async (page) => { await page.evaluate(() => window.__boot()); await page.waitForSelector('.dshm-panel', { timeout: 5000 }) }
+const boot = async (page) => { await page.evaluate(() => window.__boot()); await page.waitForSelector('.dshm-entry', { timeout: 5000 }); await page.click('.dshm-entry'); await page.waitForSelector('.dshm-panel', { timeout: 5000 }) }
 const newPage = async (viewport) => {
   const ctx = await browser.newContext({ viewport })
   const page = await ctx.newPage()
@@ -110,7 +108,7 @@ try {
     full: getComputedStyle(el.querySelector('.dshm-title-full')).display,
     short: getComputedStyle(el.querySelector('.dshm-title-short')).display,
   }))
-  ok('A4 窄容器短标题显/全称隐', title.full === 'none' && title.short !== 'none', JSON.stringify(title))
+  ok('A4 窄容器全称保留/短标题恒隐（0.9.89 主人实测采纳：两行态保留完整标题）', title.full !== 'none' && title.short === 'none', JSON.stringify(title))
 
   const seg = await a.page.$$eval('.dshm-seg button', (bs) => {
     const widths = bs.map((b) => b.getBoundingClientRect().width)

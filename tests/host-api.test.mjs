@@ -1414,4 +1414,42 @@ describe('createDelegatedTrustCheck：惰性委派工厂（缺席/抛错 → Tru
     assert.equal(check({ headers: { host: '127.0.0.1:3080' } }), undefined, '挂载后逐请求重解析应透传成功')
     assert.equal(logCalls.length, 1, '迁移后 warn 总数仍 1（warnOnce 闭包存活）')
   })
+
+  it('0.12.28 准入分支：宿主无 requestRejection + 框架 peer 在位 → 放行（不抛、零告警）', () => {
+    const logCalls = []
+    const check = createDelegatedTrustCheck(fakeCtx(undefined, logCalls))
+    assert.equal(check({ headers: { host: '127.0.0.1:3096' } }, { id: 'peer-1' }), undefined, '框架已准入的请求应放行')
+    assert.equal(logCalls.length, 0, '准入放行路径零告警')
+  })
+
+  it('0.12.28 准入分支：宿主无 requestRejection + 无 peer → 仍 fail-closed（不得因新分支放宽）', () => {
+    const logCalls = []
+    const check = createDelegatedTrustCheck(fakeCtx(undefined, logCalls))
+    assert.throws(() => check({ headers: {} }, undefined), TrustDelegationUnavailableError)
+    assert.equal(logCalls.length, 1, '无 peer 的缺席路径仍告警一次')
+  })
+
+  it('0.12.28 准入分支：宿主有 requestRejection 时 peer 不改变结果（既有线结果不变）', () => {
+    // 仅 403/401 能区分“是否读取 peer”：undefined 两条路径都返回 undefined，无判别力（评审 Q5）
+    for (const verdict of [403, 401]) {
+      const check = createDelegatedTrustCheck(fakeCtx({ requestRejection: () => verdict }, []))
+      assert.equal(check({ headers: {} }, { id: 'peer-x' }), verdict, `verdict=${verdict} 应原样透传`)
+      assert.equal(check({ headers: {} }, undefined), verdict, `verdict=${verdict} 无 peer 同样透传`)
+    }
+  })
+
+  it('0.12.28 准入分支：假值 peer（null/false/0/空串/NaN/基本类型）在无 requestRejection 时一律 fail-closed（S1）', () => {
+    for (const falsy of [null, false, 0, '', NaN, 'x', 1, true]) {
+      const logCalls = []
+      const check = createDelegatedTrustCheck(fakeCtx(undefined, logCalls))
+      assert.throws(() => check({ headers: {} }, falsy), TrustDelegationUnavailableError, `peer=${String(falsy)} 必须 fail-closed`)
+    }
+  })
+
+  it('0.12.28 准入分支：对象 peer（含 {}）在无 requestRejection 时放行（S1 不误伤合法准入）', () => {
+    const check = createDelegatedTrustCheck(fakeCtx(undefined, []))
+    assert.equal(check({ headers: {} }, {}), undefined, '空对象 peer 视为已准入')
+    assert.equal(check({ headers: {} }, { id: 'p' }), undefined, '带字段的对象 peer 视为已准入')
+  })
 })
+

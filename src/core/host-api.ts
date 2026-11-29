@@ -2,8 +2,9 @@
  * /dshm Host API dispatcher（DESIGN.md §4/§5）：可注入的 method 分发 + 请求防护 +
  * HTTP 状态映射，供 host.ts 与契约测试共用。
  *
- * 解析顺序固定：宿主信任检查（0.9.0 起委派官方 `connection.requestRejection`，
- * 全 method 含 ping 与未知 method，任何 body/side effect 之前，fail-closed）→
+ * 解析顺序固定：宿主信任检查（0.9.0 起委派官方 `connection.requestRejection`；0.12.28 起宿主无该方法时
+ * 由路由 auth:'required' 的框架准入 peer 放行，两者都没有则 fail-closed，见 ADR-0005 0.12.28 追记；
+ * 全 method 含 ping 与未知 method，任何 body/side effect 之前）→
  * 只接受 POST → JSON Content-Type → 有上限读取并 drain body →
  * 顶层必须是非 null/非数组对象且有 method → typed method/业务错误映射 → 其他 500。
  */
@@ -45,8 +46,11 @@ import { routeWebMutation } from './exec-route.js'
 import { UpgradePathUnsupportedError } from './upgrade-target.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-/** 宿主信任检查的统一签名（生产 = 官方 requestRejection 委派；测试可注入）。 */
-export type RequestTrustCheck = (req: Pick<IncomingMessage, 'headers'>) => 401 | 403 | undefined
+/**
+ * 宿主信任检查的统一签名（生产 = createDelegatedTrustCheck；测试可注入）。
+ * `peer`：框架对路由的准入结果——路由以 auth:'required' 注册时，放行请求的 handler 才会收到 peer。
+ */
+export type RequestTrustCheck = (req: Pick<IncomingMessage, 'headers'>, peer?: unknown) => 401 | 403 | undefined
 
 /** 委派 fail-closed 与宿主真拒绝的可区分信号：connection 服务缺席或检查调用抛错时由工厂抛出（ADR-0005 追记）。 */
 export class TrustDelegationUnavailableError extends Error {}
@@ -56,9 +60,12 @@ export const TRUST_DELEGATION_UNAVAILABLE_MESSAGE = '请求未通过宿主信任
 
 /**
  * 生产侧信任检查工厂（host.ts 接线用）。惰性解析 ctx.get('connection')——webServer 注入可能早于
- * connection 挂载，不得在工厂期取服务。在位 → `reject.call(connection, { headers }) ?? undefined`
- * 透传；缺席或检查调用抛错 → warnOnce（journal 文案保留，grep 口径不变）+ 抛
- * TrustDelegationUnavailableError（0.12.27 起与宿主真拒绝在响应文案上可区分）。
+ * connection 挂载，不得在工厂期取服务。三分支：
+ * ① 宿主有 connection.requestRejection（既有宿主线）→ 原样委派，结果不变；
+ * ② 宿主无 requestRejection，且路由以 auth:'required' 注册、本请求带 peer（框架已完成
+ *    Host/Origin/跨站与凭据检查，只有放行的请求才会带 peer）→ 放行；
+ * ③ 两者都没有 → warnOnce + 抛 TrustDelegationUnavailableError（fail-closed 403，文案不变）。
+ * 检查调用抛错一律同样 fail-closed。绝不自写 Host/Origin 判断（ADR-0005）。
  */
 export function createDelegatedTrustCheck(ctx: {
   get?: (name: string) => unknown
@@ -71,17 +78,19 @@ export function createDelegatedTrustCheck(ctx: {
     ctx.logger?.warn?.('dsh-m: 官方 connection.requestRejection 不可用，/dshm 全入口 fail-closed 403（ADR-0005）')
     if (err) ctx.logger?.warn?.(err)
   }
-  return (req) => {
+  return (req, peer) => {
     try {
       const connection = ctx.get?.('connection') as
         | { requestRejection?: (r: { headers: IncomingMessage['headers'] }) => 401 | 403 | undefined }
         | undefined
       const reject = connection?.requestRejection
-      if (typeof reject !== 'function') {
-        warnOnce(undefined)
-        throw new TrustDelegationUnavailableError()
+      if (typeof reject === 'function') {
+        return reject.call(connection, { headers: req.headers }) ?? undefined
       }
-      return reject.call(connection, { headers: req.headers }) ?? undefined
+      // 准入 peer 必须是对象（框架只会交付对象形态的已准入 peer）；null/false/0/''/NaN 等假值一律 fail-closed（ADR-0005 0.12.28）
+      if (peer !== null && typeof peer === 'object') return undefined
+      warnOnce(undefined)
+      throw new TrustDelegationUnavailableError()
     } catch (err) {
       if (err instanceof TrustDelegationUnavailableError) throw err
       warnOnce(err)
@@ -210,12 +219,12 @@ function readBody(req: IncomingMessage, maxBytes = BODY_MAX_BYTES): Promise<Buff
   })
 }
 
-async function parseRequest(req: IncomingMessage, rejectRequest: RequestTrustCheck): Promise<ParsedRequest> {
-  // 宿主信任检查第一位（0.9.0 委派官方 requestRejection）：先于 POST/Content-Type/body——
+async function parseRequest(req: IncomingMessage, rejectRequest: RequestTrustCheck, peer?: unknown): Promise<ParsedRequest> {
+  // 宿主信任检查第一位（0.9.0 委派官方 requestRejection；0.12.28 起含框架准入 peer 分支）：先于 POST/Content-Type/body——
   // 被拒请求零 body 消耗、零业务调用（报告 §3.2/§8）。返回 401/403 原样投影。
   let rejection: 401 | 403 | undefined
   try {
-    rejection = rejectRequest(req)
+    rejection = rejectRequest(req, peer)
   } catch (err) {
     // 委派不可用（connection 服务缺席/检查调用抛错）以专用文案区分（ADR-0005 追记），fail-closed 判定不变；
     // 其余检查异常仍一律 fail-closed，异常细节不外泄（报告 §3.2）
@@ -362,7 +371,7 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
   return { status: 500, payload: { ok: false, error: err instanceof Error ? err.message : String(err), failureClass: 'target' } }
 }
 
-export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage, res: ServerResponse, peer?: unknown) => Promise<void> {
   const d = {
     listMarket: ctx.deps?.listMarket ?? listMarket,
     listInstalledWithMeta: ctx.deps?.listInstalledWithMeta ?? listInstalledWithMeta,
@@ -412,11 +421,11 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
     .then(() => d.resolveDshVersion())
     .catch(() => null)
 
-  return async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  return async function handleApi(req: IncomingMessage, res: ServerResponse, peer?: unknown): Promise<void> {
     const abort = new AbortController()
     res.once('close', () => abort.abort())
     try {
-      const { method, body } = await parseRequest(req, rejectRequest)
+      const { method, body } = await parseRequest(req, rejectRequest, peer)
       const signal = abort.signal
       let payload: Record<string, unknown>
       switch (method) {
