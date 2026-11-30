@@ -108,6 +108,19 @@ describe('client api()：错误原因保留，代理页不外露（S6 / S-4）',
     })
   })
 
+  it('无 Content-Type 的 JSON 形态畸形正文（以 { 或 [ 开头，500）→ 不当作框架原文，退化为 API 500（S-4 收紧）', async () => {
+    globalThis.fetch = respondWith(500, '{oops', {})
+    await assert.rejects(() => api('ping'), (err) => {
+      assert.equal(err.message, 'API 500', 'JSON 形态正文不得作为框架原文展示')
+      return true
+    })
+    globalThis.fetch = respondWith(500, '[oops', {})
+    await assert.rejects(() => api('ping'), (err) => {
+      assert.equal(err.message, 'API 500', '数组形态正文同理')
+      return true
+    })
+  })
+
   it('空响应体且 HTTP 错误 → 退化为 “API <status>”（既有兜底不变）', async () => {
     globalThis.fetch = respondWith(500, '', { 'Content-Type': 'text/plain' })
     await assert.rejects(() => api('ping'), (err) => {

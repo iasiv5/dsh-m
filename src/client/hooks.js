@@ -21,7 +21,7 @@ async function api(method, params, signal) {
   // 框架层拒绝（alpha：纯文本 unauthorized/forbidden/503）不是 JSON：保留纯文本作为原因（S6），
   // 而不是退化成 “API 403” 把分流信息全部丢掉（issue #86 的 0.12.28 分流依赖这段文案）
   // S-4：框架 HTTP 拒绝不带 Content-Type（运行时实测 fetch 得 null），判据为「无 Content-Type 或 text/plain」；
-  // text/html 代理页（如 413）与 “<” 开头的正文不展示，退化为 API <status>；非对象 JSON 不作为框架原文。
+  // text/html 代理页（如 413）与 “<” 开头的正文不展示，退化为 API <status>；非对象 JSON 与 { / [ 开头的 JSON 形态正文不作为框架原文。
   const raw = await res.text().catch(() => "");
   let value = {};
   let parsed = false;
@@ -29,7 +29,7 @@ async function api(method, params, signal) {
   const data = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   if (!res.ok || data.ok === false) {
     const ctype = (res.headers && typeof res.headers.get === "function" && res.headers.get("content-type")) || "";
-    const plainFramework = !parsed && raw.trim() !== "" && (ctype === "" || /^text\/plain\b/i.test(ctype)) && !raw.trimStart().startsWith("<") && raw.trim().length <= 200;
+    const plainFramework = !parsed && raw.trim() !== "" && (ctype === "" || /^text\/plain\b/i.test(ctype)) && !/^[<{[]/.test(raw.trimStart()) && raw.trim().length <= 200;
     const frameworkReason = plainFramework ? raw.trim() : "";
     const err = new Error(data.error || frameworkReason || `API ${res.status}`);
     err.status = res.status;
