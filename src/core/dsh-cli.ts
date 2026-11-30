@@ -522,7 +522,7 @@ function writePreciseBuilds(profileDirectory: string, approvedBuilds?: readonly 
  * 与 `node-pty` 关键字全部丢失，isPrepareBlocked 匹配不到，当时的
  * dangerouslyAllowAllBuilds 自愈重试（该兜底已退役，见 ADR-0002 修订节）从未触发，
  * 用户只看到一屏栈。
- * 优先级：ndjson 错误行（code — message — hint）→ 含 ERR_ 码的行 + 尾部 → 纯尾部。
+ * 优先级：ndjson 错误行（code — message — hint — resource — attempts）→ 含 ERR_ 码的行 + 尾部 → 纯尾部。
  */
 export function errorDigest(out: string, maxChars = 800): string {
   const text = out.trim()
@@ -536,13 +536,20 @@ export function errorDigest(out: string, maxChars = 800): string {
       const doc = JSON.parse(line) as {
         code?: unknown
         hint?: unknown
+        resource?: unknown
+        attempts?: unknown
         err?: { message?: unknown; code?: unknown }
       }
       const code = typeof doc.code === 'string' && doc.code !== '' ? doc.code
         : typeof doc.err?.code === 'string' ? doc.err.code : null
       const message = typeof doc.err?.message === 'string' ? doc.err.message : null
       const hint = typeof doc.hint === 'string' ? doc.hint : null
-      const parts = [code, message, hint].filter((p): p is string => p !== null && p !== '')
+      // 2026-11-30 dsh-ops 安装五连败（retro 第 4 项）：pnpm timeout 类失败的定位线索在
+      // ndjson 顶层 resource（失败的 URL）与 attempts（重试次数）——message 只有一句裸
+      // "The operation was aborted due to timeout"，不带两者时卡片无法一眼判因。
+      const resource = typeof doc.resource === 'string' && doc.resource !== '' ? doc.resource : null
+      const attempts = typeof doc.attempts === 'number' && doc.attempts > 0 ? `attempts:${doc.attempts}` : null
+      const parts = [code, message, hint, resource, attempts].filter((p): p is string => p !== null && p !== '')
       if (parts.length > 0) return parts.join(' — ')
     } catch {
       /* 非 JSON 行，继续向前找 */

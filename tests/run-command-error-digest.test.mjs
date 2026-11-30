@@ -297,3 +297,48 @@ describe('runCommand：失败异常必须能被 isPrepareBlocked 接住（端到
     )
   })
 })
+
+// ---------- 2026-11-30 dsh-ops 安装五连败回归（retro 第 4 项）：timeout 行的 resource/attempts 必须存活 ----------
+
+/** 与线上事故同形的 pnpm timeout 错误行：err.code 是数字（undici 23）、定位线索在顶层 resource/attempts。 */
+const NDJSON_TIMEOUT_LINE = JSON.stringify({
+  time: 1796006938493,
+  hostname: 'bmc-build-server1',
+  pid: 7,
+  level: 'error',
+  name: 'pnpm',
+  attempts: 3,
+  resource: 'https://registry.npmjs.org/dsh-ops/-/dsh-ops-0.5.7.tgz',
+  prefix: '/bmc/iasi/.dsh/profiles/web',
+  pkgsStack: [],
+  err: {
+    name: 'TimeoutError',
+    message: 'The operation was aborted due to timeout',
+    code: 23,
+    stack: [
+      'TimeoutError: The operation was aborted due to timeout',
+      ...Array.from(
+        { length: 10 },
+        (_, i) => `    at async frame${i} (node:internal/abort_controller:${210 + i * 100}:9)`,
+      ),
+    ].join('\n'),
+  },
+})
+
+describe('errorDigest：timeout 行的 resource/attempts 必须存活（2026-11-30 dsh-ops 五连败）', () => {
+  it('裸 message 行带顶层 resource/attempts 时一并提取（数字 code 不冒充 ERR 码）', () => {
+    assert.ok(NDJSON_TIMEOUT_LINE.length > 800, 'fixture 应超过 800 字符截断线')
+    const digest = errorDigest(NDJSON_TIMEOUT_LINE + '\n' + 'x'.repeat(900))
+    assert.ok(digest.includes('The operation was aborted due to timeout'), `message 应存活：${digest.slice(0, 200)}`)
+    assert.ok(digest.includes('https://registry.npmjs.org/dsh-ops/-/dsh-ops-0.5.7.tgz'), `resource 应存活：${digest}`)
+    assert.ok(digest.includes('attempts:3'), `attempts 应存活：${digest}`)
+    const order = [digest.indexOf('aborted due to timeout'), digest.indexOf('registry.npmjs.org'), digest.indexOf('attempts:3')]
+    assert.ok(order[0] !== -1 && order[0] < order[1] && order[1] < order[2], `顺序应为 message — resource — attempts：${digest}`)
+  })
+
+  it('无 resource/attempts 的行输出形态不变（向后兼容）', () => {
+    const digest = errorDigest(ndjsonOutput())
+    assert.ok(digest.includes('ERR_PNPM_IGNORED_BUILDS'))
+    assert.ok(!digest.includes('attempts:'), '无 attempts 字段时不得出现 attempts 片段')
+  })
+})
