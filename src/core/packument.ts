@@ -415,12 +415,6 @@ function raceWaiter(p: Promise<NpmLatest>, timeoutMs: number, signal: AbortSigna
     }
     const onSelfAbort = () => settle(() => reject(signal?.reason ?? new Error('npmLatest 被中止')))
     const onCtrlAbort = () => settle(() => reject(ctrlSignal?.reason ?? new Error('npmLatest flight 被中止')))
-    // #87：p.then 无条件先挂——signal/ctrl 预中止的早退方同样观测 flight 链，保证 flight.promise
-    // 始终至少有一个观察者；settle 的 done 闸保证先结算的臂（自身中止/ctrl 中止）语义不变。
-    p.then(
-      (value) => settle(() => resolve(value)),
-      (err) => settle(() => reject(err)),
-    )
     if (signal) {
       if (signal.aborted) {
         onSelfAbort()
@@ -436,6 +430,10 @@ function raceWaiter(p: Promise<NpmLatest>, timeoutMs: number, signal: AbortSigna
       ctrlSignal.addEventListener('abort', onCtrlAbort, { once: true })
     }
     timer = setTimeout(() => settle(() => reject(new Error('npmLatest 超时'))), timeoutMs)
+    p.then(
+      (value) => settle(() => resolve(value)),
+      (err) => settle(() => reject(err)),
+    )
   })
 }
 
