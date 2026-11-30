@@ -415,6 +415,12 @@ function raceWaiter(p: Promise<NpmLatest>, timeoutMs: number, signal: AbortSigna
     }
     const onSelfAbort = () => settle(() => reject(signal?.reason ?? new Error('npmLatest 被中止')))
     const onCtrlAbort = () => settle(() => reject(ctrlSignal?.reason ?? new Error('npmLatest flight 被中止')))
+    // #87：p.then 无条件先挂——signal/ctrl 预中止的早退方同样观测 flight 链，保证 flight.promise
+    // 始终至少有一个观察者；settle 的 done 闸保证先结算的臂（自身中止/ctrl 中止）语义不变。
+    p.then(
+      (value) => settle(() => resolve(value)),
+      (err) => settle(() => reject(err)),
+    )
     if (signal) {
       if (signal.aborted) {
         onSelfAbort()
@@ -430,10 +436,6 @@ function raceWaiter(p: Promise<NpmLatest>, timeoutMs: number, signal: AbortSigna
       ctrlSignal.addEventListener('abort', onCtrlAbort, { once: true })
     }
     timer = setTimeout(() => settle(() => reject(new Error('npmLatest 超时'))), timeoutMs)
-    p.then(
-      (value) => settle(() => resolve(value)),
-      (err) => settle(() => reject(err)),
-    )
   })
 }
 
@@ -515,6 +517,12 @@ export async function npmLatest(
       clearTimeout(flight.timer)
     }
   })
+  // #87：落地即挂 noop 拒绝观察者。flightRelease/cap 的 ctrl.abort 命中活 wire 时，flight.promise
+  // 的终止拒绝可能已无观察者（例：signal 预中止的调用者经 raceWaiter 早退，未挂 p.then 即离开），
+  // 该拒绝成为 unhandledRejection，宿主 fail-loud（installFailLoud）策略下整进程退出。
+  // 此桥只吸收无人观测的舍弃拒绝：waiter 经自身持有的 flight.promise 引用观测原链，原始
+  // rejection 形态不变（#87-② 反回归锚钉死——不得用 .catch(() => undefined) 链内桥弱化）。
+  flight.promise.catch(() => {})
   npmFlights.set(key, flight)
   try {
     return await raceWaiter(flight.promise, timeoutMs, signal, flight.ctrl.signal)

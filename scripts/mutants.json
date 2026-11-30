@@ -90,6 +90,36 @@
       "expect": "祖先且之后运行时代码已变",
       "build": false,
       "why": "retro 第 2 项：实测条目之后运行时代码已变仍判通过（守卫失效）"
+    },
+    {
+      "id": "flight-noop-observer-removed",
+      "file": "src/core/packument.ts",
+      "needle": "flight.promise.catch(() => {})",
+      "replacement": "",
+      "suite": ["tests/packument.test.mjs"],
+      "expect": "不得成为 unhandledRejection",
+      "build": true,
+      "why": "#87：移除 flight 链的 noop 拒绝观察者后，零观察者拓扑（signal 预中止早退/全离开）下 flight 终止拒绝泄漏为 unhandledRejection，宿主 fail-loud 整进程退出"
+    },
+    {
+      "id": "flight-noop-observer-bridged",
+      "file": "src/core/packument.ts",
+      "needle": "flight.promise.catch(() => {})",
+      "replacement": "flight.promise = flight.promise.catch(() => undefined)",
+      "suite": ["tests/packument.test.mjs"],
+      "expect": "不得弱化为 resolve(undefined)",
+      "build": true,
+      "why": "#87：把 noop 观察者误写成链内桥（.catch(() => undefined)）会将 waiter 可见的原始 rejection 弱化为 resolve(undefined)，probeLatest 处将变 TypeError——#87-② 反回归锚钉死不许"
+    },
+    {
+      "id": "racewaiter-drop-onerr-arm",
+      "file": "src/core/packument.ts",
+      "needle": "(err) => settle(() => reject(err)),",
+      "replacement": "",
+      "suite": ["tests/packument.test.mjs"],
+      "expect": "不得成为 unhandledRejection",
+      "build": true,
+      "why": "#87：raceWaiter 的 p.then 丢 onErr 臂后，flight 失败时该派生 promise 自身成为新的无人观测拒绝（且 waiter 不再按原始错误结算）"
     }
   ]
 }

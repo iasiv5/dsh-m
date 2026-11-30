@@ -437,3 +437,92 @@ describe('npmLatest in-flight 合并（ADR-0040）', () => {
     assert.equal(wire.calls.npmjs, before + 1, 'flight settle 清键后应重新发起 wire')
   })
 })
+
+// ---------- #87：flight 拒绝观测性（unhandledRejection → 宿主 fail-loud 整进程退出） ----------
+// 生产拓扑（issue #87，dsh-m 0.12.27 Windows desktop 崩溃日志）：两腿路径首腿死、备腿活，
+// 等待方全部离开 → flightRelease 的 ctrl.abort 命中活 wire → flight.promise 的终止拒绝
+// 无人观测 → 宿主 installFailLoud 对 unhandledRejection 直接 process.exit(1)。
+// 桩内以「signal 预中止的调用者」复刻同一观测窗：raceWaiter 在挂 p.then 前早退，
+// 该 flight 从生到死零正常路径观察者。
+describe('#87 flight 拒绝观测性（unhandledRejection 防线）', () => {
+  // 路由钉回 npmjs：文件内先前行内 setRoute(MIRROR) 类残留会让首腿失败降级 mirror 腿，
+  // 掩盖本组要观测的 flight 链形态（自带夹具纪律）。
+  beforeEach(() => setRoute(NPMJS))
+
+  /** 挂起 wire：被调腿永挂，仅经 opts.signal 中止结算（以中止 reason 原样拒绝，镜像生产
+   *  undici——崩溃日志里 ctrl reason 顺着 fetch 拒绝向上传播）；release() 手动放行成功侧。 */
+  function abortableHangWire() {
+    const calls = { npmjs: 0, mirror: 0, other: 0 }
+    const state = { aborted: false }
+    const resolvers = new Set()
+    const fn = async (url, opts) => {
+      const host = url.startsWith(NPMJS) ? 'npmjs' : url.startsWith(MIRROR) ? 'mirror' : 'other'
+      calls[host] += 1
+      const hang = new Promise((_, reject) => {
+        const rejectWithReason = () => {
+          state.aborted = true
+          reject(opts?.signal?.reason ?? new Error('wire aborted'))
+        }
+        if (opts?.signal?.aborted) {
+          rejectWithReason()
+          return
+        }
+        opts?.signal?.addEventListener('abort', rejectWithReason, { once: true })
+      })
+      const ok = new Promise((resolve) => { resolvers.add(() => resolve({ version: '9.9.9' })) })
+      return Promise.race([ok, hang])
+    }
+    return { fn, calls, state, release: () => { for (const r of [...resolvers]) r() } }
+  }
+
+  /** 进程级 unhandledRejection 记录器：挂 handler 兜住事件（node 不退出、用例可断言）。
+   *  记录窗口 = 挂载至 dispose；用毕必须解除，避免污染同文件其余用例。 */
+  function captureUnhandledRejections() {
+    const events = []
+    const handler = (reason) => { events.push(String(reason?.message ?? reason)) }
+    process.on('unhandledRejection', handler)
+    return {
+      events,
+      dispose() { process.off('unhandledRejection', handler) },
+    }
+  }
+
+  it('#87-①：signal 预中止的调用者独飞后，flight 终止拒绝不得成为 unhandledRejection（红驱动）', { timeout: 8_000 }, async () => {
+    const wire = abortableHangWire()
+    const un = captureUnhandledRejections()
+    try {
+      const ac = new AbortController()
+      ac.abort(new Error('调用者自行中止'))
+      const p = npmLatest('p-flight-87-abandon', 20_000, ac.signal, undefined, { fetchJsonLimited: wire.fn })
+      await assert.rejects(p, /调用者自行中止/, '调用者自身以预中止原因被拒')
+      assert.equal(wire.state.aborted, true, '前置：flightRelease 的 ctrl.abort 已命中活 wire')
+      // 让 abort→wire 拒绝→flight.promise 拒绝的链式结算走完，并给检测留出完整 tick
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      assert.deepEqual(un.events, [], 'flight 终止拒绝在零观察者时不得泄漏为 unhandledRejection')
+    } finally {
+      un.dispose()
+    }
+  })
+
+  it('#87-②：flight 失败时 leader/waiter 均收到原始 rejection，不得弱化为 resolve(undefined)（反回归锚，现状即绿）', { timeout: 8_000 }, async () => {
+    const wire = stubWire({ npmjs: { throw: 'wire 爆炸' } })
+    const p1 = npmLatest('p-flight-87-bridge', 20_000, undefined, undefined, { fetchJsonLimited: wire.fn })
+    const p2 = npmLatest('p-flight-87-bridge', 20_000, undefined, undefined, { fetchJsonLimited: wire.fn })
+    await assert.rejects(p1, /wire 爆炸/, 'leader 收到原始 rejection')
+    await assert.rejects(p2, /wire 爆炸/, 'waiter 收到原始 rejection（.catch(() => undefined) 链内桥会弱化为 resolve(undefined)，此锚钉死不许）')
+  })
+
+  it('#87-③：活 flight 上 signal 预中止的 joiner 以自身原因立即被拒，leader 不受扰（负向锚，现状即绿）', { timeout: 8_000 }, async () => {
+    const wire = abortableHangWire()
+    const leader = npmLatest('p-flight-87-preabort-join', 20_000, undefined, undefined, { fetchJsonLimited: wire.fn })
+    const ac = new AbortController()
+    ac.abort(new Error('joiner 自行中止'))
+    const joiner = npmLatest('p-flight-87-preabort-join', 20_000, ac.signal, undefined, { fetchJsonLimited: wire.fn })
+    await assert.rejects(joiner, /joiner 自行中止/, '早退 joiner 以自身中止原因被拒（不得拿到 flight 错误或被弱化）')
+    assert.equal(wire.state.aborted, false, 'joiner 离开不触发全离开中止（leader 仍在飞）')
+    wire.release()
+    const r = await leader
+    assert.equal(r.version, '9.9.9', 'leader 不受早退 joiner 扰动')
+    assert.equal(wire.calls.npmjs, 1, 'joiner 合并进既有 flight，未另起 wire')
+  })
+})
