@@ -92,24 +92,24 @@
       "why": "retro 第 2 项：实测条目之后运行时代码已变仍判通过（守卫失效）"
     },
     {
-      "id": "flight-noop-observer-removed",
+      "id": "racewaiter-observation-attach-removed",
       "file": "src/core/packument.ts",
-      "needle": "flight.promise.catch(() => {})",
-      "replacement": "",
+      "needle": "    // #87：p.then 无条件先挂——signal/ctrl 预中止的早退方同样观测 flight 链，保证 flight.promise\n    // 始终至少有一个观察者；settle 的 done 闸保证先结算的臂（自身中止/ctrl 中止）语义不变。\n    p.then(\n      (value) => settle(() => resolve(value)),\n      (err) => settle(() => reject(err)),\n    )\n    if (signal) {",
+      "replacement": "    if (signal) {",
       "suite": ["tests/packument.test.mjs"],
       "expect": "不得成为 unhandledRejection",
       "build": true,
-      "why": "#87：移除 flight 链的 noop 拒绝观察者后，零观察者拓扑（signal 预中止早退/全离开）下 flight 终止拒绝泄漏为 unhandledRejection，宿主 fail-loud 整进程退出"
+      "why": "#87 主修：移除 raceWaiter 的无条件 p.then 附着（恢复早退先于观测的旧形态）后，signal/ctrl 预中止调用者的 flight 终止拒绝零观察者，泄漏为 unhandledRejection——宿主 fail-loud（installFailLoud）策略下整进程退出，#87-① 红驱动守卫。注：flight.promise 的 noop 观察者单独移除不红（本附着已独立闭合观测窗，2026-11-30 变异实测 survived），两者互为冗余 belt，故不为其登记不可杀死的变异"
     },
     {
       "id": "flight-noop-observer-bridged",
       "file": "src/core/packument.ts",
       "needle": "flight.promise.catch(() => {})",
-      "replacement": "flight.promise = flight.promise.catch(() => undefined)",
+      "replacement": "flight.promise = (flight.promise as Promise<NpmLatest | null>).catch(() => null as unknown as NpmLatest)",
       "suite": ["tests/packument.test.mjs"],
       "expect": "不得弱化为 resolve(undefined)",
       "build": true,
-      "why": "#87：把 noop 观察者误写成链内桥（.catch(() => undefined)）会将 waiter 可见的原始 rejection 弱化为 resolve(undefined)，probeLatest 处将变 TypeError——#87-② 反回归锚钉死不许"
+      "why": "#87：把 noop 观察者写成链内桥（类型自洽的等价写法；朴素 .catch(() => undefined) 直写 build-broke——Promise<NpmLatest> 字段类型层即不容弱化）会将 waiter 可见的原始 rejection 弱化为 resolve 假值，probeLatest 处将变 TypeError——#87-② 反回归锚钉死不许"
     },
     {
       "id": "racewaiter-drop-onerr-arm",
@@ -120,6 +120,16 @@
       "expect": "不得成为 unhandledRejection",
       "build": true,
       "why": "#87：raceWaiter 的 p.then 丢 onErr 臂后，flight 失败时该派生 promise 自身成为新的无人观测拒绝（且 waiter 不再按原始错误结算）"
+    },
+    {
+      "id": "racewaiter-earlyreturn-reason-swapped",
+      "file": "src/core/packument.ts",
+      "needle": "        onSelfAbort()\n        return",
+      "replacement": "        onCtrlAbort()\n        return",
+      "suite": ["tests/packument.test.mjs"],
+      "expect": "以自身原因立即被拒",
+      "build": true,
+      "why": "#87：signal 预中止的早退分支改用 ctrl 臂结算后，早退方拿到 flight 错误而非自身中止原因（早退语义漂移），#87-③ 钉死不许"
     }
   ]
 }
