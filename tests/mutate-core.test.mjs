@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { countNeedle, applyMutant, summarize, failingTitles, classify } from '../scripts/mutate.mjs'
+import { countNeedle, applyMutant, summarize, failingTitles, classify, stderrTail } from '../scripts/mutate.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -26,6 +26,24 @@ describe('mutate.mjs：纯函数', () => {
 
   it('applyMutant：replacement 中的 $ 模式按字面量处理', () => {
     assert.equal(applyMutant('AB', 'A', 'x$&y'), 'x$&yB')
+  })
+
+  it('stderrTail：取构建输出尾部压成单行；两流均空返空串', () => {
+    assert.equal(stderrTail({ stderr: 'noise\nerror TS2322: boom' }), 'error TS2322: boom')
+    assert.equal(stderrTail({ stdout: 'plain\ntail\nlines' }), 'plain | tail | lines')
+    assert.equal(stderrTail(null), '')
+    assert.equal(stderrTail({ stderr: '' }), '')
+  })
+
+  it('stderrTail：error 形行优先于崩溃转储碎片；tsc 诊断在 stdout 也被捞取（retro 2026-11-30 第 11 项实调）', () => {
+    const r = {
+      stdout: 'src/core/packument.ts(525,20): error TS1005: \')\' expected.\nFound 1 error.',
+      stderr: '  const err = new Error(message);\nError: Command failed: tsc -p tsconfig.json',
+    }
+    const out = stderrTail(r)
+    assert.match(out, /TS1005/, '两流合并后 tsc 诊断行入选')
+    assert.doesNotMatch(out, /Command failed|pid: \d+/, '失败转储壳与碎片被错误行优先挤掉')
+    assert.equal(stderrTail({ stderr: 'no diagnostic markers\njust tail\nlines' }).split(' | ').length, 3, '无错误形行回落纯尾部')
   })
 
   it('summarize：全部 killed 才 ok；存在非 killed 即不 ok 并列出', () => {

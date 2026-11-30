@@ -444,6 +444,9 @@ describe('npmLatest in-flight 合并（ADR-0040）', () => {
 // 无人观测 → 宿主 installFailLoud 对 unhandledRejection 直接 process.exit(1)。
 // 桩内以「signal 预中止的调用者」复刻同一观测窗：raceWaiter 在挂 p.then 前早退，
 // 该 flight 从生到死零正常路径观察者。
+// 判据注意（retro 2026-11-30 第 15 项）：ac.abort() 无 reason 时 rejection 是 signal.reason
+// （DOMException AbortError，恒非空）——raceWaiter 的 `?? new Error(...)` fallback 对预中止不可达；
+// 断言一律用自定义 reason（首轮红相实录：/npmLatest 被中止/ 永不命中，白付一轮假红）。
 describe('#87 flight 拒绝观测性（unhandledRejection 防线）', () => {
   // 路由钉回 npmjs：文件内先前行内 setRoute(MIRROR) 类残留会让首腿失败降级 mirror 腿，
   // 掩盖本组要观测的 flight 链形态（自带夹具纪律）。

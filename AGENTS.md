@@ -50,5 +50,5 @@ This file is a navigation index; repository scripts and [`docs/CODING-STANDARDS.
 
 ## Repository references
 
-- Read GitHub issue/PR bodies via `api.github.com/repos/iasiv5/dsh-m/issues/<n>` (the web page is a JS shell; a plain fetch returns only navigation chrome). Anonymous API hits rate-limit 403 fast — authenticate instead: read the token from `~/.config/gh/hosts.yml` (`github.com.oauth_token`) and `curl -s -H "Authorization: Bearer $TOKEN" <url>`（本机无 gh CLI；curl+token 即 gh api 等价通道，2026-11-25 实录）。
+- Read GitHub issue/PR bodies via `api.github.com/repos/iasiv5/dsh-m/issues/<n>` (the web page is a JS shell; a plain fetch returns only navigation chrome). Anonymous API hits rate-limit 403 fast — authenticate instead: `TOKEN=$(awk '/oauth_token:/{print $2; exit}' ~/.config/gh/hosts.yml)`（嵌套 YAML，首个 oauth_token 在 `users.<user>` 下；`grep -A` 浅截取不到会 401——2026-11-30 实录一轮）再 `curl -s -H "Authorization: Bearer $TOKEN" <url>`；列表用 `issues?state=open&per_page=50` 并滤掉带 `pull_request` 键的条目（同端点混返 PR）。（本机无 gh CLI；curl+token 即 gh api 等价通道，2026-11-25 实录）。
 - 收录 PR 与 bug issue 的评审回复 playbook（收录七段式 / 更新类吸收 / bug issue 回帖定式）：`../01_docs/dsh-m-registry-playbook.md`（私有 01_docs，不进入本仓库）。

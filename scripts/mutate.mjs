@@ -40,6 +40,17 @@ export function failingTitles(output) {
   return titles
 }
 
+/** build-broke 注记用的构建输出尾部（压成单行；retro 2026-11-30 第 11 项：失败病因须随状态可见，不再 --keep 手挖）。
+ *  两流合并后 error 形行优先——tsc 诊断走 stdout、失败转储走 stderr（实调：纯 stderr 尾部只见 Command failed 壳）；
+ *  error 形行 = tsc `error TS…` / esbuild `✘` / `[ERROR]`；无命中回落纯尾部。 */
+export function stderrTail(r) {
+  const text = [r && r.stderr, r && r.stdout].filter(Boolean).join('\n').trim()
+  if (!text) return ''
+  const lines = text.split('\n')
+  const errLines = lines.filter((l) => /error TS\d+|✘|\[ERROR\]/.test(l))
+  return (errLines.length > 0 ? errLines : lines).slice(-6).join(' | ').slice(-500)
+}
+
 /**
  * 判定一次变异的结果（纯函数）：
  *   survived        套件仍为绿（守卫未捕获该破坏）
@@ -112,7 +123,7 @@ async function main(argv) {
           if (m.build) {
             const b = build()
             if (b.status !== 0) {
-              rec = { ...rec, status: 'build-broke', note: `变异后构建失败（exit ${b.status}）` }
+              rec = { ...rec, status: 'build-broke', note: `变异后构建失败（exit ${b.status}）：${stderrTail(b)}` }
             }
           }
           if (rec.status === null) {
