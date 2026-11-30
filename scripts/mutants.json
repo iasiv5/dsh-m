@@ -1,0 +1,86 @@
+{
+  "_doc": "单点变异清单（scripts/mutate.mjs 读取）。每项：needle 在 file 中须恰好出现一次；replacement 替换之；suite 为 node --test 参数（须在变异后变红）；build=true 时变异后先 npm run build。新增守卫时在此登记对应变异，使守卫的判别力可复跑。",
+  "mutants": [
+    {
+      "id": "peer-not-forwarded",
+      "file": "src/host.ts",
+      "needle": "void handleApi(req, res, peer)",
+      "replacement": "void handleApi(req, res)",
+      "suite": ["tests/host-wiring.test.mjs"],
+      "build": true,
+      "why": "S-1：/dshm 的准入 peer 未转发给调度器，alpha 线面板整体 403"
+    },
+    {
+      "id": "admission-accepts-any-peer",
+      "file": "src/core/host-api.ts",
+      "needle": "if (peer !== null && typeof peer === 'object') return undefined",
+      "replacement": "return undefined",
+      "suite": ["tests/host-api.test.mjs"],
+      "build": true,
+      "why": "准入分支不再校验 peer 形态，假值 peer 变为放行（fail-closed 失效）"
+    },
+    {
+      "id": "release-test-gate-removed",
+      "file": "scripts/release.mjs",
+      "needle": "execSync('npm test', { cwd: root, stdio: 'inherit' })",
+      "replacement": "void 0",
+      "suite": ["tests/release-gate-order.test.mjs"],
+      "build": false,
+      "why": "retro 第 1 项：发版前全量门禁被删除，顺序锚必须变红"
+    },
+    {
+      "id": "boundary-unwrapped",
+      "file": "src/client/main.jsx",
+      "needle": "h(PanelBoundary, { onError: () => setOpen(false) }, h(MarketPanel, { onClose: () => setOpen(false) }))",
+      "replacement": "h(MarketPanel, { onClose: () => setOpen(false) })",
+      "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "build": false,
+      "why": "B1：面板未被错误边界包裹，渲染崩溃将穿透宿主（独立复核 B-2 的前身）"
+    },
+    {
+      "id": "boundary-no-close-on-crash",
+      "file": "src/client/main.jsx",
+      "needle": "if (typeof this.props.onError === \"function\") this.props.onError();",
+      "replacement": "void 0;",
+      "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "build": false,
+      "why": "B-2：崩溃后边界不再关闭面板（入口与宿主虽存活，面板会停留在崩溃状态）"
+    },
+    {
+      "id": "warn-once-dropped",
+      "file": "src/client/main.jsx",
+      "needle": "if (!hasPortal && !portalWarned) {",
+      "replacement": "if (!hasPortal) {",
+      "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "build": false,
+      "why": "S-3：createPortal 缺席告警不再只发一次（每次渲染都刷屏）"
+    },
+    {
+      "id": "api-json-shaped-leak",
+      "file": "src/client/hooks.js",
+      "needle": "!/^[<{[]/.test(raw.trimStart()) && raw.trim().length <= 200;",
+      "replacement": "true && raw.trim().length <= 200;",
+      "suite": ["tests/hooks-api.test.mjs"],
+      "build": false,
+      "why": "S-d：无 Content-Type 的 JSON 形态畸形正文被当作框架原文外露"
+    },
+    {
+      "id": "agents-npm-test-drift",
+      "file": "AGENTS.md",
+      "needle": "`npm test` = `npm run lint && node scripts/check-client-imports.mjs && node --test tests/*.test.mjs`",
+      "replacement": "`npm test` = `node --test tests/*.test.mjs`",
+      "suite": ["tests/doc-script-consistency.test.mjs"],
+      "build": false,
+      "why": "retro 第 5 项：文档声明的 npm test 与 package.json 漂移，守卫必须变红"
+    },
+    {
+      "id": "changelog-claim-unchecked",
+      "file": "scripts/changelog-claims.mjs",
+      "needle": "if (files.length > 0) {",
+      "replacement": "if (false) {",
+      "suite": ["tests/changelog-claims.test.mjs"],
+      "build": false,
+      "why": "retro 第 2 项：实测条目之后运行时代码已变仍判通过（守卫失效）"
+    }
+  ]
+}
