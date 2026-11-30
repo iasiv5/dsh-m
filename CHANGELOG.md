@@ -8,6 +8,14 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 0.12.29 修复：npmLatest flight 终止拒绝的观测性——无人观测的探测中止不再拖垮宿主（issue #87）
+
+- **修复（issue #87）**：`npmLatest` 的 in-flight 合并（ADR-0040）中，最后一个等待方离开时 `flightRelease` 会中止共享 wire；signal/ctrl 预中止的调用者经 `raceWaiter` 早退路径不挂 `p.then`，该 flight 的终止拒绝（`npmLatest flight：全部等待方已离开`）可能零观察者，成为 unhandledRejection——宿主 fail-loud（installFailLoud）策略下整进程退出（0.12.27 Windows desktop 实录崩溃，崩溃栈起于 `flightRelease`）。现在 flight promise 落地即挂 noop 拒绝观察者（`flight.promise.catch(() => {})`）：只吸收无人观测的舍弃拒绝；等待方一律经自身持有的引用观测原链，原始 rejection 形态不变。
+- **不按报告建议写成链内桥的原因**：`.catch(() => undefined)` 直写会把 waiter 可见的原始 rejection 弱化为 resolve 假值（升级探测处拿到假值后将变 TypeError，宿主崩溃被换成静默假成功）；类型层也直接不容——赋回 `Promise<NpmLatest>` 字段即 TS2322，build 红（变异门禁实录）。
+- **测试**：`tests/packument.test.mjs` 新增 #87 观测性三例——红驱动①（signal 预中止调用者独飞，flight 终止拒绝零观察者时不得成为 unhandledRejection；修复前变红且栈形与生产崩溃同形、同起于 `flightRelease`）+ 反回归锚②（flight 失败时 leader/waiter 均收到原始 rejection，不得弱化为 resolve(undefined)）+ 负向锚③（活 flight 上预中止 joiner 以自身原因立即被拒，leader 不受扰、不触发全离开中止）。`scripts/mutants.json` 登记四个单点变异全部 killed：noop 观察者摘除→①；链内桥类型自洽变体→②（朴素直写即 TS2322 build 红）；raceWaiter 丢 onErr 臂→②；早退臂误用 ctrl 结算→③。
+- **实测**：在打包自 `be7b51f` 的代码状态上：定向套件 `node --test tests/packument.test.mjs` 32/32 绿（2026-11-30 当轮取数）；单点变异门禁 `node scripts/mutate.mjs` 4/4 killed；全量门禁 `npm test`（含 lint 与 check-client-imports，先 build）2600 tests / 2599 pass / 0 fail / 1 skipped（2026-11-30 当轮取数）。红相核证：修复前同桩复现 unhandledRejection，其栈形（`at flightRelease` 起源、错误对象经 fetch 链透传）与 issue #87 所附 crash log 同形。Windows/Electron 原始崩溃环境未复现，以报告者侧升级后结果为准。
+- **兼容性**：`dshm` CLI 接口零变化；成功路径与 waiter 可见的失败形态逐字不变（新增行为仅为无人观测拒绝的吸收）。回退面：revert 本版本提交 + 版本递增。
+
 ### 0.12.28 兼容与修复：DSH 0.2.3 alpha 线接入（准入分支 + portal 面板）+ 面板故障隔离 + 客户端错误原因保留
 
 - **兼容**：DSH 0.2.3-alpha 系列删除了 `connection.requestRejection`，dsh-m 此前委派它判定信任，缺失时按设计 fail-closed，`/dshm` 全部 403，市场面板整体失效（issue #86 同源）。现在信任判定为三分支：宿主有 `requestRejection` 则原样委派（既有宿主线结果逐字不变）；宿主没有、但路由以 `auth: 'required'` 注册且本请求带框架准入 peer 时放行（框架已完成 Host/Origin/跨站与凭据检查，只有通过门禁的请求才带 peer）；两者都没有则仍 fail-closed（文案与 code 不变）。准入 peer 必须是对象，`null`/`false`/`0`/空串等假值一律 fail-closed。**不引入 `admit()`、不自写 Host/Origin 判断**（ADR-0005 0.12.28 追记）。
@@ -241,6 +249,14 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 > 0.12.0 之前的条目已归档至 [CHANGELOG.archive.md](CHANGELOG.archive.md)（中文，结构与本文件相同）。
 
 ## English
+
+### 0.12.29 Fix: npmLatest flight termination-rejection observability — unobserved probe aborts no longer take down the host (issue #87)
+
+- **Fix (issue #87)**: in `npmLatest`'s in-flight merge (ADR-0040), when the last waiter leaves, `flightRelease` aborts the shared wire; a caller whose signal/ctrl is already aborted exits through `raceWaiter`'s early-return path without attaching `p.then`, so the flight's termination rejection (`npmLatest flight：全部等待方已离开`) can end up with zero observers and surface as an unhandledRejection — which under the host's fail-loud policy (installFailLoud) exits the whole process (recorded crash on 0.12.27, Windows desktop; the crash stack originates in `flightRelease`). The flight promise now attaches a noop rejection observer immediately on creation (`flight.promise.catch(() => {})`): it only absorbs abandonment rejections nobody observes; waiters observe the original chain via their own held reference and the visible rejection shape is unchanged.
+- **Why not the chain bridge suggested in the report**: a plain `.catch(() => undefined)` would weaken the original rejection waiters see into a resolve-with-falsy (the upgrade probe would then hit a TypeError on the falsy value — trading a host crash for a silent fake success); the type system also rejects it outright — assigning back to the `Promise<NpmLatest>` field is TS2322 and the build goes red (recorded in the mutation gate).
+- **Tests**: `tests/packument.test.mjs` gains three #87 observability cases — red-driven ① (a caller with a pre-aborted signal flying alone must not let the flight's termination rejection become an unhandledRejection; red before the fix, with a stack shape identical to the production crash and the same `flightRelease` origin) + anti-regression anchor ② (on flight failure both leader and waiter receive the original rejection, never a resolve(undefined) weakening) + negative anchor ③ (a pre-aborted joiner on a live flight is rejected immediately with its own reason; the leader is unaffected and no all-left abort fires). `scripts/mutants.json` registers four single-point mutants, all killed: noop-observer removal → ①; type-clean chain-bridge variant → ② (the naive form is TS2322 build-red); raceWaiter onErr-arm drop → ②; early-return arm settling via the wrong ctrl → ③.
+- **Verification**: on the code state packaged from `be7b51f`: the targeted suite `node --test tests/packument.test.mjs` is 32/32 green (captured 2026-11-30); the single-point mutation gate `node scripts/mutate.mjs` is 4/4 killed; the full gate `npm test` (including lint and check-client-imports, build first) is 2600 tests / 2599 pass / 0 fail / 1 skipped (captured 2026-11-30). Red-phase evidence: before the fix the same harness reproduced the unhandledRejection with a stack shape matching issue #87's crash log (same `flightRelease` origin, the error object passed through the fetch chain). The original Windows/Electron crash environment was not reproduced; the reporter's post-upgrade result is authoritative.
+- **Compatibility**: the `dshm` CLI interface is unchanged; the success path and the failure shapes waiters see are byte-for-byte identical (the only new behaviour is the absorption of unobserved rejections). Rollback: revert this release's commit and bump the version.
 
 ### 0.12.28 Compatibility & fixes: DSH 0.2.3 alpha line support (admission branch + portal panel) + panel fault isolation + client error reason preserved
 
