@@ -651,3 +651,37 @@ describe('checkAccount：非 registry 来源登记（install-restorability）', 
     assert.equal(r.findings.filter((x) => x.check === 'install-restorability').length, 0)
   })
 })
+
+// ---------- 排除块死规则（ADR-0009 首条规则生效；retro 2026-11-30 dshmarket 重复条目实录） ----------
+
+describe('runDoctor：排除块同名重复 → exclude-block warning', () => {
+  let home, profile
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'dshm-exclude-'))
+    profile = join(home, 'profiles', 'web')
+    mkdirSync(profile, { recursive: true })
+  })
+  afterEach(() => rmSync(home, { recursive: true, force: true }))
+
+  it('dshmarket 两条同名规则 → 1 条 warning，summary.warnings 计入', async () => {
+    writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nminimumReleaseAgeExclude:\n  - dshmarket@1.73.3 || 1.85.1\n  - dshmarket@1.85.1\n')
+    const r = await runDoctor(profile, null)
+    const hits = r.findings.filter((f) => f.check === 'exclude-block')
+    assert.equal(hits.length, 1)
+    assert.equal(hits[0].severity, 'warning')
+    assert.ok(hits[0].title.includes('dshmarket'), `title 应含包名：${hits[0].title}`)
+    assert.equal(r.summary.warnings, 1)
+  })
+
+  it('单一规则 → 零 exclude-block finding', async () => {
+    writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nminimumReleaseAgeExclude:\n  - dshmarket@1.85.1\n')
+    const r = await runDoctor(profile, null)
+    assert.equal(r.findings.filter((f) => f.check === 'exclude-block').length, 0)
+    assert.equal(r.summary.warnings, 0)
+  })
+
+  it('workspace yaml 缺席 → 不产生 finding（fail-open）', async () => {
+    const r = await runDoctor(profile, null)
+    assert.equal(r.findings.filter((f) => f.check === 'exclude-block').length, 0)
+  })
+})

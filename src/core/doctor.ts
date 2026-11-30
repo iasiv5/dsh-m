@@ -21,13 +21,14 @@ import { satisfies, validRange } from 'semver'
 import { dshHome } from './env.js'
 import { parseLockfile } from './lockfile.js'
 import { readProfileDeps, resolvePluginDir, readPkgJson } from './installed.js'
+import { parseExcludeBlock } from './exclude-governance.js'
 
 // ---------- 报告类型（Task 1 契约；schema 版本化，后续检查项扩展 finding 枚举不破坏消费方） ----------
 
 export type Severity = 'error' | 'warning'
 
 export interface DoctorFinding {
-  check: 'farm-liveness' | 'residue' | 'account-reality' | 'meta' | 'install-restorability'
+  check: 'farm-liveness' | 'residue' | 'account-reality' | 'meta' | 'install-restorability' | 'exclude-block'
   severity: Severity
   /** 发生了什么（含包名/路径等结构化事实） */
   title: string
@@ -489,10 +490,42 @@ export async function checkAccount(profileDir: string): Promise<{ account: Accou
   return { account, findings }
 }
 
+// ---------- 排除块死规则（ADR-0009 首条规则生效；retro 2026-11-30 dshmarket 重复条目实录） ----------
+
+/** pnpm-workspace.yaml 排除块同名重复＝同名后续规则恒死（首条规则生效）→ warning；缺席/不可读 fail-open。 */
+async function checkExcludeBlock(root: string): Promise<DoctorFinding[]> {
+  const findings: DoctorFinding[] = []
+  let yaml: string
+  try {
+    yaml = await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8')
+  } catch {
+    return findings
+  }
+  const parsed = parseExcludeBlock(yaml)
+  if (parsed.kind !== 'ok') return findings
+  const byName = new Map<string, string[]>()
+  for (const e of parsed.entries) {
+    const list = byName.get(e.name) ?? []
+    list.push(e.raw.trim())
+    byName.set(e.name, list)
+  }
+  for (const [name, rules] of byName) {
+    if (rules.length < 2) continue
+    findings.push({
+      check: 'exclude-block',
+      severity: 'warning',
+      title: `排除块同名重复：${name}（${rules.length} 条，后续规则恒死）`,
+      detail: `pnpm 每包名只认第一条排除规则（首条规则生效，dshmarket #732 实证），同名后续规则不参与判定：${rules.join('  ⏐  ')}`,
+      hint: '合并为每包一条版本并集复合（dsh-m 委派安装会自动治理合并，ADR-0009）；doctor 不代执行',
+    })
+  }
+  return findings
+}
+
 // ---------- 聚合（Task 5） ----------
 
 /**
- * 体检聚合：三项检查 + 双市场信息级事实 → DoctorReport。
+ * 体检聚合：四项检查（farm/residue/account/排除块）+ 双市场信息级事实 → DoctorReport。
  * runtimeVersion 由调用方注入（method 通路宿主内纯 FS 可得；CLI 通路 null 即降级），
  * 原样透传进报告——两通路差异如实可见。布局 unknown 时显式标注扫描受限（不冒充健康）。
  */
@@ -510,7 +543,8 @@ export async function runDoctor(profileDir: string, runtimeVersion: string | nul
   const dualMarket =
     Object.hasOwn(deps, 'dsh-m') && Object.hasOwn(deps, 'dshmarket') ? ['dsh-m', 'dshmarket'] : null
 
-  const findings = [...farmR.findings, ...accountR.findings]
+  const excludeFindings = await checkExcludeBlock(root)
+  const findings = [...farmR.findings, ...accountR.findings, ...excludeFindings]
   return {
     schema: 'dsh-m/doctor/v1',
     profileDir: root,
