@@ -8,7 +8,10 @@
  *   4. 发布物断言（0.10.7 接线 assert-pack）：pack --dry-run 清单齐备、DESIGN/CHANGELOG 不回潜；
  *   5. 顶条 × tag 区间覆盖（2026-11-18 retro）：行为承载提交（feat/fix/refactor/perf/registry）
  *      须在顶条留痕——#N/ADR-NN/DN 引用号或主体标识符任一命中（release-range-coverage.mjs）。
+ *   6. 「实测」条目绑定被验证的提交（retro 2026-11-30 第 2 项）：反引号写出 sha，且该 sha 是 HEAD 祖先、
+ *      之后运行时代码未改（changelog-claims.mjs）。
  * 用法：bump 版本 → 建 tag → `npm run check-release` → push。任一项不符 exit 1。
+ * tag 门禁的两种模式：预检（缺省）时 tag 尚未打属正常，仅作说明；DSHM_RELEASE=1（release 脚本调用，已先打 tag）时严格要求 tag = HEAD。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { execSync, spawnSync } from 'node:child_process'
@@ -18,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { packIssues, extractPackFiles } from './assert-pack.mjs'
 import { unapprovedEmails } from './commit-identity.mjs'
 import { rangeCoverage, previousVersionTag, BEARING_COMMIT_RE } from './release-range-coverage.mjs'
+import { claimsFromBlock, shaClaimVerdict } from './changelog-claims.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -93,6 +97,24 @@ const citeCheck = (label, block) => {
 citeCheck('CHANGELOG 中文顶条', entryBlock('## 中文'))
 citeCheck('CHANGELOG English 顶条', entryBlock('## English'))
 
+// retro 2026-11-30 第 2 项：「实测」条目须绑定被验证的提交（sha 为 HEAD 祖先，且之后运行时代码未改）。
+// 历史 bug：「同一份改动」式主张无 sha，修复落在验证之后却照样发版（独立复核 C1）。
+const claimCheck = (label, block) => {
+  if (block === null) return // 顶条缺失已由 citeCheck 报错
+  const gitRun = (args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+  const claims = claimsFromBlock(block, gitRun)
+  if (claims.length === 0) {
+    check(`${label} 实测条目绑定 sha`, true, '顶条无实测条目——跳过')
+    return
+  }
+  for (const c of claims) {
+    const v = shaClaimVerdict(c, gitRun)
+    check(`${label} 实测条目绑定 sha`, v.ok, v.detail)
+  }
+}
+claimCheck('CHANGELOG 中文顶条', entryBlock('## 中文'))
+claimCheck('CHANGELOG English 顶条', entryBlock('## English'))
+
 // 2026-11-18 retro（0.12.22 首发条目漏区间半场战役，主人审计问出、0f50c92 补正）：顶条对 tag
 // 区间的覆盖门禁化——行为承载提交须留痕；纯中文无标识符仅警告（不可机械判定，人工复核）。
 try {
@@ -127,11 +149,17 @@ if (tagRev.status === 0 && typeof tagRev.stdout === 'string') {
 }
 /* status ≠ 0 → tag 不存在，留空，下方判 ✗ */
 const head = execSync('git rev-parse HEAD', { cwd: root, encoding: 'utf8' }).trim()
-check(
-  `tag v${version} 存在且指向 HEAD`,
-  tagHead === head,
-  tagHead === '' ? '本地无此 tag——先 git tag 再 push' : tagHead === head ? 'tag = HEAD' : `tag 指向 ${tagHead.slice(0, 8)} ≠ HEAD ${head.slice(0, 8)}`,
-)
+// 预检模式（缺省）：tag 尚未打属正常（发版路径由 release 脚本先打 tag 再调用本门禁，DSHM_RELEASE=1 严格要求）
+const releasing = process.env.DSHM_RELEASE === '1'
+if (tagHead === '' && !releasing) {
+  check(`tag v${version}（预检：待发版时打）`, true, '预检模式：tag 尚未打；release 脚本会在本门禁前重钉到 HEAD')
+} else {
+  check(
+    `tag v${version} 存在且指向 HEAD`,
+    tagHead === head,
+    tagHead === '' ? '本地无此 tag——先 git tag 再 push' : tagHead === head ? 'tag = HEAD' : `tag 指向 ${tagHead.slice(0, 8)} ≠ HEAD ${head.slice(0, 8)}`,
+  )
+}
 
 // retro S1（2026-10-24）：发版即公开历史——未推提交的 author/committer 必须是核准
 // 公开身份（GitHub noreply，或主人核准名单 iasi@163.com，与 dsh-quota-watch 同口径）。

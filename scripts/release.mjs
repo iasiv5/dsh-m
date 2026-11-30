@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * 发布编排（0.10.7）：npm test 全绿后一条命令收尾，消灭手搓八步的机械错误面
+ * 发布编排（0.10.7；0.12.29 起全量门禁由本脚本代跑，不再依赖人工前置）：一条命令收尾，消灭手搓八步的机械错误面
  * （0.10.2–0.10.6 五轮发布实录：tag 重钉舞步、日志文件险些入库、推错分支、网络断连手搓重试）。
  *
- * 前置（人工部分，脚本不代跑）：版本三处已 bump（031）、CHANGELOG 双语顶条已写、npm test 已全绿。
- * 步骤：lock 三处同步（不一致时自动同步，并要求纳入发版提交）→ 干净树检查 → push 预检（fetch + 快进判定）→ tag 重钉 HEAD（幂等）→ check-release 门禁（版本三处/双语顶条/tag=HEAD/发布物断言）
+ * 前置（人工部分）：版本三处已 bump（031）、CHANGELOG 双语顶条已写。全量门禁由本脚本代跑（typecheck + npm test，fail-closed，先于任何远端变更；retro 2026-11-30 第 1 项）。
+ * 步骤：lock 三处同步（不一致时自动同步，并要求纳入发版提交）→ 干净树检查 → lint → typecheck + npm test（全量）→ push 预检（fetch + 快进判定）→ tag 重钉 HEAD（幂等）→ check-release 门禁（版本三处/双语顶条/tag=HEAD/发布物断言/实测条目 sha；DSHM_RELEASE=1 时 tag 缺失即失败）
  *       → push main（3 次退避重试）→ push tag（同）→ 打印轮询与 sync 指引（018：绿 ≠ 已上架）。
  * 任一步失败 exit 1（push 幂等可重跑；tag 已重钉则按门禁口径处理）。
  */
@@ -15,11 +15,11 @@ import { fileURLToPath } from 'node:url'
 import { lockVersionMismatch } from './release-lock.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const run = (cmd, tries = 1) => {
+const run = (cmd, tries = 1, env = undefined) => {
   for (let i = 1; i <= tries; i++) {
     try {
       console.log(`+ ${cmd}${tries > 1 ? `（第 ${i} 次）` : ''}`)
-      return execSync(cmd, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      return execSync(cmd, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env: { ...process.env, ...env } } : {}) }).trim()
     } catch (err) {
       if (i === tries) throw err
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000) // 5s 退避（跨平台；原 `ping -n` 为 Windows 专供，Linux 重试路径必炸——2026-10-26 retro）
@@ -54,6 +54,12 @@ if (status !== '') throw new Error(`工作树不干净，先提交或清理：\n
 console.log('[lint] npm run lint（eslint tests src，~2s）……')
 run('npm run lint')
 
+// [test] 全量门禁（retro 2026-11-30 第 1 项）：publish 工作流的 Gate 在 tag 推送之后才跑，红了远端已有 tag，
+// 恢复只能重推 tag。这里在任何远端变更之前 fail-closed；输出直接透传（约 5 分钟，便于观察进度）。
+console.log('[test] npm run typecheck && npm test（全量；红即中止，远端尚未变更）……')
+execSync('npm run typecheck', { cwd: root, stdio: 'inherit' })
+execSync('npm test', { cwd: root, stdio: 'inherit' })
+
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 console.log('[0] push 预检：fetch + 快进判定（retro 2026-10-31：远端漂移此前要烧完整 tag 舞步才失败）……')
 run('git fetch origin main')
@@ -63,7 +69,7 @@ try {
   throw new Error('origin/main 有本地没有的提交（非快进）——先 `git pull --rebase origin main` 重验后再发')
 }
 run(`git tag -f v${version}`) // 幂等重钉：发布前多笔增量提交后 tag 始终落最终 HEAD
-run('npm run check-release') // 门禁（含 tag=HEAD）；失败直接抛，中止发布
+run('npm run check-release', 1, { DSHM_RELEASE: '1' }) // 门禁（含 tag=HEAD）；失败直接抛，中止发布
 run('git push origin main', 3)
 run(`git push origin v${version}`, 3)
 
