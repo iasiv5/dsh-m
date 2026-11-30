@@ -47,7 +47,7 @@ export function servingPort(request: Pick<IncomingMessage, 'headers'>): number |
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : null
 }
 
-// 0.9.0 起trustedRestartRequest 已删除：/dshm 入口信任检查改委派官方
+// 0.9.0 起 trustedRestartRequest 已删除：/dshm 入口信任检查改委派官方
 // `connection.requestRejection()`（ADR-0005，语义含 trustedHosts/cross-site/Origin:null），
 // 本模块只剩 servingPort / 重启实现。
 
