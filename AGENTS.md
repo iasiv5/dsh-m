@@ -23,14 +23,16 @@ This file is a navigation index; repository scripts and [`docs/CODING-STANDARDS.
 
 ## Verification entry points
 
-`package.json` scripts are authoritative. `npm test` builds via `pretest` and runs the import guard plus `tests/*.test.mjs`; `npm run typecheck` runs TypeScript checks. Before either gate, follow the workspace AGENTS.md dependency preflight (`test -d node_modules`; recovery details in `01_docs/agent-ops/README.md`「仓内构建与依赖恢复」); preserve the original process exit code when filtering test output.
-- **定向跑测试 ≠ 门禁**：`node --test tests/<某套件>` 不含 `npm test` 的 lint（`eslint tests src`）与 check-client-imports 前置——改 tests/ 或 src/ 后、主张完成前必须 `npm run lint` 过一遍（0.12.26 实录：新测试的 no-unused-vars 逃过定向跑、被 publish workflow Gate 拦下一轮 CI）。`npm run release` 已内置 lint 步兜底。
+`package.json` scripts are authoritative. `npm test` = `npm run lint && node scripts/check-client-imports.mjs && node --test tests/*.test.mjs`（`pretest` 先 build；以 package.json 为准，retro 2026-11-30 第 5 项：此前本节写成「不含 lint」，已过时）；`npm run typecheck` runs TypeScript checks. Before either gate, follow the workspace AGENTS.md dependency preflight (`test -d node_modules`; recovery details in `01_docs/agent-ops/README.md`「仓内构建与依赖恢复」); preserve the original process exit code when filtering test output.
+- **定向跑测试 ≠ 门禁**：`node --test tests/<某套件>` 不含 `npm test` 的 lint（`eslint tests src`）与 check-client-imports 前置——改 tests/ 或 src/ 后、主张完成前必须 `npm run lint` 过一遍（0.12.26 实录：新测试的 no-unused-vars 逃过定向跑、被 publish workflow Gate 拦下一轮 CI）。`npm run release` 已内置 lint、typecheck 与全量 `npm test` 门禁（先于 tag 与 push，retro 2026-11-30 第 1 项）。
 
 - **测试导入约定**：`src/core/*.ts` 没有可直接 import 的 JS，相关测试从 `lib/core/*.js`（构建产物）引入；单文件跑测试前先 `npm run build`，否则测到的是旧产物。`src/client/*.js` 的测试直接引 `src/client/`。
 - **大 fixture**：`tests/fixtures/search-normalize-corpus.json` 为每行一条用例的 JSON；全文搜索 tests 时排除 `tests/fixtures/**`，需要用例时按行检索。
 - **同机避免并发双全量 `npm test`**：进程树终止类用例对载荷敏感——2026-11-14 双全量并发 F1-R/B 假红实录（评审/执行两方各起全量互扰）；多代理协作时全量错峰，或以单套件定向跑替代（变异工作树时尤其如此：全量在飞禁变异）。
 - **测试锚计数/存在性探针**：node `src.split(needle).length - 1`（或 `grep -F` 裸子串）——`grep -c` 计 0 即 exit 1 且正则转义易错（退出码卫生的使用现场口径，2026-10-31 retro）。
 - **跨面符号普查**（找某符号全部触点）：禁用 `--include=*.ts` 类扩展名过滤——`src/client/` 全是 `.js/.jsx`，会漏整个客户端面（0.12.2 #41 实录：首轮普查漏掉 market-tab.jsx 的 GUI 假成功，恰为 issue 低估的那一半）。
+
+- **web 宿主端到端（隔离实测）**：按 `01_docs/dsh-intall-know-how/049-dshm-scratch-web-host-e2e-runbook.md` 的六步做（官方模板建 profile、装被测版本、bundles 追加插件、`DSHM_*` 三件套隔离、token 正则含连字符、驱动与断言）。在役 3080 不动，只用隔离端口 3095–3098（retro 2026-11-30 第 4 项）。
 
 ## Releasing
 
@@ -40,6 +42,11 @@ This file is a navigation index; repository scripts and [`docs/CODING-STANDARDS.
 - CHANGELOG 顶条（中英都要）必须引用至少一个 `tests/*.test.mjs` 文件（`check-release` 门禁「测试引用可核对」；0.12.25 实录：无文件引用即红一轮）。
 - 新增 registry 分类的顺序（先发版 → 宿主升级 → 再推 registry）由 `scripts/validate-registry.mjs` 的分类门禁机械检查（判定逻辑在 `scripts/registry-categories.mjs`）；CHANGELOG 的兼容性说明同步记录。
 - 发版前人工核验的热部署一律 `node scripts/hot-deploy.mjs`（client 面，原子替换断硬链接）；宿主面（`lib/core`、host.js）变更的预览 = 发版后正规升级，或 know-how 050 §3 手工原子替换（明确接受盘上/内存混合态）；**禁 tar/cp 原地覆盖**——profile 文件与 pnpm store 硬链接，原地截断连坐改写 store blob（2026-11-14 发版轮实录：手搓 tar 覆盖后才在 retro 发现本工具）。
+
+- **全量门禁先于远端变更**（retro 2026-11-30 第 1 项）：`npm run release` 在 tag 与 push 之前代跑 lint、typecheck 与全量 `npm test`（fail-closed）；publish 工作流的 Gate 在 tag 推送后再跑一遍，作为第二道关。门禁顺序由 `tests/release-gate-order.test.mjs` 守卫。
+- **「实测」条目绑定 sha**（retro 2026-11-30 第 2 项）：CHANGELOG 顶条的实测条目（中文 `- **实测**`、English `- **Verification**`）须用反引号写出被验证的提交 sha（反引号包裹的 7–40 位十六进制，且为本仓库的提交）。`check-release` 核验该 sha 是 HEAD 的祖先，且之后运行时代码（src、host.js、locale、registry.json、cordis.patch.yml、build、tsconfig）未改（`scripts/changelog-claims.mjs`）。只写「同一份改动」而无 sha 会失败。
+- **上架与镜像**：两阶段监视用 `01_docs/dsh-intall-know-how/tools/release-monitor.sh <owner/repo> <tag> <pkg> <ver> publish.yml`（018；禁止手搓单端点轮询）；发版后同步镜像 `PUT https://registry-direct.npmmirror.com/<pkg>/sync?sync_upstream=true`。
+- **联网 npm 调用前先指缓存**：`npm_config_cache` 指到 `.dsh-research/` 子路径（工作区 agent-ops「npm 调用」）。
 
 ## Repository references
 
