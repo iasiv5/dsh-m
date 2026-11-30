@@ -1,6 +1,6 @@
 # dsh-m agent navigation
 
-This file is a navigation index; repository scripts and [`docs/CODING-STANDARDS.md`](docs/CODING-STANDARDS.md) are the sources of truth. Before changing or reviewing dsh-m code/tests — or writing implementation plans / red-lines for them — read the coding standards; they define test-anchor, evidence, plan-traceability, and exit-code rules (their evidence-discipline section explicitly governs plans and CHANGELOG claims).
+This file is a navigation index; repository scripts and [`docs/CODING-STANDARDS.md`](docs/CODING-STANDARDS.md) are the sources of truth. Before changing or reviewing dsh-m code/tests — or writing implementation plans / red-lines for them — read the coding standards (实现者速查在顶部; reviewers also read [`docs/CODING-STANDARDS-REVIEW.md`](docs/CODING-STANDARDS-REVIEW.md)); they define test-anchor, evidence, plan-traceability, and exit-code rules (their evidence-discipline section explicitly governs plans and CHANGELOG claims).
 
 ## 批量变更先出清单
 

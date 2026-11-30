@@ -10,6 +10,8 @@ lib/
 research-dshmarketplace/
 .env*
 .DS_Store
+# 本地 scratch（工作区约定：.dsh-research/ 不入库；归档备份等落此处）
+.dsh-research/
 .review-evidence.txt
 .e2e-*.png
 # verify-*/render-smoke 探针临时入口（main.jsx 副本+追加导出，必须留在 src/client/ 解析相对
