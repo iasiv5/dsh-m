@@ -117,9 +117,9 @@
       "needle": "(err) => settle(() => reject(err)),",
       "replacement": "",
       "suite": ["tests/packument.test.mjs"],
-      "expect": "不得成为 unhandledRejection",
+      "expect": "不得弱化为 resolve(undefined)",
       "build": true,
-      "why": "#87：raceWaiter 的 p.then 丢 onErr 臂后，flight 失败时该派生 promise 自身成为新的无人观测拒绝（且 waiter 不再按原始错误结算）"
+      "why": "#87：raceWaiter 的 p.then 丢 onErr 臂后，flight 失败时该派生 promise 自身成为新的无人观测拒绝（unhandledRejection），且 waiter 不再按原始错误结算——由 #87-② 捕获（该拓扑内 p.then 已附着；预中止早退拓扑不经 p.then，#87-① 那侧由 flight-noop-observer-removed 守卫）"
     },
     {
       "id": "racewaiter-earlyreturn-reason-swapped",
