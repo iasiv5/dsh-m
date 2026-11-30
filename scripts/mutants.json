@@ -1,5 +1,5 @@
 {
-  "_doc": "单点变异清单（scripts/mutate.mjs 读取）。每项：needle 在 file 中须恰好出现一次；replacement 替换之；suite 为 node --test 参数（须在变异后变红）；build=true 时变异后先 npm run build。新增守卫时在此登记对应变异，使守卫的判别力可复跑。",
+  "_doc": "单点变异清单（scripts/mutate.mjs 读取）。每项：needle 在 file 中须恰好出现一次；replacement 替换之；suite 为 node --test 参数；build=true 时变异后先 npm run build。expect 为「预期变红的用例标题子串」——只有它变红才算杀死（否则判 killed-unrelated：被无关失败误杀，守卫实际缺失）。新增守卫时在此登记对应变异，使守卫的判别力可复跑。",
   "mutants": [
     {
       "id": "peer-not-forwarded",
@@ -7,6 +7,7 @@
       "needle": "void handleApi(req, res, peer)",
       "replacement": "void handleApi(req, res)",
       "suite": ["tests/host-wiring.test.mjs"],
+      "expect": "准入 peer 被转发",
       "build": true,
       "why": "S-1：/dshm 的准入 peer 未转发给调度器，alpha 线面板整体 403"
     },
@@ -16,6 +17,7 @@
       "needle": "if (peer !== null && typeof peer === 'object') return undefined",
       "replacement": "return undefined",
       "suite": ["tests/host-api.test.mjs"],
+      "expect": "假值 peer",
       "build": true,
       "why": "准入分支不再校验 peer 形态，假值 peer 变为放行（fail-closed 失效）"
     },
@@ -25,6 +27,7 @@
       "needle": "execSync('npm test', { cwd: root, stdio: 'inherit' })",
       "replacement": "void 0",
       "suite": ["tests/release-gate-order.test.mjs"],
+      "expect": "恰好出现一次",
       "build": false,
       "why": "retro 第 1 项：发版前全量门禁被删除，顺序锚必须变红"
     },
@@ -34,6 +37,7 @@
       "needle": "h(PanelBoundary, { onError: () => setOpen(false) }, h(MarketPanel, { onClose: () => setOpen(false) }))",
       "replacement": "h(MarketPanel, { onClose: () => setOpen(false) })",
       "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "expect": "面板故障隔离与告警守卫",
       "build": false,
       "why": "B1：面板未被错误边界包裹，渲染崩溃将穿透宿主（独立复核 B-2 的前身）"
     },
@@ -43,6 +47,7 @@
       "needle": "if (typeof this.props.onError === \"function\") this.props.onError();",
       "replacement": "void 0;",
       "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "expect": "面板故障隔离与告警守卫",
       "build": false,
       "why": "B-2：崩溃后边界不再关闭面板（入口与宿主虽存活，面板会停留在崩溃状态）"
     },
@@ -52,6 +57,7 @@
       "needle": "if (!hasPortal && !portalWarned) {",
       "replacement": "if (!hasPortal) {",
       "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "expect": "面板故障隔离与告警守卫",
       "build": false,
       "why": "S-3：createPortal 缺席告警不再只发一次（每次渲染都刷屏）"
     },
@@ -61,6 +67,7 @@
       "needle": "!/^[<{[]/.test(raw.trimStart()) && raw.trim().length <= 200;",
       "replacement": "true && raw.trim().length <= 200;",
       "suite": ["tests/hooks-api.test.mjs"],
+      "expect": "无 Content-Type 的 JSON 形态畸形正文",
       "build": false,
       "why": "S-d：无 Content-Type 的 JSON 形态畸形正文被当作框架原文外露"
     },
@@ -70,6 +77,7 @@
       "needle": "`npm test` = `npm run lint && node scripts/check-client-imports.mjs && node --test tests/*.test.mjs`",
       "replacement": "`npm test` = `node --test tests/*.test.mjs`",
       "suite": ["tests/doc-script-consistency.test.mjs"],
+      "expect": "AGENTS 声明 npm test",
       "build": false,
       "why": "retro 第 5 项：文档声明的 npm test 与 package.json 漂移，守卫必须变红"
     },
@@ -79,6 +87,7 @@
       "needle": "if (files.length > 0) {",
       "replacement": "if (false) {",
       "suite": ["tests/changelog-claims.test.mjs"],
+      "expect": "祖先且之后运行时代码已变",
       "build": false,
       "why": "retro 第 2 项：实测条目之后运行时代码已变仍判通过（守卫失效）"
     }

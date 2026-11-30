@@ -29,17 +29,35 @@ export function applyMutant(text, needle, replacement) {
   return text.replace(needle, () => replacement)
 }
 
-/** 汇总结果：仅当所有变异均为 killed 时 ok。 */
+/** 从 node --test 的输出中抽出全部失败用例标题（去重，保持出现顺序；取证与预期比对用）。 */
+export function failingTitles(output) {
+  const seen = new Set()
+  const titles = []
+  for (const m of String(output).matchAll(/^\s*✖ (.+?)(?:\s\([\d.]+ms\))?\s*$/gm)) {
+    const t = m[1].trim()
+    if (!seen.has(t)) { seen.add(t); titles.push(t) }
+  }
+  return titles
+}
+
+/**
+ * 判定一次变异的结果（纯函数）：
+ *   survived        套件仍为绿（守卫未捕获该破坏）
+ *   killed          预期用例（expect 子串）变红——守卫确实捕获了该破坏
+ *   killed-unrelated 套件变红，但预期用例未红（被无关失败误杀，守卫实际缺失）——视为不通过
+ * 未声明 expect 时，套件红即 killed（仅作兼容；清单应尽量声明）。
+ */
+export function classify({ exitCode, titles, expect }) {
+  if (exitCode === 0) return 'survived'
+  if (!expect) return 'killed'
+  return titles.some((t) => t.includes(expect)) ? 'killed' : 'killed-unrelated'
+}
+
+/** 汇总结果：仅当所有变异均为 killed（即预期守卫均红）时 ok。 */
 export function summarize(results) {
   const killed = results.filter((r) => r.status === 'killed').length
   const bad = results.filter((r) => r.status !== 'killed')
   return { ok: bad.length === 0, killed, total: results.length, bad }
-}
-
-/** 从 node --test 的输出中抽出第一条失败用例标题（取证用）。 */
-export function firstFailingTitle(output) {
-  const m = String(output).match(/^\s*✖ (.+?)(?: \(|$)/m)
-  return m ? m[1].trim() : ''
 }
 
 function runSync(cwd, cmd, args, timeoutMs = 900_000) {
@@ -99,11 +117,14 @@ async function main(argv) {
           }
           if (rec.status === null) {
             const r = suiteRun(m.suite)
-            if (r.status === 0) {
-              rec = { ...rec, status: 'survived', note: '守卫未捕获此破坏（套件仍为绿）' }
-            } else {
-              rec = { ...rec, status: 'killed', note: firstFailingTitle(r.stdout + r.stderr) || `exit ${r.status}` }
-            }
+            const titles = failingTitles(r.stdout + r.stderr)
+            const status = classify({ exitCode: r.status, titles, expect: m.expect })
+            const note = status === 'survived'
+              ? '守卫未捕获此破坏（套件仍为绿）'
+              : status === 'killed'
+                ? (m.expect ? `预期用例变红：${m.expect}` : `套件变红：${titles[0] ?? `exit ${r.status}`}`)
+                : `预期用例「${m.expect}」未红；实际变红的是：${titles.slice(0, 3).join(' | ') || `exit ${r.status}`}`
+            rec = { ...rec, status, note, titles: titles.slice(0, 5) }
           }
         } catch (err) {
           rec = { ...rec, status: 'needle-error', note: String(err?.message ?? err) }

@@ -238,6 +238,13 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
     assert.equal((html.match(/data-chip="1"/g) || []).length, 8, '精选区=全部+固定七类（0.11.11 新增 guizang）')
     assert.match(zoneChipsSrc, /const chipsSignature = JSON\.stringify\(chips\.map/, '分类内容签名而非不稳定的对象引用')
     assert.match(zoneChipsSrc, /\[chipsSignature, active, expanded, zone, stuck, rowHeight, measure\]/, '布局测量不依赖自身的 geom')
+    assert.match(stylesSrc, /\.dshm-chips\.dshm-chips-clip\.dshm-chips-gutter\.dshm-chips-reserve\{padding-right:calc\(var\(--dshm-clip-gutter,96px\) \+ 60px\)\}/, '社区区 +N/筛选右侧槽不被 gutter 覆盖')
+    assert.match(zoneChipsSrc, /const moreLeft = geom \? geom\.lastVisRight \+ 6 : 0;/, '+N 动态紧贴末可见 chip，而非固定在筛选旁')
+    assert.match(zoneChipsSrc, /const moreHeight = geom \? geom\.lastVisHeight/, '+N 框高来自最后可见分类的实测高度')
+    assert.match(zoneChipsSrc, /height: `\$\{moreHeight\}px`/, '+N 显式应用与分类相同的边框高度')
+  })
+
+  it('面板故障隔离与告警守卫（源锚：portal 重开路径 / 错误边界 / createPortal 告警一次）', () => {
     // 0.12.28 portal 挂载：面板由入口组件的 open 状态条件渲染，不存在命令式容器，
     // 因此「崩溃遗留空容器阻挡重开」的风险结构上不成立。守护的是新机制的重开路径：
     // 关闭回调复位 open、入口点击置 open、面板仅由 open 条件挂载。
@@ -253,10 +260,6 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
     assert.equal(src.split('let portalWarned = false;').length - 1, 1, '告警标记恰好声明一处（出现次数语义）')
     assert.ok(src.indexOf('let portalWarned = false;') < src.indexOf('function MarketEntry('), '告警标记为模块级（先于 MarketEntry 声明，入口多次挂载也只告警一次）')
     assert.match(src, /if \(!hasPortal && !portalWarned\) \{\s*portalWarned = true;\s*console\.warn\("\[dsh-m\] 宿主 react-dom 不提供 createPortal/, 'createPortal 缺席时告警一次（条件仅针对 createPortal，不误指 document.body）')
-    assert.match(stylesSrc, /\.dshm-chips\.dshm-chips-clip\.dshm-chips-gutter\.dshm-chips-reserve\{padding-right:calc\(var\(--dshm-clip-gutter,96px\) \+ 60px\)\}/, '社区区 +N/筛选右侧槽不被 gutter 覆盖')
-    assert.match(zoneChipsSrc, /const moreLeft = geom \? geom\.lastVisRight \+ 6 : 0;/, '+N 动态紧贴末可见 chip，而非固定在筛选旁')
-    assert.match(zoneChipsSrc, /const moreHeight = geom \? geom\.lastVisHeight/, '+N 框高来自最后可见分类的实测高度')
-    assert.match(zoneChipsSrc, /height: `\$\{moreHeight\}px`/, '+N 显式应用与分类相同的边框高度')
   })
 
   it('FavoriteZone 带一条收藏快照渲染不抛（卡片路径）', () => {
