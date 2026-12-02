@@ -92,6 +92,7 @@ const DYNAMIC_PREFIX_EVIDENCE = [
   { prefix: 'settings.status.', anchor: 'lookup(`settings.status.${', where: 'settings-tab.jsx' },
   { prefix: 'installed.upgradeBatch.skipped.', anchor: 'lookup(`installed.upgradeBatch.skipped.${', where: 'installed-updates.js' },
   { prefix: 'notify.toggled.', anchor: 'textKey: `notify.toggled.${', where: 'toggle-view.js' },
+  { prefix: 'loadfail.', anchor: 'guidanceKey: `loadfail.${', where: 'load-failure.js（issue #86 分类产出键串，market/installed/settings 三页 lookup 承接）' },
 ]
 
 describe('i18n 死键反向守卫（round-2 P8）', () => {
