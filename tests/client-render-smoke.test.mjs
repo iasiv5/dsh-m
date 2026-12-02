@@ -497,7 +497,7 @@ describe('0.9.45 两段加载接线（源码断言；ADR-0023 T9：useMarketData
   })
 
   it('U9：错误重试按钮 + 空态三分支键（ZH/EN 成对；MarketTab 锚随迁 market-tab.jsx——ADR-0023 T11）', () => {
-    assert.match(marketTabSrc, /lookup\("failed\.load", \{ err: error \}\)[\s\S]{0,200}lookup\("market\.retry"\)/, '错误行内联重试（market-tab.jsx）')
+    assert.match(marketTabSrc, /lookup\("failed\.load", \{ err: error \}\)[\s\S]{0,400}lookup\("market\.retry"\)/, '错误行内联重试（market-tab.jsx；#86 指引块插入其间，窗口放宽）')
     assert.match(marketTabSrc, /market\.empty\.unavailable/, 'unavailable 主文案分支（market-tab.jsx）')
     assert.match(marketTabSrc, /market\.empty\.category/, '分类空桶文案分支（market-tab.jsx）')
     for (const k of ['market.retry', 'market.empty.category', 'market.empty.unavailable']) {
