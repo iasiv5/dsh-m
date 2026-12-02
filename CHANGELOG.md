@@ -8,6 +8,13 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 未发布 修复：市场加载 403（宿主信任检查）的客户端分流指引——「加载失败」不再只是裸错误（issue #86）
+
+- **修复（issue #86）**：`/dshm` 入口被宿主信任检查拒绝（403）时，市场面板此前只回显裸错误「请求未通过宿主信任检查（不可信 Host/Origin 或跨站）」+ 重试按钮——issue 截图所示「插件市场加载失败」即此形态，用户无从得知成因与修法（远程访问来源未在宿主配置声明可信）。现在错误行就地渲染分流指引：真拒绝分支提示改访问配置（声明信任该 Host，或改用本机 127.0.0.1 访问）；委派 fail-closed 分支（0.12.27 专用文案）提示升级官方宿主——不再误导用户去改访问配置。
+- **实现**：ADR-0005 wire 格式逐字不变（真拒绝响应仍无 code 键，`tests/host-api.test.mjs` 不变性护栏原样通过）；客户端 `market-state.js` 新增 `isHostTrustRejection` / `isHostTrustDelegationUnavailable` 按服务端文案子串分流，`market-tab.jsx` 错误行按分支渲染 `err.trust.rejected` / `err.trust.unavailable` 指引（ZH/EN 双字典）。
+- **测试**：`tests/issue86-trust-triage.test.mjs` 新增——判据双向判定（两分支互不误判、非字符串零误伤）+ 双字典在册 + 服务端文案源锚（core/host-api.ts 文案漂移即红，判据同步义务显式化）。
+- **兼容性**：`/dshm` 响应零变化；仅客户端展示层新增指引文案。回退面：revert 本版本提交 + 版本递增。
+
 ### 0.12.29 修复：npmLatest flight 终止拒绝的观测性——无人观测的探测中止不再拖垮宿主（issue #87）
 
 - **修复（issue #87）**：`npmLatest` 的 in-flight 合并（ADR-0040）中，最后一个等待方离开时 `flightRelease` 会中止共享 wire；signal/ctrl 预中止的调用者经 `raceWaiter` 早退路径不挂 `p.then`，该 flight 的终止拒绝（`npmLatest flight：全部等待方已离开`）可能零观察者，成为 unhandledRejection——宿主 fail-loud（installFailLoud）策略下整进程退出（0.12.27 Windows desktop 实录崩溃，崩溃栈起于 `flightRelease`）。现在 flight promise 落地即挂 noop 拒绝观察者（`flight.promise.catch(() => {})`）：只吸收无人观测的舍弃拒绝；等待方一律经自身持有的引用观测原链，原始 rejection 形态不变。
@@ -249,6 +256,13 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 > 0.12.0 之前的条目已归档至 [CHANGELOG.archive.md](CHANGELOG.archive.md)（中文，结构与本文件相同）。
 
 ## English
+
+### Unreleased Fix: client-side triage guidance for marketplace-load 403 (host trust check) — "load failed" is no longer a bare error (issue #86)
+
+- **Fix (issue #86)**: when `/dshm` is rejected by the host trust check (403), the marketplace panel previously showed only the bare error "请求未通过宿主信任检查（不可信 Host/Origin 或跨站）" plus a retry button — the "marketplace fails to load" shape seen in the issue screenshots, with no clue about cause or remedy (the remote access source is not declared trusted in the host configuration). The error row now renders triage guidance in place: the genuine-rejection branch points to fixing the access configuration (declare the host trusted, or access via local 127.0.0.1); the delegated fail-closed branch (0.12.27 dedicated message) points to upgrading the official host — no longer misleading users into touching access configuration.
+- **Implementation**: the ADR-0005 wire format stays byte-for-byte identical (genuine-rejection responses still carry no code key; the `tests/host-api.test.mjs` invariance guard passes unchanged); the client's `market-state.js` gains `isHostTrustRejection` / `isHostTrustDelegationUnavailable` triaging on server message substrings, and `market-tab.jsx` renders the `err.trust.rejected` / `err.trust.unavailable` guidance per branch (ZH/EN dictionaries).
+- **Tests**: `tests/issue86-trust-triage.test.mjs` — bidirectional judge verdicts (branches never misclassified, non-string inputs never trip), both dictionaries present, plus a server-message source anchor (copy drift in core/host-api.ts turns the test red, making the sync obligation explicit).
+- **Compatibility**: `/dshm` responses unchanged; display-layer guidance only. Rollback: revert this version's commit + version bump.
 
 ### 0.12.29 Fix: npmLatest flight termination-rejection observability — unobserved probe aborts no longer take down the host (issue #87)
 
