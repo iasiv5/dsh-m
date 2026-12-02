@@ -13,6 +13,7 @@ const ZONE_TABS = [
 const h = React.createElement;
 const { useState, useEffect, useLayoutEffect, useRef } = React;
 import { api } from "./hooks.js";
+import { classifyLoadError } from "./load-failure.js";
 import { lookup, browserLang, communityLabels } from "./i18n.js";
 import { DEFAULT_PAGE_SIZE, MARKET_PAGE_SIZES, pageItems, marketNotice, scrollBodyTop, preferredPagerBehavior, filterScrollKey } from "./market-state.js";
 import { backdropCloseHandlers } from "./backdrop.js";
@@ -34,6 +35,8 @@ function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, o
   const [zone, setZone] = useState("community");
   const market = zone === "favorites" ? null : markets[zone];
   const { data, loading, error, reload, query, updateQuery } = market || {};
+  // issue #86：/dshm 被宿主栅栏拒绝时的自诊断分类（指引键 loadfail.*；unknown 不猜测成因）
+  const loadFail = error ? classifyLoadError(error) : null;
   // 0.9.25 跨区搜索态派生：query 非空即搜索（两区通用「搜索=全局、浏览=分区」；收藏区 market=null 时恒 false）
   const searching = Boolean(query && query.query);
   const [detailId, setDetailId] = useState(null);
@@ -507,7 +510,9 @@ function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, o
         ? h(
             "div",
             { className: "dshm-err" },
-            lookup("failed.load", { err: error }), " ",
+            h("div", null, lookup("failed.load", { err: error })),
+            // issue #86：分类指引（宿主栅栏拒绝时给出可执行判据；unknown 仅通用重试口径）
+            loadFail ? h("div", { className: "dshm-err-guide" }, lookup(loadFail.guidanceKey)) : null,
             // 0.9.45 U9：错误就地恢复出口（此前只能关开面板或绕道设置页）
             h("button", { className: "dshm-btn sm", onClick: () => reload(false) }, lookup("market.retry")),
           )

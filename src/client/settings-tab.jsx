@@ -6,6 +6,7 @@ import React from "react";
 const h = React.createElement;
 const { useState, useEffect } = React;
 import { api, useAsync, fmtDate } from "./hooks.js";
+import { classifyLoadError } from "./load-failure.js";
 import { lookup } from "./i18n.js";
 import { registrySourceKey } from "./installed-view.js";
 import { REGISTRY_DEFAULT_TARGET } from "./operations.js";
@@ -201,9 +202,18 @@ function SettingsTab({ notify, onRegistryChanged, onForceMarket, onForceUpdates,
           kvlineRow("settings.community.displaced", communityLive ? lookup("settings.community.displaced.v", { n: communitySummary.displaced ?? 0 }) : "—"),
         );
   // 两清单并排（终审 2026-10-09 mock 定稿；0.9.88 门控改容器宽）：常态 4:7；容器 ≥1100px 关于升三卡行（0.9.91 起 4:7:4，左右窄卡等宽）；≤760px 视口单列
+  // issue #86：设置页此前吞掉加载错误（整页「—」、零报错）——与 market/installed 同判据表补上自诊断
+  const loadFail = (cfgState.error || reg.error) ? classifyLoadError(cfgState.error || reg.error) : null;
   return h(
     "div",
     { className: "dshm-settings-grid" },
+    loadFail
+      ? h("div", { className: "dshm-err" },
+          h("div", null, lookup("failed.read", { err: cfgState.error || reg.error })),
+          h("div", { className: "dshm-err-guide" }, lookup(loadFail.guidanceKey)),
+          h("button", { className: "dshm-btn sm", onClick: () => { reg.reload(false); cfgState.reload(false) } }, lookup("market.retry")),
+        )
+      : null,
     // ① 社区清单（awesome-dsh-plugin）：左卡；开关在标题行右侧（位置恒定，2026-10-13 方案A）
     h(
       "div",

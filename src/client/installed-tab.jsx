@@ -6,6 +6,7 @@ import React from "react";
 const h = React.createElement;
 const { useState } = React;
 import { api } from "./hooks.js";
+import { classifyLoadError } from "./load-failure.js";
 import { lookup } from "./i18n.js";
 import { installedViewModel, sortDisabledLast } from "./installed-view.js";
 import { toggleViewModel, toggleNoticeKeys } from "./toggle-view.js";
@@ -108,7 +109,15 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
   };
 
   if (loading && !data) return h("div", { className: "dshm-empty" }, lookup("installed.loading"), Spin());
-  if (error) return h("div", { className: "dshm-err" }, lookup("failed.read", { err: error }));
+  // issue #86：/dshm 被宿主栅栏拒绝时的自诊断分类 + 就地重试出口（与 market-tab 同判据表）
+  if (error) {
+    const fail = classifyLoadError(error)
+    return h("div", { className: "dshm-err" },
+      lookup("failed.read", { err: error }),
+      h("div", { className: "dshm-err-guide" }, lookup(fail.guidanceKey)),
+      h("button", { className: "dshm-btn sm", onClick: () => reload(false) }, lookup("market.retry")),
+    )
+  }
   // 两段加载（ADR-0008）：items 指向 merged 视图；updates 未到时即第一段原样（卡片暂无更新提示，常态安静）
   const items = applyInstalledUpdates((data && data.items) || [], updateRows);
   // ADR-0033：停用行沉底（纯展示排序，集合不变——batch 仍取原 items，顺序无关）
