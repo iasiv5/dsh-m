@@ -120,6 +120,9 @@ const ZH = {
   "upgrade.reconciled.done": "{pkg} 升级已完成（恢复对账确认）：已到 {to}。",
   "failed.install": "安装失败：{err}", "failed.uninstall": "卸载失败：{err}", "failed.upgrade": "升级失败：{err}",
   "failed.load": "加载失败：{err}", "failed.read": "读取失败：{err}",
+  // issue #86：宿主信任检查 403 的两条分流指引（客户端按文案分流，线上 wire 格式不变）。
+  // 分流判据在 market-state.js classifyTrustError——此处文案与判据耦合，改判据须同步改键名与测试。
+  "err.trust.rejected": "这是宿主信任检查的拒绝（不是 dsh-m 故障）：常见于通过远程地址或域名访问本 GUI，但该访问来源未在宿主配置声明为可信（远程访问 authority / trustedHosts）。请在宿主配置声明信任该 Host 后重启，或改在本机用 http://127.0.0.1 访问。", "err.trust.unavailable": "宿主信任检查服务不可用，dsh-m 按设计 fail-closed 全拒（不是访问配置问题）：通常是官方宿主版本过旧或 connection 服务缺席，请升级官方宿主后重试。",
   "banner.done": "变更完成，需要重启 DSH Web 后生效。",
   "restart.doing": "正在请求重启…", "restart.waiting": "已请求重启，等待 DSH Web 恢复…",
   "restart.now": "⚡ 一键重启", "restart.failed": "重启失败：{err}",
@@ -255,6 +258,9 @@ const EN = {
   "upgrade.reconciled.done": "{pkg} upgrade finished (confirmed by restore reconciliation): now at {to}.",
   "failed.install": "Install failed: {err}", "failed.uninstall": "Uninstall failed: {err}", "failed.upgrade": "Upgrade failed: {err}",
   "failed.load": "Load failed: {err}", "failed.read": "Read failed: {err}",
+  // issue #86: triage guidance for the two host-trust-check 403 branches (client-side triage by
+  // message; wire format unchanged). Judge lives in market-state.js classifyTrustError — keep keys/tests in sync.
+  "err.trust.rejected": "This is a host trust-check rejection (not a dsh-m bug): it usually means you are accessing this GUI via a remote address or domain that is not declared as trusted in the host configuration (remote-access authority / trustedHosts). Declare the host as trusted in the host configuration and restart, or open the marketplace from the machine itself via http://127.0.0.1.", "err.trust.unavailable": "The host trust-check service is unavailable, so dsh-m fails closed and rejects everything by design (not an access-configuration problem): usually the official host is too old or the connection service is missing — upgrade the official host and retry.",
   "banner.done": "Changes applied. Restart DSH Web to take effect.",
   "restart.doing": "Requesting restart…", "restart.waiting": "Restart requested, waiting for DSH Web…",
   "restart.now": "⚡ Restart", "restart.failed": "Restart failed: {err}",

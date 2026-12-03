@@ -380,3 +380,17 @@ export function preferredPagerBehavior() {
   }
   return 'smooth'
 }
+
+// ---------- issue #86：宿主信任检查 403 的客户端分流 ----------
+// 服务端两分支共用「请求未通过宿主信任检查（…）」前缀文案（ADR-0005：wire 格式逐字不变，
+// 0.12.27 只对委派 fail-closed 加了专用 code，真拒绝分支无结构化键）。客户端只能按文案子串
+// 分流：判据锚在 /dshm dispatcher 的两条 throw（core/host-api.ts），改文案须同步本函数与测试。
+/** 宿主真拒绝：不可信 Host/Origin/跨站——修访问配置。 */
+export function isHostTrustRejection(errorText) {
+  return typeof errorText === 'string' && errorText.includes('不可信 Host/Origin')
+}
+
+/** 委派 fail-closed：宿主信任检查服务不可用——修宿主版本，不是访问配置。 */
+export function isHostTrustDelegationUnavailable(errorText) {
+  return typeof errorText === 'string' && errorText.includes('宿主信任检查服务不可用')
+}

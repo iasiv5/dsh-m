@@ -14,7 +14,7 @@ const h = React.createElement;
 const { useState, useEffect, useLayoutEffect, useRef } = React;
 import { api } from "./hooks.js";
 import { lookup, browserLang, communityLabels } from "./i18n.js";
-import { DEFAULT_PAGE_SIZE, MARKET_PAGE_SIZES, pageItems, marketNotice, scrollBodyTop, preferredPagerBehavior, filterScrollKey } from "./market-state.js";
+import { DEFAULT_PAGE_SIZE, MARKET_PAGE_SIZES, pageItems, marketNotice, scrollBodyTop, preferredPagerBehavior, filterScrollKey, isHostTrustRejection, isHostTrustDelegationUnavailable } from "./market-state.js";
 import { backdropCloseHandlers } from "./backdrop.js";
 import { createOutsideCloseGuard } from "./filter-outside-close.js";
 import { activeKindOp } from "./operations-view.js";
@@ -510,6 +510,13 @@ function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, o
             lookup("failed.load", { err: error }), " ",
             // 0.9.45 U9：错误就地恢复出口（此前只能关开面板或绕道设置页）
             h("button", { className: "dshm-btn sm", onClick: () => reload(false) }, lookup("market.retry")),
+            // issue #86：宿主信任检查 403 两分支就地分流指引（真拒绝＝修访问配置；委派不可用＝修宿主版本），
+            // 服务端 wire 格式不变（ADR-0005），判据在 market-state.js 按文案子串分流
+            isHostTrustRejection(error)
+              ? h("div", { className: "dshm-hint" }, lookup("err.trust.rejected"))
+              : isHostTrustDelegationUnavailable(error)
+                ? h("div", { className: "dshm-hint" }, lookup("err.trust.unavailable"))
+                : null,
           )
         : items.length === 0
           ? h(
