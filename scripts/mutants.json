@@ -130,6 +130,16 @@
       "expect": "以自身原因立即被拒",
       "build": true,
       "why": "#87：signal 预中止的早退分支改用 ctrl 臂结算后，早退方拿到 flight 错误而非自身中止原因（早退语义漂移），#87-③ 钉死不许"
+    },
+    {
+      "id": "route-disposer-dropped",
+      "file": "src/host.ts",
+      "needle": "c.effect(() => server.register(route), 'dshm: /dshm route')",
+      "replacement": "server.register(route)",
+      "suite": ["tests/host-wiring.test.mjs"],
+      "expect": "停用撤 /dshm，再启用不撞重复",
+      "build": true,
+      "why": "#93：/dshm 路由的裸 disposer 未挂 inject 子 fiber——停用后旧实例照常应答，再启用撞 duplicate exact route（throw 落子 fiber，父 fiber 不报）"
     }
   ]
 }

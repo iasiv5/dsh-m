@@ -150,7 +150,7 @@ export function apply(ctx: Context, config: Config): void {
             path: string
             auth?: 'anonymous' | 'required' | 'deny'
             handler: (req: IncomingMessage, res: ServerResponse, peer?: unknown) => void | Promise<void>
-          }) => void
+          }) => () => void
         }
       }
     ).webServer
@@ -167,14 +167,19 @@ export function apply(ctx: Context, config: Config): void {
         rejectRequest,
       },
     })
-    server.register({
+    const route: Parameters<typeof server.register>[0] = {
       kind: 'exact',
       path: '/dshm',
       auth: 'required',
       handler: (req, res, peer) => {
         void handleApi(req, res, peer)
       },
-    })
+    }
+    // issue #93：webServer.register 返回裸 disposer、不挂调用方 fiber——丢弃即停用后旧实例照常应答、再启用撞
+    // duplicate exact route（throw 落在 inject 子 fiber，父 fiber 不报）。经子 fiber 的 effect 挂接，卸载即撤路由。
+    // 两枚 effect 先 ctx 后路由：逆序释放先撤路由再清 ctx；`=== c` 守卫使顺序不构成正确性依赖。
+    c.effect(() => () => { if (serviceCtx === c) serviceCtx = undefined }, 'dshm: serviceCtx')
+    c.effect(() => server.register(route), 'dshm: /dshm route')
   })
 }
 
