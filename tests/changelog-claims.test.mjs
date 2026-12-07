@@ -49,6 +49,25 @@ describe('claimsFromBlock：识别「实测」条目与 sha', () => {
     const git = fakeGit({})
     assert.equal(claimsFromBlock(['- **实测**：同一份改动，已验证'], git)[0].sha, null)
   })
+
+  // issue #93 发版轮实录：标签写成 **实测（issue #93）** 时旧正则不匹配，门禁显示「顶条无实测条目——跳过」，
+  // sha 绑定根本没核验（永真判据）。两例分别钉住：括注形态要识别；形似实测的不规范标记要响，不许静默跳过。
+  it('带括注的实测标签也识别为中英实测条目并取 sha', () => {
+    const git = fakeGit({ commits: { '5559e39': FULL } })
+    const zh = claimsFromBlock(['- **实测（issue #93）**：在打包自 `5559e39` 的代码状态上'], git)
+    assert.equal(zh.length, 1)
+    assert.equal(zh[0].sha, '5559e39')
+    const en = claimsFromBlock(['- **Verification (issue #93)**: on code packaged from `5559e39`'], git)
+    assert.equal(en.length, 1)
+    assert.equal(en[0].sha, '5559e39')
+  })
+
+  it('形似实测但不规范的标记不再静默跳过：抛错并指出行号', () => {
+    assert.throws(
+      () => claimsFromBlock(['- **兼容性**：无关条目', '- **实测数据**：`13b98fd`'], null),
+      /实测条目标记不规范[\s\S]*第 2 行/,
+    )
+  })
 })
 
 describe('shaClaimVerdict：判定绑定是否成立', () => {

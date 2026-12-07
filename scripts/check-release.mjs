@@ -102,7 +102,14 @@ citeCheck('CHANGELOG English 顶条', entryBlock('## English'))
 const claimCheck = (label, block) => {
   if (block === null) return // 顶条缺失已由 citeCheck 报错
   const gitRun = (args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
-  const claims = claimsFromBlock(block, gitRun)
+  let claims
+  try {
+    claims = claimsFromBlock(block, gitRun)
+  } catch (err) {
+    // 形似实测的不规范标记（如 **实测（#N）** 的变体、**实测数据**）：作为门禁项红并给出顶条行号，不让脚本栈崩溃
+    check(`${label} 实测条目标记规范`, false, String(err?.message ?? err))
+    return
+  }
   if (claims.length === 0) {
     check(`${label} 实测条目绑定 sha`, true, '顶条无实测条目——跳过')
     return

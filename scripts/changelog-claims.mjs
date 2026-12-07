@@ -12,14 +12,23 @@
 
 export const RUNTIME_PATHS = ['src', 'host.js', 'locale', 'registry.json', 'cordis.patch.yml', 'scripts/build.mjs', 'tsconfig.json']
 
-const MARKER_RE = /^- \*\*(实测|Verification)\*\*/
+// 实测标记：`- **实测**` / `- **Verification**`，允许括注后缀（`- **实测（issue #93）**`）。
+// 旧正则 `^- \*\*(实测|Verification)\*\*` 遇括注即不匹配 → 门禁显示「顶条无实测条目——跳过」，sha 绑定静默免检
+// （issue #93 发版轮实录）。现在：括注形态识别；形似实测但不规范的标记（如 **实测数据**）抛错指出行号，不许静默跳过。
+const MARKER_RE = /^- \*\*(实测|Verification)(\s*[（(][^（）()]*[）)])?\*\*/
+const LOOSE_MARKER_RE = /^- \*\*(实测|Verification)/
 const SHA_TOKEN_RE = /`([0-9a-f]{7,40})`/g
 
 /** 从顶条行块中取出全部「实测」条目；sha 为其中第一个可解析为提交的反引号十六进制串（无则 null）。 */
 export function claimsFromBlock(lines, git = null) {
   const claims = []
   lines.forEach((line, i) => {
-    if (!MARKER_RE.test(line)) return
+    if (!MARKER_RE.test(line)) {
+      if (LOOSE_MARKER_RE.test(line)) {
+        throw new Error(`实测条目标记不规范（顶条第 ${i + 1} 行）：须为「- **实测**」或「- **实测（说明）**」——形似实测的标记不再静默跳过（issue #93 实录）`)
+      }
+      return
+    }
     const tokens = [...line.matchAll(SHA_TOKEN_RE)].map((m) => m[1])
     let sha = null
     for (const t of tokens) {

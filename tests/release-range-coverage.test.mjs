@@ -80,6 +80,25 @@ describe('rangeCoverage：区间覆盖判定', () => {
     assert.deepEqual(rangeCoverage([], ''), { missing: [], unverifiable: [] })
     assert.deepEqual(rangeCoverage(undefined, undefined), { missing: [], unverifiable: [] })
   })
+
+  // issue #93 发版轮实录：仓库自己的修复提交用中文前缀「修复：」，旧正则只认 feat/fix/…，两笔修复提交连
+  // unverifiable 都不入、直接消失，区间覆盖门只认了 2 笔。中文前缀是行为承载提交，须计入并按引用号判定。
+  it('中文前缀的行为提交计入覆盖：修复/新增/重构/性能（含全角冒号）按引用号判定，未留痕即 missing', () => {
+    assert.ok(BEARING_COMMIT_RE.test('修复：停用后 /dshm 路由不撤销（issue #93）'))
+    assert.ok(BEARING_COMMIT_RE.test('新增：xxx'))
+    assert.ok(BEARING_COMMIT_RE.test('重构: 内部搬移'))
+    assert.ok(BEARING_COMMIT_RE.test('性能: 减少 N+1'))
+    assert.ok(!BEARING_COMMIT_RE.test('chore(release): 0.12.30'))
+    assert.ok(!BEARING_COMMIT_RE.test('release: 0.12.30'))
+    assert.ok(!BEARING_COMMIT_RE.test('修复说明文档错字'), '前缀后须紧跟冒号才算行为提交，否则普通中文句子误计')
+    const subjects = [
+      '5559e39 修复：停用后 /dshm 路由不撤销（issue #93）',
+      '23de747 修复：市场加载 403 的分流指引（issue #86）',
+    ]
+    const stripped = subjects.map((s) => s.replace(/^[0-9a-f]+ /, ''))
+    assert.deepEqual(rangeCoverage(subjects, '顶条只提 #86').missing, [stripped[0]])
+    assert.deepEqual(rangeCoverage(subjects, '顶条含 #93 与 #86').missing, [])
+  })
 })
 
 describe('previousVersionTag：上一版本 tag 解析', () => {

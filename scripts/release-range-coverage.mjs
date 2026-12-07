@@ -10,7 +10,10 @@
  *   ③ 纯中文无标识符 → 不可机械判定，入 unverifiable（门禁仅警告不拦）。
  * docs/test/chore/release 型提交不拦（文档与守卫随条目概述即可，0.12.22 补正形态）。
  */
-export const BEARING_COMMIT_RE = /^(feat|fix|refactor|perf|registry)[:(]/
+// 行为承载前缀：conventional（feat/fix/refactor/perf/registry）+ 本仓中文同义前缀（修复/新增/重构/性能），
+// 冒号半角/全角皆可。旧正则不认中文前缀 → 「修复：…」提交连 unverifiable 都不入、直接消失（issue #93 发版轮实录：
+// 两笔修复提交未计入，门禁只认了 2 笔）。前缀后须紧跟冒号，普通中文句子（「修复说明文档错字」）不误计。
+export const BEARING_COMMIT_RE = /^(feat|fix|refactor|perf|registry|修复|新增|重构|性能)[:(：]/
 
 const REF_RE = /#[0-9]+|ADR-[0-9]+|\bD[0-9]+\b/g
 const ID_RE = /[A-Za-z][A-Za-z0-9_-]{5,}/g

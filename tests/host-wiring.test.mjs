@@ -9,9 +9,11 @@ function anyCallable() {
   return new Proxy(f, { get: (_t, p) => (p === 'call' || p === 'apply' || p === 'bind' ? () => anyCallable() : anyCallable()), apply: () => anyCallable() })
 }
 
-function makeCtx() {
+function makeCtx({ occupied = null } = {}) {
   // 仿宿主语义（dsh-host-webserver src/index.ts:445-452）：重复 path 即抛、返回裸 disposer（issue #93 后 /dshm 经 c.effect 挂接）。
+  // occupied：预占一条同名路由（模拟其他插件已持有 /dshm），用于注册失败路径。
   const routes = []
+  if (occupied !== null) routes.push({ kind: 'exact', path: occupied, handler() {} })
   const webServer = {
     register: (route) => {
       if (routes.some((r) => r.path === route.path)) throw new Error(`webserver: duplicate ${route.kind} route "${route.path}"`)
@@ -74,6 +76,17 @@ describe('host.ts 接线（S5）：/dshm 路由声明 auth 并转发 peer', () =
     const withoutPeer = await call(undefined)
     assert.equal(withPeer.status, 405, '带准入 peer 的 GET 必须过准入、在方法检查得 405（peer 被转发）')
     assert.equal(withoutPeer.status, 403, '无 peer 的 GET 必须在准入检查 fail-closed 得 403')
+  })
+
+  // issue #93 无头复现实录：duplicate 的 throw 落在 inject 子 fiber，父 fiber ACTIVE、宿主默认日志零行，只有 GUI
+  // 插件管理器能看见 FAILED。dsh-m 侧能做的是在注册点把失败记进日志再原样抛出（子 fiber 仍按宿主语义失败）。
+  it('路由注册失败不再静默：路径被占用时记 error 日志并原样抛出', async () => {
+    const { apply } = await import('../lib/host.js')
+    const { ctx, logs } = makeCtx({ occupied: '/dshm' })
+    assert.throws(() => apply(ctx, {}), /duplicate exact route "\/dshm"/, '注册失败须原样抛出，让子 fiber 进入失败态')
+    const logged = logs.map((a) => a.map(String).join(' ')).find((s) => s.includes('/dshm 路由注册失败'))
+    assert.ok(logged, '注册失败必须记一条 error 日志（宿主默认不打印 inject 子 fiber 的失败）')
+    assert.ok(logged.includes('duplicate exact route "/dshm"'), '日志须带原始错误，能定位到被占用的路径')
   })
 })
 

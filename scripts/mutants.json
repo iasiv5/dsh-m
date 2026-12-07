@@ -134,12 +134,52 @@
     {
       "id": "route-disposer-dropped",
       "file": "src/host.ts",
-      "needle": "c.effect(() => server.register(route), 'dshm: /dshm route')",
-      "replacement": "server.register(route)",
+      "needle": "c.effect(registerRoute, 'dshm: /dshm route')",
+      "replacement": "registerRoute()",
       "suite": ["tests/host-wiring.test.mjs"],
       "expect": "停用撤 /dshm，再启用不撞重复",
       "build": true,
       "why": "#93：/dshm 路由的裸 disposer 未挂 inject 子 fiber——停用后旧实例照常应答，再启用撞 duplicate exact route（throw 落子 fiber，父 fiber 不报）"
+    },
+    {
+      "id": "route-register-failure-silent",
+      "file": "src/host.ts",
+      "needle": "ctx.logger?.error?.('dsh-m: /dshm 路由注册失败（路径已被其他插件占用或 webServer 异常），市场面板将由他人应答或不可用：%s', err)",
+      "replacement": "void err",
+      "suite": ["tests/host-wiring.test.mjs"],
+      "expect": "路由注册失败不再静默",
+      "build": true,
+      "why": "#93 无头复现盲点：duplicate 的 throw 落在 inject 子 fiber，宿主默认日志零行、只有 GUI 插件管理器能看见 FAILED；注册点不记日志即静默失败"
+    },
+    {
+      "id": "claim-marker-paren-skipped",
+      "file": "scripts/changelog-claims.mjs",
+      "needle": "const MARKER_RE = /^- \\*\\*(实测|Verification)(\\s*[（(][^（）()]*[）)])?\\*\\*/",
+      "replacement": "const MARKER_RE = /^- \\*\\*(实测|Verification)\\*\\*/",
+      "suite": ["tests/changelog-claims.test.mjs"],
+      "expect": "带括注的实测标签也识别",
+      "build": false,
+      "why": "#93 发版轮实录：标签写成 **实测（issue #93）** 时旧正则不匹配，门禁显示「无实测条目——跳过」，sha 绑定静默免检"
+    },
+    {
+      "id": "claim-marker-malformed-silent",
+      "file": "scripts/changelog-claims.mjs",
+      "needle": "throw new Error(`实测条目标记不规范（顶条第 ${i + 1} 行）：须为「- **实测**」或「- **实测（说明）**」——形似实测的标记不再静默跳过（issue #93 实录）`)",
+      "replacement": "return",
+      "suite": ["tests/changelog-claims.test.mjs"],
+      "expect": "形似实测但不规范的标记不再静默跳过",
+      "build": false,
+      "why": "形似实测的不规范标记（如 **实测数据**）若静默跳过，sha 门对它永不执行（永真判据）；须响并指出顶条行号"
+    },
+    {
+      "id": "bearing-chinese-prefix-dropped",
+      "file": "scripts/release-range-coverage.mjs",
+      "needle": "|修复|新增|重构|性能)[:(：]/",
+      "replacement": ")[:(]/",
+      "suite": ["tests/release-range-coverage.test.mjs"],
+      "expect": "中文前缀的行为提交计入覆盖",
+      "build": false,
+      "why": "#93 发版轮实录：仓库修复提交用中文前缀「修复：」，旧正则不认——两笔修复提交连 unverifiable 都不入，区间覆盖门只认了 2 笔"
     }
   ]
 }

@@ -176,10 +176,21 @@ export function apply(ctx: Context, config: Config): void {
       },
     }
     // issue #93：webServer.register 返回裸 disposer、不挂调用方 fiber——丢弃即停用后旧实例照常应答、再启用撞
-    // duplicate exact route（throw 落在 inject 子 fiber，父 fiber 不报）。经子 fiber 的 effect 挂接，卸载即撤路由。
+    // duplicate exact route。经子 fiber 的 effect 挂接，卸载即撤路由。
     // 两枚 effect 先 ctx 后路由：逆序释放先撤路由再清 ctx；`=== c` 守卫使顺序不构成正确性依赖。
     c.effect(() => () => { if (serviceCtx === c) serviceCtx = undefined }, 'dshm: serviceCtx')
-    c.effect(() => server.register(route), 'dshm: /dshm route')
+    // 注册失败不再静默：duplicate 的 throw 落在 inject 子 fiber，宿主默认日志不打印（#93 无头复现实录：父 fiber
+    // ACTIVE、宿主日志零行，只有 GUI 插件管理器能看见 FAILED）。先记 error 再原样抛出——子 fiber 仍按宿主语义
+    // 进入失败态，但日志里能直接看到原因（路径被其他插件占用＝组合级配置错误，宿主 register 的既定契约）。
+    const registerRoute = (): (() => void) => {
+      try {
+        return server.register(route)
+      } catch (err) {
+        ctx.logger?.error?.('dsh-m: /dshm 路由注册失败（路径已被其他插件占用或 webServer 异常），市场面板将由他人应答或不可用：%s', err)
+        throw err
+      }
+    }
+    c.effect(registerRoute, 'dshm: /dshm route')
   })
 }
 
