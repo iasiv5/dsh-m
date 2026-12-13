@@ -6,12 +6,26 @@
       "name": "DSH Marketplace",
       "description": "自定义清单的 DSH 插件市场：社区与精选双目录，收录/安装/卸载/升级，agent 工具与 dshm CLI，支持 web 与 desktop。",
       "category": "essentials",
-      "alsoCategories": ["self-dev"],
-      "tags": ["市场","插件管理"],
+      "alsoCategories": [
+        "self-dev"
+      ],
+      "tags": [
+        "市场",
+        "插件管理"
+      ],
       "source": "npm",
       "npm": "dsh-m",
       "github": "iasiv5/dsh-m",
-      "screenshots": ["docs/images/marketplace.webp","docs/images/official-plugin-install.webp","docs/images/community-catalog.webp","docs/images/curated-registry.webp","docs/images/search-results.webp","docs/images/plugin-detail.webp","docs/images/installed.webp","docs/images/settings.webp"],
+      "screenshots": [
+        "docs/images/marketplace.webp",
+        "docs/images/official-plugin-install.webp",
+        "docs/images/community-catalog.webp",
+        "docs/images/curated-registry.webp",
+        "docs/images/search-results.webp",
+        "docs/images/plugin-detail.webp",
+        "docs/images/installed.webp",
+        "docs/images/settings.webp"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/dsh-m@0/icon.svg"
     },
     {
@@ -19,12 +33,26 @@
       "name": "DSH Skins",
       "description": "侧栏多皮肤热切换，一键回官方；壁纸、标语、通透度个性化，明暗随外观自适应，Web 与 Desktop 均可用。",
       "category": "essentials",
-      "alsoCategories": ["self-dev"],
-      "tags": ["皮肤","主题","美化","界面"],
+      "alsoCategories": [
+        "self-dev"
+      ],
+      "tags": [
+        "皮肤",
+        "主题",
+        "美化",
+        "界面"
+      ],
       "source": "npm",
       "npm": "@iasiv5/dsh-skins",
       "github": "iasiv5/dsh-skins",
-      "screenshots": ["docs/assets/preview-meirenzhi-1.webp","docs/assets/preview-switcher.webp","docs/assets/preview-openbmc-1.webp","docs/assets/preview-uefi-1.webp","docs/assets/preview-personalization.webp","docs/assets/preview-desktop-1.webp"],
+      "screenshots": [
+        "docs/assets/preview-meirenzhi-1.webp",
+        "docs/assets/preview-switcher.webp",
+        "docs/assets/preview-openbmc-1.webp",
+        "docs/assets/preview-uefi-1.webp",
+        "docs/assets/preview-personalization.webp",
+        "docs/assets/preview-desktop-1.webp"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/@iasiv5/dsh-skins@1/icon.svg"
     },
     {
@@ -32,7 +60,11 @@
       "name": "DSH TUI",
       "description": "终端 TUI 客户端：把 DeepSeek Harness 会话搬进终端，基于 DSH 客户端契约远程连接使用。",
       "category": "cui-picks",
-      "tags": ["终端","TUI","远程"],
+      "tags": [
+        "终端",
+        "TUI",
+        "远程"
+      ],
       "source": "npm",
       "npm": "@deepseek-harness-tui/dsh-tui",
       "github": "ccch1mneyyy/dsh-TUI",
@@ -44,7 +76,12 @@
       "name": "DSH Media Desk",
       "description": "灵感墙记灵感，一键成稿脚本、标题、封面、配图与分镜，可排期复盘；需 DSH 0.2.x。详见仓库。",
       "category": "cui-picks",
-      "tags": ["自媒体工作台","内容创作","小红书","排期"],
+      "tags": [
+        "自媒体工作台",
+        "内容创作",
+        "小红书",
+        "排期"
+      ],
       "source": "npm",
       "npm": "dsh-media-desk",
       "github": "woniuniuniu/dsh-media-desk",
@@ -55,7 +92,12 @@
       "name": "DSH Agentero",
       "description": "科研工作台：文献库、笔记与 PDF 阅读器接入侧栏，Agent 可查文献、代写笔记；需 Agentero Vault 与 CLI。详见仓库。",
       "category": "cui-picks",
-      "tags": ["科研","文献","PDF","笔记"],
+      "tags": [
+        "科研",
+        "文献",
+        "PDF",
+        "笔记"
+      ],
       "source": "npm",
       "npm": "agentero-dsh",
       "github": "poco-ai/agentero-dsh-plugin",
@@ -66,8 +108,15 @@
       "name": "DSH Better Sidebar",
       "description": "开放的侧边栏底座，支持三方拓展注册侧边栏页面；内置文件编辑、终端、侧边对话、Git 与子代理页。",
       "category": "essentials",
-      "alsoCategories": ["cui-picks"],
-      "tags": ["侧边栏","文件编辑","终端","Git"],
+      "alsoCategories": [
+        "cui-picks"
+      ],
+      "tags": [
+        "侧边栏",
+        "文件编辑",
+        "终端",
+        "Git"
+      ],
       "source": "npm",
       "npm": "dsh-better-sidebar",
       "github": "omdsh-dev/DSH-better-sidebar",
@@ -79,8 +128,14 @@
       "name": "DSH Market",
       "description": "可视化插件市场：浏览、搜索社区插件并一键安装，主题一键热切换，详见仓库。",
       "category": "essentials",
-      "alsoCategories": ["cui-picks"],
-      "tags": ["市场","插件管理","主题"],
+      "alsoCategories": [
+        "cui-picks"
+      ],
+      "tags": [
+        "市场",
+        "插件管理",
+        "主题"
+      ],
       "source": "npm",
       "npm": "dshmarket",
       "github": "dsh-market/dsh-market",
@@ -92,8 +147,15 @@
       "name": "DSH Context",
       "description": "上下文透视：Context 仪表盘、侧栏面板与 /context 命令，查看上下文组成、演进趋势与压缩剪枝等事件，支持跨会话用量统计。",
       "category": "essentials",
-      "alsoCategories": ["cui-picks"],
-      "tags": ["上下文","Token 统计","可视化","仪表盘"],
+      "alsoCategories": [
+        "cui-picks"
+      ],
+      "tags": [
+        "上下文",
+        "Token 统计",
+        "可视化",
+        "仪表盘"
+      ],
       "source": "npm",
       "npm": "dsh-context",
       "github": "bowenliang123/dsh-context",
@@ -105,7 +167,11 @@
       "name": "ModSearch",
       "description": "免费网页搜索、X 搜索与页面抓取插件，支持 Firecrawl、Tavily、Exa 等引擎自动故障切换。",
       "category": "essentials",
-      "tags": ["搜索","网页抓取","X"],
+      "tags": [
+        "搜索",
+        "网页抓取",
+        "X"
+      ],
       "source": "npm",
       "npm": "@liustack/modsearch",
       "github": "liustack/modsearch",
@@ -116,7 +182,12 @@
       "name": "DSH Ops",
       "description": "Windows DSH 底层操作工具：文件读取、工具发现与 Shell 执行，Rust 紧凑输出降 Token，亦支持 Linux/macOS，详见仓库。",
       "category": "essentials",
-      "tags": ["文件读取","Shell","文档解析","Token 优化"],
+      "tags": [
+        "文件读取",
+        "Shell",
+        "文档解析",
+        "Token 优化"
+      ],
       "source": "npm",
       "npm": "dsh-ops",
       "github": "T-Auto/dsh-ops",
@@ -128,12 +199,23 @@
       "name": "DSH Send Later",
       "description": "输入框旁定时或延时发送（默认「继续」），到点自动发进会话，任务持久化、在线自动补投；可选集成 quota-watch。",
       "category": "essentials",
-      "alsoCategories": ["self-dev"],
-      "tags": ["定时消息","排程","额度恢复","延时发送"],
+      "alsoCategories": [
+        "self-dev"
+      ],
+      "tags": [
+        "定时消息",
+        "排程",
+        "额度恢复",
+        "延时发送"
+      ],
       "source": "npm",
       "npm": "dsh-send-later",
       "github": "iasiv5/dsh-send-later",
-      "screenshots": ["docs/images/panel.webp","docs/images/automation-task.webp","docs/images/official-plugin-install.webp"],
+      "screenshots": [
+        "docs/images/panel.webp",
+        "docs/images/automation-task.webp",
+        "docs/images/official-plugin-install.webp"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/dsh-send-later@0/icon.svg"
     },
     {
@@ -141,8 +223,30 @@
       "name": "DSH Skip Browser Auth",
       "description": "跳过 BrowserAuth 免输 Token，仅白名单版本激活（desktop 一律休眠），卸载即恢复官方行为。",
       "category": "self-dev",
-      "tags": ["BrowserAuth","连接","安全","工具"],
-      "verified": ["0.1.2-rc.1","0.1.5-rc.1","0.1.5-rc.2","0.1.7-rc.1","0.1.7-rc.2","0.2.0-rc.1","0.2.0-rc.2","0.2.1-rc.2","0.2.1-rc.3","0.2.1-rc.4","0.2.1-rc.5","0.2.2-rc.1","0.2.2-rc.2","0.2.2-rc.3","0.2.2-rc.4","0.2.2-rc.5"],
+      "tags": [
+        "BrowserAuth",
+        "连接",
+        "安全",
+        "工具"
+      ],
+      "verified": [
+        "0.1.2-rc.1",
+        "0.1.5-rc.1",
+        "0.1.5-rc.2",
+        "0.1.7-rc.1",
+        "0.1.7-rc.2",
+        "0.2.0-rc.1",
+        "0.2.0-rc.2",
+        "0.2.1-rc.2",
+        "0.2.1-rc.3",
+        "0.2.1-rc.4",
+        "0.2.1-rc.5",
+        "0.2.2-rc.1",
+        "0.2.2-rc.2",
+        "0.2.2-rc.3",
+        "0.2.2-rc.4",
+        "0.2.2-rc.5"
+      ],
       "source": "npm",
       "npm": "@iasiv5/dsh-skip-browser-auth",
       "github": "iasiv5/dsh-skip-browser-auth",
@@ -153,11 +257,23 @@
       "name": "DSH Copilot Auth",
       "description": "Copilot 设备码登录注销与模型列表管理，免 API Token，目录兜底不覆盖定制，凭据入内置凭据库。",
       "category": "self-dev",
-      "tags": ["Copilot","认证","模型接入","工具"],
+      "tags": [
+        "Copilot",
+        "认证",
+        "模型接入",
+        "工具"
+      ],
       "source": "npm",
       "npm": "@inventec/dsh-copilot-auth",
       "github": "iasiv5/dsh-copilot-auth",
-      "screenshots": ["docs/assets/preview-settings-dark.webp","docs/assets/preview-settings-light.webp","docs/assets/preview-login-idle.webp","docs/assets/preview-device-code.webp","docs/assets/preview-github-authorize.webp","docs/assets/preview-manage-models.webp"],
+      "screenshots": [
+        "docs/assets/preview-settings-dark.webp",
+        "docs/assets/preview-settings-light.webp",
+        "docs/assets/preview-login-idle.webp",
+        "docs/assets/preview-device-code.webp",
+        "docs/assets/preview-github-authorize.webp",
+        "docs/assets/preview-manage-models.webp"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/@inventec/dsh-copilot-auth@1/icon.svg"
     },
     {
@@ -165,12 +281,22 @@
       "name": "DSH Quota Watch",
       "description": "GLM/Copilot 额度快照胶囊、详情面板与可选侧栏卡，含额度窗口与重置时间，凭据由宿主解析。版本无关，详见仓库。",
       "category": "self-dev",
-      "tags": ["配额","悬浮球","GLM","Copilot"],
+      "tags": [
+        "配额",
+        "悬浮球",
+        "GLM",
+        "Copilot"
+      ],
       "decoupled": true,
       "source": "npm",
       "npm": "@iasiv5/dsh-quota-watch",
       "github": "iasiv5/dsh-quota-watch",
-      "screenshots": ["docs/assets/panel-overview.webp","docs/assets/panel-glm-detail.webp","docs/assets/panel-copilot-detail.webp","docs/assets/sidebar-card.webp"],
+      "screenshots": [
+        "docs/assets/panel-overview.webp",
+        "docs/assets/panel-glm-detail.webp",
+        "docs/assets/panel-copilot-detail.webp",
+        "docs/assets/sidebar-card.webp"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/@iasiv5/dsh-quota-watch@0/icon.svg"
     },
     {
@@ -178,11 +304,23 @@
       "name": "DSH Stock Kanban",
       "description": "盯盘胶囊：A股/港股/美股/加密货币自选、拖拽排序、持仓盈亏与目标价，分时/K 线与指数看盘；可选集成 quota-watch。",
       "category": "self-dev",
-      "tags": ["股票","行情","ETF","投资"],
+      "tags": [
+        "股票",
+        "行情",
+        "ETF",
+        "投资"
+      ],
       "source": "npm",
       "npm": "dsh-stock-kanban",
       "github": "iasiv5/dsh-stock-kanban",
-      "screenshots": ["docs/images/capsule.webp","docs/images/panel.webp","docs/images/detail.webp","docs/images/mobile.webp","docs/images/settings.webp","docs/images/capsule-standalone.webp"],
+      "screenshots": [
+        "docs/images/capsule.webp",
+        "docs/images/panel.webp",
+        "docs/images/detail.webp",
+        "docs/images/mobile.webp",
+        "docs/images/settings.webp",
+        "docs/images/capsule-standalone.webp"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/dsh-stock-kanban@0/icon.svg"
     },
     {
@@ -190,7 +328,12 @@
       "name": "DSH Surf",
       "description": "网络冲浪入口：设置一级菜单一键打开 Selkies/Chrome 远程桌面，视频流直连；需自建容器与认证反代。版本无关，详见仓库。",
       "category": "self-dev",
-      "tags": ["浏览器","远程桌面","Selkies","网络冲浪"],
+      "tags": [
+        "浏览器",
+        "远程桌面",
+        "Selkies",
+        "网络冲浪"
+      ],
       "decoupled": true,
       "audience": "internal",
       "source": "npm",
@@ -203,7 +346,12 @@
       "name": "OBMC Web",
       "description": "OpenBMC 控制台：SSH 隧道一键开启，BMC IP 变化自动重定向；需 SSH 跳板连 BMC。版本无关，详见仓库。",
       "category": "self-dev",
-      "tags": ["OpenBMC","远程管理","SSH 隧道","KVM"],
+      "tags": [
+        "OpenBMC",
+        "远程管理",
+        "SSH 隧道",
+        "KVM"
+      ],
       "decoupled": true,
       "audience": "internal",
       "source": "npm",
@@ -216,7 +364,12 @@
       "name": "OneTree Log",
       "description": "OneTree/dreport 日志包上传解包，14 域清单与预览；可登记服务器本地路径。版本无关，详见仓库。",
       "category": "self-dev",
-      "tags": ["日志","OneTree","诊断","工具"],
+      "tags": [
+        "日志",
+        "OneTree",
+        "诊断",
+        "工具"
+      ],
       "decoupled": true,
       "audience": "internal",
       "source": "npm",
@@ -229,7 +382,12 @@
       "name": "WeKnora",
       "description": "知识库检索：把 WeKnora 接入模型，提供语义搜索、文档阅读与 RAG 问答等工具，可用自有知识库，详见仓库。",
       "category": "tencent-lighthouse",
-      "tags": ["知识库","RAG","检索","工具"],
+      "tags": [
+        "知识库",
+        "RAG",
+        "检索",
+        "工具"
+      ],
       "source": "npm",
       "npm": "@wxg-prc-cpg/dsh-weknora",
       "github": "Tencent/WeKnora",
@@ -240,7 +398,11 @@
       "name": "DSH Auth",
       "description": "DSH Web 管理员认证：Argon2id 口令与可撤销会话，经 Caddy forward_auth 保护页面、API、下载、SSE 与 WebSocket。",
       "category": "tencent-lighthouse",
-      "tags": ["认证","安全","工具"],
+      "tags": [
+        "认证",
+        "安全",
+        "工具"
+      ],
       "source": "npm",
       "npm": "dsh-auth",
       "github": "hxy91819/dsh-auth",
@@ -251,11 +413,21 @@
       "name": "DSH Server Deck",
       "description": "服务器卡片仪表盘：实时 CPU/内存/磁盘与趋势图（1h~30d），点卡片进 xterm 终端；可选集成 better-sidebar。",
       "category": "watchlist",
-      "tags": ["服务器","监控","终端","趋势图"],
+      "tags": [
+        "服务器",
+        "监控",
+        "终端",
+        "趋势图"
+      ],
       "source": "npm",
       "npm": "dsh-server-deck",
       "github": "meyaomiao/dsh-server-deck",
-      "screenshots": ["docs/screenshots/dashboard.png","docs/screenshots/trend.png","docs/screenshots/terminal.png","docs/screenshots/add-host.png"],
+      "screenshots": [
+        "docs/screenshots/dashboard.png",
+        "docs/screenshots/trend.png",
+        "docs/screenshots/terminal.png",
+        "docs/screenshots/add-host.png"
+      ],
       "homepage": "https://github.com/meyaomiao/dsh-server-deck"
     },
     {
@@ -263,7 +435,12 @@
       "name": "DS Bot",
       "description": "多 Bot 协作：把 DSH 变成常驻 Bot 团队，支持主 Bot、Bot 间消息与群聊。",
       "category": "watchlist",
-      "tags": ["Bot","群聊","多 Agent","协作"],
+      "tags": [
+        "Bot",
+        "群聊",
+        "多 Agent",
+        "协作"
+      ],
       "source": "npm",
       "npm": "ds-bot",
       "github": "Fei2411/DeepSeek-Bot",
@@ -274,7 +451,12 @@
       "name": "DSH Mermaid",
       "description": "Mermaid 图表渲染：代码块转 SVG，支持源码切换、全屏缩放与导出。",
       "category": "watchlist",
-      "tags": ["图表","可视化","流程图","SVG"],
+      "tags": [
+        "图表",
+        "可视化",
+        "流程图",
+        "SVG"
+      ],
       "source": "npm",
       "npm": "dsh-mermaid",
       "github": "MrmoLabs/dsh-mermaid",
@@ -285,7 +467,11 @@
       "name": "DSH MCP Tools",
       "description": "MCP 工具管理器：添加 MCP 服务器（HTTP / stdio）、配请求头、存前测连通性、逐工具开关。",
       "category": "watchlist",
-      "tags": ["MCP","工具集成","设置"],
+      "tags": [
+        "MCP",
+        "工具集成",
+        "设置"
+      ],
       "source": "npm",
       "npm": "dsh-mcp-tools",
       "github": "hxlog/dsh-mcp-tools",
@@ -297,11 +483,21 @@
       "name": "DSH Archive Trash",
       "description": "会话删除：行内一键删、多选批量清空、可还原回收站，另扫空会话与游离会话；删还原都立刻生效不用重启。",
       "category": "watchlist",
-      "tags": ["会话管理","归档","回收站","清理"],
+      "tags": [
+        "会话管理",
+        "归档",
+        "回收站",
+        "清理"
+      ],
       "source": "npm",
       "npm": "dsh-archive-trash",
       "github": "hongdougao111/dsh-archive-trash",
-      "screenshots": ["assets/screenshot-1.png","assets/screenshot-2.png","assets/screenshot-3.png","assets/screenshot-4.png"],
+      "screenshots": [
+        "assets/screenshot-1.png",
+        "assets/screenshot-2.png",
+        "assets/screenshot-3.png",
+        "assets/screenshot-4.png"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/dsh-archive-trash@0/icon.svg",
       "homepage": "https://github.com/hongdougao111/dsh-archive-trash"
     },
@@ -310,7 +506,12 @@
       "name": "DSH Pet",
       "description": "桌面宠物：百余段透明动画，可多开、拖拽互动，跟随会话状态换动作、播余额气泡；支持 AI 视频自造宠物。",
       "category": "watchlist",
-      "tags": ["动画","桌宠","多开","余额"],
+      "tags": [
+        "动画",
+        "桌宠",
+        "多开",
+        "余额"
+      ],
       "source": "npm",
       "npm": "dsh-pet",
       "github": "PC2005-cloud/dsh-pet",
@@ -322,7 +523,11 @@
       "name": "DSH Provider Card",
       "description": "切换模型时在输入框旁出角色卡：身份名、六轴分数、额度提示与台词；精选多卡覆盖主流 provider。",
       "category": "watchlist",
-      "tags": ["角色卡","模型选择","界面美化"],
+      "tags": [
+        "角色卡",
+        "模型选择",
+        "界面美化"
+      ],
       "source": "npm",
       "npm": "@mirai27/dsh-provider-card",
       "github": "FallenWings27/dsh-provider-card-release",
@@ -334,10 +539,20 @@
       "name": "DSH 乔木 RSS",
       "description": "RSS 阅读器：乔木精选与个人订阅，原文、译文与改写切换，AI 原生对话伴读，含 OPML 迁移与 Agent 工具。详见仓库。",
       "category": "watchlist",
-      "tags": ["阅读","翻译","订阅","播客"],
+      "tags": [
+        "阅读",
+        "翻译",
+        "订阅",
+        "播客"
+      ],
       "source": "github",
       "github": "joeseesun/qiaomu-rss-dsh",
-      "screenshots": ["docs/screenshots/reading.png","docs/screenshots/discovery.png","docs/screenshots/ai-companion.jpg","docs/screenshots/link-collection.png"],
+      "screenshots": [
+        "docs/screenshots/reading.png",
+        "docs/screenshots/discovery.png",
+        "docs/screenshots/ai-companion.jpg",
+        "docs/screenshots/link-collection.png"
+      ],
       "homepage": "https://github.com/joeseesun/qiaomu-rss-dsh"
     },
     {
@@ -345,7 +560,11 @@
       "name": "Claude 幻灯片",
       "description": "宝玉 claude-slides 技能：Agent 把可编辑的幻灯片写成文件，并在本地幻灯片编辑器中打开。",
       "category": "baoyu",
-      "tags": ["幻灯片","演示","宝玉"],
+      "tags": [
+        "幻灯片",
+        "演示",
+        "宝玉"
+      ],
       "source": "npm",
       "npm": "dsh-claude-slides"
     },
@@ -354,7 +573,11 @@
       "name": "Claude 画布设计",
       "description": "宝玉 claude-design 技能：Agent 把多画板画布写成文件，并在本地画布编辑器中打开。",
       "category": "baoyu",
-      "tags": ["设计","画布","宝玉"],
+      "tags": [
+        "设计",
+        "画布",
+        "宝玉"
+      ],
       "source": "npm",
       "npm": "dsh-claude-design"
     },
@@ -363,7 +586,11 @@
       "name": "Claude 设计系统",
       "description": "宝玉 claude-design-system 技能：Agent 把设计系统（令牌、字体、组件、资源）写成文件，并在本地设计系统页面中打开。",
       "category": "baoyu",
-      "tags": ["设计系统","设计令牌","宝玉"],
+      "tags": [
+        "设计系统",
+        "设计令牌",
+        "宝玉"
+      ],
       "source": "npm",
       "npm": "dsh-claude-design-system"
     },
@@ -372,7 +599,11 @@
       "name": "Claude 数据看板",
       "description": "宝玉 claude-dashboard 技能：Agent 把数据驱动的看板写成文件，并在本地看板编辑器中打开。",
       "category": "baoyu",
-      "tags": ["看板","数据可视化","宝玉"],
+      "tags": [
+        "看板",
+        "数据可视化",
+        "宝玉"
+      ],
       "source": "npm",
       "npm": "dsh-claude-dashboard"
     },
@@ -381,7 +612,12 @@
       "name": "Claude 动效",
       "description": "宝玉 claude-motion 技能：Agent 把短动画逐场景写成文件，并在本地动效播放器中预览、批注，可导出 MP4 或 GIF。",
       "category": "baoyu",
-      "tags": ["动画","短片","视频","宝玉"],
+      "tags": [
+        "动画",
+        "短片",
+        "视频",
+        "宝玉"
+      ],
       "source": "npm",
       "npm": "dsh-claude-motion"
     },
@@ -390,7 +626,12 @@
       "name": "Open Artifact",
       "description": "Agent 把幻灯片、设计、设计系统、白板写成本地文件夹，在页面中打开、批注，可用 /open-artifact 新建。需 Node.js ≥22.18。",
       "category": "baoyu",
-      "tags": ["产物","幻灯片","设计","宝玉"],
+      "tags": [
+        "产物",
+        "幻灯片",
+        "设计",
+        "宝玉"
+      ],
       "source": "npm",
       "npm": "dsh-open-artifact",
       "github": "JimLiu/open-artifact",
@@ -402,12 +643,24 @@
       "name": "DSH 歸藏设计",
       "description": "歸藏设计：网页 PPT、图文卡片与网页排版共用设计系统，另有去 AI 味与语气档案，可一键做同风格的下一份。",
       "category": "cui-picks",
-      "alsoCategories": ["guizang"],
-      "tags": ["网页PPT","图文卡片","网页排版","去AI味"],
+      "alsoCategories": [
+        "guizang"
+      ],
+      "tags": [
+        "网页PPT",
+        "图文卡片",
+        "网页排版",
+        "去AI味"
+      ],
       "source": "npm",
       "npm": "dsh-guizang-design",
       "github": "op7418/dsh-guizang-design",
-      "screenshots": ["screenshots/1-studio.jpg","screenshots/2-works.jpg","screenshots/3-draft.jpg","screenshots/4-skills.jpg"],
+      "screenshots": [
+        "screenshots/1-studio.jpg",
+        "screenshots/2-works.jpg",
+        "screenshots/3-draft.jpg",
+        "screenshots/4-skills.jpg"
+      ],
       "icon": "https://cdn.jsdelivr.net/npm/dsh-guizang-design@0/icon.png",
       "homepage": "https://github.com/op7418/dsh-guizang-design"
     },
@@ -416,13 +669,35 @@
       "name": "DSH Skills",
       "description": "Agent skill 合集，装插件即用、免拷贝 skills 目录；作者自用，不推广。版本无关，详见仓库。",
       "category": "self-dev",
-      "tags": ["skills","合集","bundled"],
+      "tags": [
+        "skills",
+        "合集",
+        "bundled"
+      ],
       "decoupled": true,
       "audience": "internal",
       "source": "npm",
       "npm": "@iasiv5/dsh-skills",
       "github": "iasiv5/skills",
       "icon": "https://cdn.jsdelivr.net/npm/@iasiv5/dsh-skills@1/icon.svg"
+    },
+    {
+      "id": "dsh-typing-fx",
+      "name": "打字打击感增强",
+      "description": "给 DSH 输入框加一层像素游戏手感：逐键辉光、对话区轻压、像素粒子、连击角标与复古键音；设置里有完整控制台，可调振动强度、光色、光晕、音量，也能一键整体开关。",
+      "category": "self-dev",
+      "tags": [
+        "打字",
+        "特效",
+        "像素",
+        "音效"
+      ],
+      "source": "github",
+      "github": "attackscat/dsh-typing-fx",
+      "screenshots": [
+        "docs/screenshot.png"
+      ],
+      "homepage": "https://github.com/attackscat/dsh-typing-fx"
     }
   ]
 }
