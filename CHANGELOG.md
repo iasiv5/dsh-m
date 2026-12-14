@@ -8,6 +8,15 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 0.12.31 新增：投资交易分区（invest，装机必备之后）+ 宝玉五条撤出精选收录（主人指令 2026-12-14）
+
+- **新增分类（invest）**：`CATEGORIES` 在 essentials 之后新增 `invest`（中文「投资交易」/ 英 "Investing & Trading"，位置为主人指定：装机必备之后、崔添翼精选之前）；`PRIMARY_CATEGORY_LABELS`、客户端 `CURATED_ORDER` / 标签与 i18n 双语同步。收录条目（@hithink-tech/dsh-finance，Hithink-Tech-Org/Financial-API）不在本版 registry 内——旧版 dsh-m 会整份拒绝含未知分类的清单，registry 推送待本版上架生效后另行提交（0.11.8 / 0.11.11 同款两段式）。
+- **收录面（registry.json）**：下架宝玉五条 dsh-claude-slides / dsh-claude-design / dsh-claude-design-system / dsh-claude-dashboard / dsh-claude-motion（主人 2026-12-14 逐条点名撤出精选收录；非上游失效驱动，npm 侧五包均未弃用、安装升级通道完好；继任者条目 dsh-open-artifact 保留，宝玉专区收窄为 1 条），36→31 条；维护台账 `docs/registry-maintenance.md` 同日入账。
+- **测试修复**：`tests/restart-state.test.mjs` 折叠套件补 `DSHM_LAST_RESTART_FILE` env 钉位（镜像读写套件手法）——此前 ⑧「无状态文件 → absent」回落默认路径 `$DSH_HOME/dshm/last-restart.json`，活宿主机器上真机状态文件在场即误判（Host A 2026-12-14 实录：读出 'folded' 且折叠把 foldedAt 回写进活宿主文件）。
+- **测试**：`tests/client-market-state.test.mjs` chips 顺序/计数/labelKey 三锚更新（8 桶 / 含「全部」共 9 chip）+ 既有漂移守卫（chips ≡ CATEGORIES）原样守护；`tests/client-render-smoke.test.mjs` 精选区 data-chip 计数 8→9；`tests/market-query.test.mjs` 标签键集 ≡ CATEGORIES 漂移守卫原样通过；`tests/registry.test.mjs` 官方清单 31 条锚（含下架 trail）。
+- **实测**：在本版本代码状态（打包自 `1940d4e`）上：SSR 探针 zoneChips 顺序 = essentials → invest → cui-picks → baoyu → guizang → self-dev → tencent-lighthouse → watchlist（invest 恰在装机必备与崔添翼精选之间）；lib 探针 CATEGORIES 8 桶、`PRIMARY_CATEGORY_LABELS.invest` = 投资交易、i18n 双语键在场；`scripts/registry-style.mjs --check` 与 `validate-registry --offline` 全绿；全量门禁 `npm test`（含 lint 与 check-client-imports，先 build）2619 tests / 2618 pass / 0 fail / 1 skipped（2026-12-14 当轮取数，本机此前 1 例环境既有失败经测试隔离修复转绿）。registry 上架后的隔离宿主端到端未在本轮执行，行为由 SSR 探针与双漂移守卫覆盖。
+- **兼容性**：旧版本 dsh-m（≤0.12.30）后续收到含 `invest` 条目的 registry 时整份拒绝、回落本地缓存/包内快照（0.11.8 同款已知语义）——故本版先发、registry 后推；本版 registry.json 不含 invest 条目，旧版行为零变化。`dshm` CLI 接口零变化。回退面：revert 本版本提交 + 版本递增。
+
 ### 0.12.30 修复：停用后 /dshm 路由不撤销、再启用撞 duplicate exact route（issue #93）+ 市场加载 403 的客户端分流指引（issue #86）
 
 - **修复（issue #93）**：在插件管理里停用 dsh-m 后，`/dshm` 路由此前不随插件撤销——旧实例的 handler 照常分发并应答；再启用时新实例注册撞 `webserver: duplicate exact route "/dshm"`（throw 落在承载路由的 inject 子 fiber，父 fiber 不报），路由表里仍是停用前的旧实例，市场面板瘫到重启宿主。成因：宿主 `webServer.register()` 返回裸 disposer、不挂调用方 fiber，`host.ts` 丢弃了返回值。现在路由经 inject 子 fiber 的 `effect` 挂接（官方 client-hmr / client-connection 同款写法），fiber 卸载即撤路由；顺带在子 fiber 撤销时清 `serviceCtx`（`=== c` 守卫；只对「webServer 服务重启而插件仍在」窗口有意义）。
@@ -262,6 +271,15 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 > 0.12.0 之前的条目已归档至 [CHANGELOG.archive.md](CHANGELOG.archive.md)（中文，结构与本文件相同）。
 
 ## English
+
+### 0.12.31 Added: Investing & Trading zone (invest, after Essentials) + five Baoyu entries delisted from the curated registry (owner directive 2026-12-14)
+
+- **New category (invest)**: `CATEGORIES` gains `invest` right after essentials (zh「投资交易」/ en "Investing & Trading"; placement as directed by the owner: after Essentials, before Cui Picks); `PRIMARY_CATEGORY_LABELS`, the client `CURATED_ORDER` / labels and bilingual i18n are kept in sync. The listing entry (@hithink-tech/dsh-finance, Hithink-Tech-Org/Financial-API) is NOT part of this release's registry — older dsh-m builds reject a whole registry containing an unknown category, so the registry push follows after this release is live (same two-phase pattern as 0.11.8 / 0.11.11).
+- **Registry face (registry.json)**: the five Baoyu entries dsh-claude-slides / dsh-claude-design / dsh-claude-design-system / dsh-claude-dashboard / dsh-claude-motion are delisted (owner named each card for removal from the curated registry on 2026-12-14; not upstream-driven — all five npm packages remain published with intact install/upgrade channels; the successor entry dsh-open-artifact stays, narrowing the Baoyu zone to 1 entry), 36→31 entries; recorded the same day in `docs/registry-maintenance.md`.
+- **Test fix**: `tests/restart-state.test.mjs` fold suite now pins `DSHM_LAST_RESTART_FILE` (mirroring the read/write suite) — previously case ⑧ "no state file → absent" fell back to the default path `$DSH_HOME/dshm/last-restart.json`, which on machines with a live host reads real state (Host A 2026-12-14 field report: read 'folded' and the fold wrote foldedAt back into the live host's file).
+- **Tests**: `tests/client-market-state.test.mjs` chips order/count/labelKey anchors updated (8 buckets / 9 chips incl. "All") with the existing drift guard (chips ≡ CATEGORIES) still guarding; `tests/client-render-smoke.test.mjs` primary-zone data-chip count 8→9; `tests/market-query.test.mjs` label-keys ≡ CATEGORIES drift guard passes unchanged; `tests/registry.test.mjs` official-list anchor at 31 entries (with delisting trail).
+- **Verification**: on this version's code state (packaged from `1940d4e`): an SSR probe shows zoneChips order = essentials → invest → cui-picks → baoyu → guizang → self-dev → tencent-lighthouse → watchlist (invest exactly between Essentials and Cui Picks); lib probes confirm 8 CATEGORIES, `PRIMARY_CATEGORY_LABELS.invest` = 投资交易, bilingual i18n keys present; `scripts/registry-style.mjs --check` and `validate-registry --offline` green; full gate `npm test` (lint + check-client-imports, build first) 2619 tests / 2618 pass / 0 fail / 1 skipped (taken 2026-12-14; the machine's one pre-existing environment failure turned green via the test-isolation fix). No isolated-host end-to-end after the registry push in this round; behavior is covered by the SSR probe and the two drift guards.
+- **Compatibility**: older dsh-m builds (≤0.12.30) will reject a registry containing `invest` entries wholesale and fall back to local cache/bundled snapshot (known 0.11.8 semantics) — hence release first, registry push second; this release's registry.json contains no invest entries, so old-version behavior is unchanged. `dshm` CLI interface unchanged. Rollback: revert this version's commit + version bump.
 
 ### 0.12.30 Fix: disabling left the /dshm route answering from the old instance and re-enabling hit duplicate exact route (issue #93) + client-side triage guidance for marketplace-load 403 (issue #86)
 
