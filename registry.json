@@ -178,12 +178,25 @@
       "name": "DSH Stock Kanban",
       "description": "盯盘胶囊：A股/港股/美股/加密货币自选、拖拽排序、持仓盈亏与目标价，分时/K 线与指数看盘；可选集成 quota-watch。",
       "category": "self-dev",
+      "alsoCategories": ["invest"],
       "tags": ["股票","行情","ETF","投资"],
       "source": "npm",
       "npm": "dsh-stock-kanban",
       "github": "iasiv5/dsh-stock-kanban",
       "screenshots": ["docs/images/capsule.webp","docs/images/panel.webp","docs/images/detail.webp","docs/images/mobile.webp","docs/images/settings.webp","docs/images/capsule-standalone.webp"],
       "icon": "https://cdn.jsdelivr.net/npm/dsh-stock-kanban@0/icon.svg"
+    },
+    {
+      "id": "dsh-finance",
+      "name": "同花顺金融数据",
+      "description": "同花顺官方金融数据插件：对话查行情、财报与资讯，生成 K 线等图表卡片，看板可保存回访，OAuth 或 API Key 连接。详见仓库。",
+      "category": "invest",
+      "tags": ["A股","K线","股票","量化"],
+      "source": "npm",
+      "npm": "@hithink-tech/dsh-finance",
+      "github": "Hithink-Tech-Org/Financial-API",
+      "icon": "https://cdn.jsdelivr.net/npm/@hithink-tech/dsh-finance@0/assets/icon.png",
+      "homepage": "https://fuyao.aicubes.cn/"
     },
     {
       "id": "dsh-surf",
