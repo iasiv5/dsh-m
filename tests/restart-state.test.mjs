@@ -87,6 +87,10 @@ describe('foldLastRestartIntoJournal：惰性折叠（issue #51 / ADR-0032）', 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'dshm-restart-fold-'))
     prevEnv = process.env.DSHM_LAST_RESTART_FILE
+    // 隔离钉位（2026-12-14 Host A 实录）：不钉则 ⑧「无状态文件 → absent」回落默认路径
+    // $DSH_HOME/dshm/last-restart.json——活宿主机器上该文件在场（且折叠会回写 foldedAt），
+    // 单测读到真机状态误判 'folded' 并污染活宿主文件。镜像上方读写套件的 env 钉位手法。
+    process.env.DSHM_LAST_RESTART_FILE = join(dir, 'last-restart.json')
     process.env.DSHM_EXTERNAL_JOURNAL_FILE = join(dir, 'external-operations.json')
     appendCalls.length = 0
   })
