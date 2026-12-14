@@ -23,13 +23,13 @@ dsh-m 把 DeepSeek Harness（DSH）的插件**发现、安装、管理与更新*
 
 ## 浏览、搜索与安装
 
-- **社区 + 精选**：社区目录默认开启，收录 6,000+ 个条目（随上游目录持续增长，实际以面板计数为准）；精选清单按「装机必备 / 崔添翼精选 / 宝玉专区 / 歸藏专区 / iasi自研 / 腾讯轻量云专区 / 观察区」七桶策展。重名条目以精选为准：跨区搜索只呈现精选版本，社区浏览则会保留这类条目并以「精选」徽章标注。
+- **社区 + 精选**：社区目录默认开启，收录 6,000+ 个条目（随上游目录持续增长，实际以面板计数为准）；精选清单按「装机必备 / 投资交易 / 崔添翼精选 / 宝玉专区 / 歸藏专区 / iasi自研 / 腾讯轻量云专区 / 观察区」八桶策展。重名条目以精选为准：跨区搜索只呈现精选版本，社区浏览则会保留这类条目并以「精选」徽章标注。
 - **分区浏览、全局搜索**：分类、排序（社区区可按下载量 / Stars / 收录日期）和分页在各区独立保留；输入中文或英文关键词时，同时搜索社区与精选，并分别展示命中数。收藏保存在浏览器本地（localStorage），不进 profile、不上服务端。
 - **安装前先看详情**：卡片显示来源、安装状态与版本，图标优先取目录或包内声明、缺失时回退 GitHub 头像或首字母占位；详情展示说明、兼容信息和可用的安装入口。「作者自用」「版本无关」等徽章是受众与适配提示，不代表安全或质量背书。npm 包锁定**精确版本并校验 integrity**，GitHub 来源锁定 **commit SHA**；peer 不兼容时先提示风险，未经确认不强行安装。
 
 | 社区分类 | 精选策展 |
 |---|---|
-| ![社区目录与开放分类筛选](https://raw.githubusercontent.com/iasiv5/dsh-m/main/docs/images/community-catalog.webp) | ![精选清单的七桶策展分区](https://raw.githubusercontent.com/iasiv5/dsh-m/main/docs/images/curated-registry.webp) |
+| ![社区目录与开放分类筛选](https://raw.githubusercontent.com/iasiv5/dsh-m/main/docs/images/community-catalog.webp) | ![精选清单的八桶策展分区](https://raw.githubusercontent.com/iasiv5/dsh-m/main/docs/images/curated-registry.webp) |
 
 ![跨区搜索「皮肤」：精选命中置顶，社区命中分组呈现](https://raw.githubusercontent.com/iasiv5/dsh-m/main/docs/images/search-results.webp)
 

@@ -235,7 +235,7 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
       zone: 'primary', counts: { essentials: 5, 'cui-picks': 4, 'self-dev': 8, 'tencent-lighthouse': 3, watchlist: 3 },
       labels: null, active: null, onPick: () => {}, trailing: null,
     }))
-    assert.equal((html.match(/data-chip="1"/g) || []).length, 8, '精选区=全部+固定七类（0.11.11 新增 guizang）')
+    assert.equal((html.match(/data-chip="1"/g) || []).length, 9, '精选区=全部+固定八类（0.12.31 新增 invest，装机必备之后）')
     assert.match(zoneChipsSrc, /const chipsSignature = JSON\.stringify\(chips\.map/, '分类内容签名而非不稳定的对象引用')
     assert.match(zoneChipsSrc, /\[chipsSignature, active, expanded, zone, stuck, rowHeight, measure\]/, '布局测量不依赖自身的 geom')
     assert.match(stylesSrc, /\.dshm-chips\.dshm-chips-clip\.dshm-chips-gutter\.dshm-chips-reserve\{padding-right:calc\(var\(--dshm-clip-gutter,96px\) \+ 60px\)\}/, '社区区 +N/筛选右侧槽不被 gutter 覆盖')

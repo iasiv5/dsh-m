@@ -21,6 +21,7 @@ export const COMMUNITY_SLUG_RE = /^[a-z0-9-]{1,32}$/
 /** 精选分类中文标签（键集 ≡ registry CATEGORIES，market-query.test.mjs 漂移守卫钉住）。 */
 export const PRIMARY_CATEGORY_LABELS: Record<string, string> = {
   essentials: '装机必备',
+  invest: '投资交易',
   'cui-picks': '崔添翼精选',
   baoyu: '宝玉专区',
   guizang: '歸藏专区',

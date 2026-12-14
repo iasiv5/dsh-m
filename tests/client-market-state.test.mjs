@@ -139,11 +139,11 @@ describe('zoneChips 分区构建器', () => {
   const labels = {
     agi: 'AGI 架构探索', ui: 'UI 增强', tools: '工具与能力', theme: '主题与外观', memory: '记忆',
   }
-  it('primary：策展分类固定序（0 计数也展示；宝玉专区之后为歸藏专区）', () => {
+  it('primary：策展分类固定序（0 计数也展示；装机必备之后为投资交易，宝玉专区之后为歸藏专区）', () => {
     const chips = zoneChips({ essentials: 3 }, labels, 'primary')
-    assert.deepEqual(chips.map((c) => c.id), ['essentials', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist'])
-    assert.deepEqual(chips.map((c) => c.count), [3, 0, 0, 0, 0, 0, 0])
-    assert.deepEqual(chips.map((c) => c.labelKey), ['cat.essentials', 'cat.cui-picks', 'cat.baoyu', 'cat.guizang', 'cat.self-dev', 'cat.tencent-lighthouse', 'cat.watchlist'])
+    assert.deepEqual(chips.map((c) => c.id), ['essentials', 'invest', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist'])
+    assert.deepEqual(chips.map((c) => c.count), [3, 0, 0, 0, 0, 0, 0, 0])
+    assert.deepEqual(chips.map((c) => c.labelKey), ['cat.essentials', 'cat.invest', 'cat.cui-picks', 'cat.baoyu', 'cat.guizang', 'cat.self-dev', 'cat.tencent-lighthouse', 'cat.watchlist'])
   })
   it('漂移守卫：精选 chips 键序 ≡ registry CATEGORIES（新增分类只改一处即红）', () => {
     assert.deepEqual(zoneChips({}, {}, 'primary').map((c) => c.id), [...CATEGORIES])
@@ -161,7 +161,7 @@ describe('zoneChips 分区构建器', () => {
   })
   it('脏输入安全', () => {
     assert.deepEqual(zoneChips(null, null, 'community'), [])
-    assert.equal(zoneChips(null, null, 'primary').length, 7)
+    assert.equal(zoneChips(null, null, 'primary').length, 8)
   })
 })
 

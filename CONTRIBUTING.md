@@ -92,7 +92,7 @@ dsh-m 的市场数据来自两处：
          "id": "my-team-toolkit",            // 清单内唯一 slug
          "name": "Team Toolkit",
          "description": "团队工具合集：一句话说清功能，详见仓库。",
-         "category": "essentials",            // 七个策展桶之一（见下）
+         "category": "essentials",            // 八个策展桶之一（见下）
          "tags": ["工具"],
          "source": "github",                  // npm | github
          "github": "your-name/your-repo",     // source=github 必填；npm 源改填 "npm": "包名"
@@ -109,7 +109,7 @@ dsh-m 的市场数据来自两处：
 接入前值得知道的语义与限制：
 
 - **整体替换，不合并**：你的清单是独立快照，不会自动同步默认精选的新条目；想跟进就重新下载底稿再改；
-- **规模限制**：≤ 2 MiB、≤ 1,000 条；schema 严格校验，分类必须取七个策展桶之一（`essentials` / `cui-picks` / `baoyu` / `guizang` / `self-dev` / `tencent-lighthouse` / `watchlist`）；
+- **规模限制**：≤ 2 MiB、≤ 1,000 条；schema 严格校验，分类必须取八个策展桶之一（`essentials` / `invest` / `cui-picks` / `baoyu` / `guizang` / `self-dev` / `tencent-lighthouse` / `watchlist`）；
 - **自定义源不经过本仓库 CI**：设置页会如实显示未校验提示，请只引用你信任的源；
 - **失效回退**：源不可用时优先使用该源最近一次成功缓存，不会静默切回默认清单。
 

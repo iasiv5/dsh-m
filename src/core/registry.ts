@@ -12,7 +12,7 @@ import { WEB_PROFILE, cacheRoot } from './env.js'
 import { decodeUtf8Fatal, fetchJsonLimitedMeta, describeFetchFailure } from './httpx.js'
 import { PRIMARY_SCREENSHOT_LIMIT, screenshotPathError } from './primary-screenshots.js'
 
-export const CATEGORIES = ['essentials', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist'] as const
+export const CATEGORIES = ['essentials', 'invest', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist'] as const
 export type Category = (typeof CATEGORIES)[number]
 
 /** 容量上限：2 MiB 是原始 UTF-8 bytes（不是字符数）；条目超限拒绝整份清单。 */

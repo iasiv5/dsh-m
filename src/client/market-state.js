@@ -10,10 +10,11 @@
 export const MARKET_PAGE_SIZES = [32, 64, 96]
 export const DEFAULT_PAGE_SIZE = 32
 
-/** 策展分类（0.9.16 策展分类法；0.11.11 增 guizang）：chips 顺序即桶序，腾讯轻量云专区按主人要求垫后。 */
-const CURATED_ORDER = ['essentials', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist']
+/** 策展分类（0.9.16 策展分类法；0.11.11 增 guizang；0.12.31 增 invest，主人指定位于装机必备之后）：chips 顺序即桶序，腾讯轻量云专区按主人要求垫后。 */
+const CURATED_ORDER = ['essentials', 'invest', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist']
 const CURATED_LABELS = {
   essentials: '装机必备',
+  invest: '投资交易',
   'cui-picks': '崔添翼精选',
   baoyu: '宝玉专区',
   guizang: '歸藏专区',
