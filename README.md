@@ -3,7 +3,7 @@
 [![Registry Check](https://img.shields.io/github/actions/workflow/status/iasiv5/dsh-m/registry.yml?branch=main&label=Registry%20Check)](https://github.com/iasiv5/dsh-m/actions/workflows/registry.yml)
 [![npm](https://img.shields.io/npm/v/dsh-m?label=npm)](https://www.npmjs.com/package/dsh-m)
 [![License](https://img.shields.io/github/license/iasiv5/dsh-m?label=License)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5%20verified-2563eb)](#兼容与常见问题)
+[![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.1%20verified-2563eb)](#兼容与常见问题)
 
 [English](./README.en.md) · 中文
 
@@ -121,8 +121,9 @@ GUI 与 Agent 工具始终跟随**当前宿主 profile**（Web / Desktop）；�
 | `0.2.2-rc.1` | 同 0.2.0 通路 | 新 minor 线首轮（宿主 web-app patch 含 UI bundle 行增删，非等价重发布）；0.12.x 线 dogfood 宿主已随宿主升级运行于 rc.1（2026-11-04 实机验收：市场面板、设置通路与全量客户端产物下发均正常） |
 | `0.2.2-rc.2 / rc.3` | 同 0.2.0 通路 | 0.12.x 线 dogfood 宿主已随宿主升级常驻运行于 rc.3（dsh-m 0.12.17 实机常驻；2026-11-14 发版轮实机核验 + 全量门禁全绿） |
 | `0.2.2-rc.5` | `configForms.whileServed` / `slots.inject`（rc.5 源码核对） | 0.12.x 线 dogfood 宿主（本机 web 档）已随宿主升级运行于 rc.5；2026-11-19 无头浏览器实测：dsh-m 0.12.22 客户端在 rc.5 宿主页面加载，设置页座位注册路径实际执行 |
+| `0.3.0-rc.1` | 宿主 0.3.0 线首轮（runtime 升 Node 24 线；冗余沙箱升级误报上游已修） | 0.12.x 线 dogfood 宿主（本机 web 档）已随宿主升级运行于 rc.1（dsh-m 0.12.30 实机常驻；2026-12-14 升级轮核对：市场面板、设置通路与 journal/HTTP 探针正常） |
 
-> 表中各代核验对应其时点的 dsh-m 版本：0.10.x 线的完整实测仅覆盖 DSH 0.2.1-rc.2 / rc.3，0.11.x 线覆盖 0.2.1-rc.4（rc.5 为契约面等价重发布，核验结论按等价口径外推），0.12.x 线覆盖 0.2.2-rc.1（2026-11-04 起）与 rc.2/rc.3（随宿主升级，2026-11-14 实机核验）及 rc.5（2026-11-19 无头浏览器实测）；更老代际未经当前版本复测，不代表当前 dsh-m 可在其上运行。
+> 表中各代核验对应其时点的 dsh-m 版本：0.10.x 线的完整实测仅覆盖 DSH 0.2.1-rc.2 / rc.3，0.11.x 线覆盖 0.2.1-rc.4（rc.5 为契约面等价重发布，核验结论按等价口径外推），0.12.x 线覆盖 0.2.2-rc.1（2026-11-04 起）与 rc.2/rc.3（随宿主升级，2026-11-14 实机核验）、rc.5（2026-11-19 无头浏览器实测）与 `0.3.0-rc.1`（随宿主升级，2026-12-14 实机核验）；更老代际未经当前版本复测，不代表当前 dsh-m 可在其上运行。
 
 > **DSH 0.2.3 alpha 线**：`0.2.3-alpha.2` 与 `0.2.3-alpha.3` 已在维护者的隔离环境中验证（信任层与面板挂载）。该线删除了 `connection.requestRejection`，dsh-m 0.12.28 起以框架准入 peer 代替（见 [ADR-0005](docs/adr/0005-dual-profile-support.md) 0.12.28 追记）。兼容表仍以 rc 代际为主要核验依据；`dsh.engines.dsh` 为 floor-only 声明（`>=0.2.0-rc.1` 无上盖），未列出的 alpha 版本不保证可用，如遇异常请在 issue 中注明宿主完整版本号。
 
