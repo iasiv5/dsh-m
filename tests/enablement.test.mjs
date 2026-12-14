@@ -181,8 +181,8 @@ describe('composeEnablement：保护与 no-entry', () => {
     assert.equal(rows.get('@deepseek-ai/dsh-hmr').lockReason, 'protected')
   })
 
-  it('PROTECTED_MODULES 覆盖官方 17 项全集 + dsh-m（0.2.1 新增 dsh-api-remote-access，008 镜像口径）', () => {
-    assert.equal(PROTECTED_MODULES.length, 18)
+  it('PROTECTED_MODULES 覆盖官方 16 项全集 + dsh-m（0.3.0 移除 dsh-client-ui-settings-plugin-inventory，008 镜像口径）', () => {
+    assert.equal(PROTECTED_MODULES.length, 17)
     assert.equal(PROTECTED_MODULES.includes('dsh-m'), true)
     const official = [
       '@deepseek-ai/dsh-plugin-manager',
@@ -191,7 +191,6 @@ describe('composeEnablement：保护与 no-entry', () => {
       '@deepseek-ai/dsh-api-gateway',
       '@deepseek-ai/dsh-host-webserver',
       '@deepseek-ai/dsh-client-modules',
-      '@deepseek-ai/dsh-client-ui-settings-plugin-inventory',
       '@deepseek-ai/dsh-client-ui-plugin-manager',
       '@deepseek-ai/dsh-host-plugin-inventory',
       '@deepseek-ai/dsh-typert-registry',

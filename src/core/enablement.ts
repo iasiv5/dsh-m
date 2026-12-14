@@ -55,7 +55,6 @@ export const PROTECTED_MODULES: readonly string[] = [
   '@deepseek-ai/dsh-api-gateway',
   '@deepseek-ai/dsh-host-webserver',
   '@deepseek-ai/dsh-client-modules',
-  '@deepseek-ai/dsh-client-ui-settings-plugin-inventory',
   '@deepseek-ai/dsh-client-ui-plugin-manager',
   '@deepseek-ai/dsh-host-plugin-inventory',
   '@deepseek-ai/dsh-typert-registry',
