@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# Fast pre-commit guard (2026-12-14 retro): registry-format 守卫左移到 commit 前。
+# 871dc61 曾以 JSON 重排方式写 registry.json（多行数组、行数超上界），守卫只在 CI
+# 拦截——push 后连红两轮，多花一次修复提交才回绿。此 hook 秒级只跑格式守卫单文件；
+# 全量门禁仍在 npm test（CI 执行）。
+#
+# 启用：git config core.hooksPath .githooks（每个 clone 一次性，见 008 know-how §4）。
+set -e
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: node not found; skipping format guard (CI still runs npm test)" >&2
+  exit 0
+fi
+
+if git diff --cached --name-only --diff-filter=ACM | grep -q '^registry\.json$'; then
+  node --test tests/registry-format.test.mjs
+fi

@@ -24,6 +24,7 @@ const raw = JSON.parse(readFileSync(join(root, 'registry.json'), 'utf8'))
 const parsed = validateRegistry(raw)
 
 let failed = false
+const failedMsgs = []
 if (!parsed.ok || !parsed.registry) {
   failed = true
   console.error('✗ registry.json schema 校验失败：')
@@ -225,12 +226,20 @@ if (OFFLINE) {
     }
   } catch (err) {
     failed = true
-    console.error(`✗ ${where} ${err instanceof Error ? err.message : err}`)
+    const msg = err instanceof Error ? err.message : String(err)
+    failedMsgs.push(msg)
+    console.error(`✗ ${where} ${msg}`)
   }
 }
 
 if (failed) {
-  console.error('\nregistry 校验未通过')
+  // 限额死窗单列定性（2026-12-14 retro ④）：所有失败均为 GitHub API 限额时，
+  // 内容门禁已 fail-open 出齐，true failure 与限额必须一眼可分（tail -1 即定性）。
+  if (failedMsgs.length > 0 && failedMsgs.every((m) => m.includes('限额'))) {
+    console.error('\nregistry 校验未通过（GitHub API 限额，非内容问题）——带 GITHUB_TOKEN 重跑补 API 面；内容门禁已在上文输出')
+  } else {
+    console.error('\nregistry 校验未通过')
+  }
   process.exit(1)
 }
 if (warned) {
