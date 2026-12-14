@@ -180,6 +180,16 @@
       "expect": "中文前缀的行为提交计入覆盖",
       "build": false,
       "why": "#93 发版轮实录：仓库修复提交用中文前缀「修复：」，旧正则不认——两笔修复提交连 unverifiable 都不入，区间覆盖门只认了 2 笔"
+    },
+    {
+      "id": "farm-ignores-unscoped",
+      "file": "src/core/doctor.ts",
+      "needle": "links.push({ linkPath: join(nmDir, ent.name), fullName: ent.name })",
+      "replacement": "// farm-ignores-unscoped: unscoped links dropped",
+      "suite": ["tests/doctor.test.mjs"],
+      "expect": "全作用域扩面",
+      "build": true,
+      "why": "农场扫描退回 @deepseek-ai 单 scope——第三方传递依赖层悬空再次隐形（know-how 060 §13 rc.2 轮实录 195 条）"
     }
   ]
 }

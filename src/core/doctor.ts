@@ -39,6 +39,7 @@ export interface DoctorFinding {
 }
 
 export interface FarmLinkItem {
+  /** 完整包名（含 @scope 前缀；顶层无 scope 包即裸名）。 */
   name: string
   target: string
   state: 'dangling' | 'stale-target' | 'healthy'
@@ -155,12 +156,16 @@ async function readTargetPkgVersion(targetDir: string): Promise<string | null> {
 }
 
 /**
- * 农场测活：遍历 profile 可见范围内 `@deepseek-ai/*` 符号链接，判定悬空 / 指向旧运行时 store / 健康。
+ * 农场测活：遍历 profile 可见范围内**全部作用域**（`@scope/*` 与顶层裸名）的符号链接，
+ * 判定悬空 / 指向旧运行时 store / 健康。
  *
- * - 遍历规则（评审 R1.2 定案）：从 profileDir 逐级向上至 DSH_HOME 边界，扫描每级
- *   `node_modules/@deepseek-ai`——本机实况农场在 profile **父目录**的共享 hoisted 店，
+ * - 遍历规则（评审 R1.2 定案 + 2026-12-15 全作用域扩面）：从 profileDir 逐级向上至
+ *   DSH_HOME 边界，扫描每级 node_modules 顶层与全部 @scope 子目录——本机实况农场在
+ *   profile **父目录**的共享 hoisted 店，
  *   不得以「工作区根」为限（否则 0 命中空转——该「farmChecked=0 回炉」判定仅适用于
  *   存在符号链农场的形态；物化布局（典型 desktop）0 为常态，ADR-0011）。
+ *   单扫 @deepseek-ai 的旧形态会漏整个第三方传递依赖层：rc.2 升级轮实证 195 条第三方
+ *   悬空完全隐形（know-how 060 §13），故扩为全作用域；stale-target 判定仍只对 dsh 伞包生效。
  * - stale 判定只对 dsh 伞包生效：lockstep 店内各核心包（cordis 4.x、dsh-tools 0.1.x…）
  *   与运行时版本**不在同一命名空间**，逐包比较会把 cordis@4.0.1 误标 stale——误报纪律
  *   （健康档误报代价 > 漏报）禁止；其余包 targetVersion 仅作信息呈现。stale-target 只进
@@ -197,16 +202,32 @@ export async function analyzeFarm(
   }
 
   for (const level of levels) {
-    const scopeDir = join(level, 'node_modules', '@deepseek-ai')
-    let names: string[]
+    const nmDir = join(level, 'node_modules')
+    let nmEntries: import('node:fs').Dirent[]
     try {
-      names = await readdir(scopeDir)
+      nmEntries = await readdir(nmDir, { withFileTypes: true })
     } catch {
-      continue // 该级无 node_modules/@deepseek-ai，静默跳过（不是每一级都有）
+      continue // 该级无 node_modules，静默跳过（不是每一级都有）
     }
-    for (const name of names) {
-      if (name.startsWith('.')) continue
-      const linkPath = join(scopeDir, name)
+    const links: { linkPath: string; fullName: string }[] = []
+    for (const ent of nmEntries) {
+      if (ent.name.startsWith('.')) continue
+      if (ent.isDirectory() && ent.name.startsWith('@')) {
+        let subs: string[]
+        try {
+          subs = await readdir(join(nmDir, ent.name))
+        } catch {
+          continue
+        }
+        for (const sub of subs) {
+          if (sub.startsWith('.')) continue
+          links.push({ linkPath: join(nmDir, ent.name, sub), fullName: `${ent.name}/${sub}` })
+        }
+      } else {
+        links.push({ linkPath: join(nmDir, ent.name), fullName: ent.name })
+      }
+    }
+    for (const { linkPath, fullName } of links) {
       let isSymlink = false
       try {
         isSymlink = (await lstat(linkPath)).isSymbolicLink()
@@ -218,7 +239,7 @@ export async function analyzeFarm(
       if (target === null) {
         // readlink 失败：链接本身不可读——按 unknown 计，不猜
         unresolvedVersionCount += 1
-        farm.push({ name, target: linkPath, state: 'healthy', targetVersion: null })
+        farm.push({ name: fullName, target: linkPath, state: 'healthy', targetVersion: null })
         continue
       }
       const resolvedTarget = resolve(dirname(linkPath), target)
@@ -236,17 +257,17 @@ export async function analyzeFarm(
       } else if (
         runtimeVersion !== null &&
         targetVersion !== null &&
-        `@deepseek-ai/${name}` === DSH_UMBRELLA &&
+        fullName === DSH_UMBRELLA &&
         targetVersion !== runtimeVersion
       ) {
         state = 'stale-target'
       }
-      farm.push({ name, target: resolvedTarget, state, targetVersion })
+      farm.push({ name: fullName, target: resolvedTarget, state, targetVersion })
       if (state === 'dangling') {
         findings.push({
           check: 'farm-liveness',
           severity: 'error',
-          title: `@deepseek-ai/${name} 符号链接悬空`,
+          title: `${fullName} 符号链接悬空`,
           detail: `指向 ${resolvedTarget}，目标不存在（DSH 升级后旧 store 目录被拆的 know-how 014 形态；本链接已不能引导任何加载）`,
           hint: '重装该包（dshm upgrade / install），或按 know-how 014 的 heal 流程重指向新 store；体检不代执行',
         })

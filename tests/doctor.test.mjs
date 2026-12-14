@@ -130,6 +130,22 @@ describe('analyzeFarm', () => {
     assert.equal(r.findings.length, 0)
   })
 
+  it('全作用域扩面：第三方顶层与 @scope 悬空都计入，真实目录不进测活（060 §13）', async () => {
+    linkDirSync(join(home, 'gone3', 'x'), join(home, 'node_modules', 'micromark')) // 顶层裸名悬空
+    mkdirSync(join(home, 'node_modules', '@lexical'), { recursive: true })
+    linkDirSync(join(home, 'gone4', 'x'), join(home, 'node_modules', '@lexical', 'clipboard')) // scoped 悬空
+    mkdirSync(join(home, 'node_modules', 'react-dom'), { recursive: true }) // 真实目录（物化安装）不进测活
+    const r = await analyzeFarm(profile, 'hoisted', null)
+    const names = r.farm.map((x) => x.name)
+    assert.ok(names.includes('micromark'), '顶层裸名应入清单')
+    assert.ok(names.includes('@lexical/clipboard'), '第三方 @scope 应入清单')
+    assert.ok(!names.includes('react-dom'), '真实目录不是符号链接，不进测活')
+    const dangling = r.findings.filter((f) => f.check === 'farm-liveness' && f.severity === 'error')
+    assert.equal(dangling.length, 2)
+    assert.ok(dangling.some((f) => f.title.includes('micromark 符号链接悬空')))
+    assert.ok(dangling.some((f) => f.title.includes('@lexical/clipboard 符号链接悬空')))
+  })
+
   it('两级提取第二级：无版本段目标读其 package.json version（评审 R1.4——本机 235/236 形态）', async () => {
     const target = join(home, 'rt', '.pnpm', 'node_modules', '@deepseek-ai', 'dsh-tools')
     mkdirSync(target, { recursive: true })
