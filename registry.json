@@ -391,6 +391,30 @@
       "npm": "@iasiv5/dsh-skills",
       "github": "iasiv5/skills",
       "icon": "https://cdn.jsdelivr.net/npm/@iasiv5/dsh-skills@1/icon.svg"
+    },
+    {
+      "id": "dsh-sidebar-pins",
+      "name": "DSH Sidebar Pins",
+      "description": "取消固定的侧栏插件刷新后不再回来，固定状态跨刷新持久化，迁移旧键、双策略互为兜底。",
+      "category": "self-dev",
+      "tags": ["侧栏", "插件", "持久化", "取消固定"],
+      "source": "npm",
+      "npm": "@iasiv5/dsh-sidebar-pins",
+      "github": "iasiv5/dsh-sidebar-pins",
+      "icon": "https://cdn.jsdelivr.net/npm/@iasiv5/dsh-sidebar-pins@0/icon.svg",
+      "audience": "internal"
+    },
+    {
+      "id": "dsh-pkill-guard",
+      "name": "DSH Pkill Guard",
+      "description": "执行前拒绝会误杀自身的 pkill / pgrep / pidwait -f 命令，拒绝理由里给出四种改法。",
+      "category": "self-dev",
+      "tags": ["bash", "命令守卫", "自匹配", "安全"],
+      "source": "npm",
+      "npm": "dsh-pkill-guard",
+      "github": "iasiv5/dsh-pkill-guard",
+      "icon": "https://cdn.jsdelivr.net/npm/dsh-pkill-guard@0/icon.svg",
+      "audience": "internal"
     }
   ]
 }

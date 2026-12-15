@@ -16,3 +16,9 @@ registry.json 条目的收录后生命周期记录：上游变动触发的链接
 - **历史文档不追溯修订**：本台账只记「动作发生时点」的事实。ADR-0025 图标缺席名单、CHANGELOG 0.11.x 收录条目中的 baoyu-design 提述均为当时点历史记录，保持原样。
 - **`client-operations.test.mjs` 与 search 语料夹具中的 baoyu-design/browser-skill 字符串是合成测试锚**（不读 registry.json），随条目下架/降级不联动修改。
 - 迁移面：条目删 `github` 后，升级/操作匹配不受影响（`opAppliesTo` 按 pkg/npm/registryId 匹配，不读 github 键）；卡片图标回退首字母块（`icon-view.js` 候选链为空时的既有行为）。
+
+## 2026-12-15 收录两条自研（self-dev，作者自用 internal）
+
+- `dsh-sidebar-pins`（@iasiv5/dsh-sidebar-pins，iasiv5/dsh-sidebar-pins）：侧栏插件取消固定的持久化，locale 图标与中文说明齐整，registry 无 screenshots/homepage（内部条目口径），icon 走 jsDelivr 浮动 @major。
+- `dsh-pkill-guard`（dsh-pkill-guard，iasiv5/dsh-pkill-guard）：pkill/pgrep/pidwait -f 自匹配执行前守卫，同口径。
+- 两条均无 `verified`（自研原则不填，2026-11-19 裁决），实测信息由详情弹窗内嵌 README 承接。
