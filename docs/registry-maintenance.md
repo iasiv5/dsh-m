@@ -22,3 +22,5 @@ registry.json 条目的收录后生命周期记录：上游变动触发的链接
 - `dsh-sidebar-pins`（@iasiv5/dsh-sidebar-pins，iasiv5/dsh-sidebar-pins）：侧栏插件取消固定的持久化，locale 图标与中文说明齐整，registry 无 screenshots/homepage（内部条目口径），icon 走 jsDelivr 浮动 @major。
 - `dsh-pkill-guard`（dsh-pkill-guard，iasiv5/dsh-pkill-guard）：pkill/pgrep/pidwait -f 自匹配执行前守卫，同口径。
 - 两条均无 `verified`（自研原则不填，2026-11-19 裁决），实测信息由详情弹窗内嵌 README 承接。
+
+- 2026-12-15 改名（市场卡片截断）：`DSH Sidebar Pins` → `Sidebar Pins`，`DSH Pkill Guard` → `Pkill Guard`。iasi 自研专区的卡片标签较多（作者自用 / 已安装 / npm），挤占名称宽度后两条在卡片上被截断；去掉 `DSH` 前缀，检索面复核通过（原名英文词在 id + name + description + tags 拼接全文中仍可子串命中；`dsh` 仍由 id 提供）。
