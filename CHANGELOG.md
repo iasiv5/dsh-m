@@ -8,6 +8,15 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 0.12.32 doctor 农场测活扩全作用域（第三方悬空不再隐形）+ PROTECTED_MODULES 对齐官方 rc.2 + registry 收录两条自研
+
+- **feat(doctor)**：农场测活从单扫 @deepseek-ai 扩为**全作用域**——从 profileDir 逐级向上至 DSH_HOME 边界，扫描每级 node_modules 顶层与全部 @scope 子目录；rc.2 升级轮实证的「195 条第三方悬空完全隐形」盲区（know-how 060 §13）就此关闭。`tests/doctor.test.mjs` 新增用例，`scripts/mutants.json` 登记 `farm-ignores-unscoped` 变异（扫描退回单 scope 即红）。
+- **chore(enablement/registry)**：PROTECTED_MODULES 镜像同步官方 rc.2——移除上游已删除的 `dsh-client-ui-settings-plugin-inventory`（影子防御期望集与现实对齐，`tests/enablement.test.mjs`）；sba verified 补 0.3.0-rc.2。
+- **registry 收录面（经 raw 实时生效，无需随发版；包内快照随本版刷新到 34 条）**：新建 invest 分区收录 dsh-finance（两段式后半）；收录自研两条 `dsh-sidebar-pins` 与 `dsh-pkill-guard`（self-dev，作者自用 internal）；市场卡片截断改名 `Sidebar Pins` / `Pkill Guard`。头部计数与 `tests/registry.test.mjs` / `tests/registry-copy-guide.test.mjs` / `tests/registry-format.test.mjs` 锚同步。
+- **chore(deps)**：undici 8.14.1；devDeps playwright-core 1.66.0、@types/node 26.6.12。
+- **实测**：在打包自 `8215a45` 的代码状态上：(1) doctor 负例——官方模板新建隔离 profile（挂在真实农场逐级扫描路径之下），内置 2 条人为悬空 symlink（顶层 `dangling-demo` + `@test-scope/dangling-scope`）与 1 条健康链接：HEAD 版 doctor 报农场 394、悬空 2、errors 2、exit 1，JSON 面 state=dangling 且逐条点名两条人为悬空（含 @scope 一条——0.12.31 单 scope 扫描对此零检出，盲区复现），健康链接与农场其余链接不误报；(2) doctor 正例——真实 web profile 农场 394 链接悬空 0、账实 22/0、exit 0（无误报）；(3) 全量门禁 `npm test`（lint + check-client-imports + build 先行）2620 例 2619 pass / 0 fail / 1 skipped（2026-12-15 当轮取数；该 1 例为机器环境既有跳过）。**未验证**：doctor 在 desktop profile 的行为（desktop 例外开口语义本版未动）。
+- **兼容性**：dshm CLI 接口零变化；registry 新条目对旧版 dsh-m 透明（全部分类均受已发布 0.12.31 支持，validate 在线实证）。回退面：revert 本版本提交 + 版本递增。
+
 ### 0.12.31 新增：投资交易分区（invest，装机必备之后）+ 宝玉五条撤出精选收录（主人指令 2026-12-14）
 
 - **新增分类（invest）**：`CATEGORIES` 在 essentials 之后新增 `invest`（中文「投资交易」/ 英 "Investing & Trading"，位置为主人指定：装机必备之后、崔添翼精选之前）；`PRIMARY_CATEGORY_LABELS`、客户端 `CURATED_ORDER` / 标签与 i18n 双语同步。收录条目（@hithink-tech/dsh-finance，Hithink-Tech-Org/Financial-API）不在本版 registry 内——旧版 dsh-m 会整份拒绝含未知分类的清单，registry 推送待本版上架生效后另行提交（0.11.8 / 0.11.11 同款两段式）。
@@ -272,6 +281,15 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 > 0.12.0 之前的条目已归档至 [CHANGELOG.archive.md](CHANGELOG.archive.md)（中文，结构与本文件相同）。
 
 ## English
+
+### 0.12.32 doctor farm liveness expanded to all scopes (third-party dangling no longer invisible) + PROTECTED_MODULES aligned to official rc.2 + registry gains two self-developed entries
+
+- **feat(doctor)**: farm liveness now walks **all scopes** — from the profileDir up to the DSH_HOME boundary, scanning every level's node_modules top level and every @scope subdirectory; this closes the blind spot proven in the rc.2 upgrade round where 195 third-party dangling links were invisible (know-how 060 §13). `tests/doctor.test.mjs` gains cases and `scripts/mutants.json` registers the `farm-ignores-unscoped` mutant (any regression to single-scope scanning turns red).
+- **chore(enablement/registry)**: PROTECTED_MODULES mirror synced to official rc.2 — the upstream-deleted `dsh-client-ui-settings-plugin-inventory` is removed from the shadow-defense expectation set (`tests/enablement.test.mjs`); sba verified adds 0.3.0-rc.2.
+- **Registry face (live via raw.githubusercontent, no release needed; the bundled snapshot refreshes to 34 entries with this version)**: the invest zone lists dsh-finance (second half of the two-phase pattern); two self-developed plugins join — `dsh-sidebar-pins` and `dsh-pkill-guard` (self-dev, owner-internal); the marketplace-card-truncation rename to `Sidebar Pins` / `Pkill Guard`. Header counts and the `tests/registry.test.mjs` / `tests/registry-copy-guide.test.mjs` / `tests/registry-format.test.mjs` anchors are synced.
+- **chore(deps)**: undici 8.14.1; devDeps playwright-core 1.66.0, @types/node 26.6.12.
+- **Verification**: on the code state packaged from `8215a45`: (1) doctor negative case — an isolated profile created from the official template (hanging under the real farm's walk-up path) seeded with 2 deliberate dangling symlinks (top-level `dangling-demo` + `@test-scope/dangling-scope`) and 1 healthy link: HEAD doctor reports farm 394, dangling 2, errors 2, exit 1; the JSON face lists both deliberate danglers by name (state=dangling), including the @scope one that 0.12.31's single-scope scan missed entirely (blind spot reproduced); the healthy link and the rest of the farm produce no false positives. (2) doctor positive case — the real web profile: farm 394 links, 0 dangling, accounts-vs-disk 22/0, exit 0. (3) full gate `npm test` (lint + check-client-imports, build first) 2620 tests / 2619 pass / 0 fail / 1 skipped (taken 2026-12-15; the 1 skip is the machine's pre-existing environment skip). **Not verified**: doctor behavior on the desktop profile (the desktop exception semantics are untouched in this version).
+- **Compatibility**: the dshm CLI interface is unchanged; new registry entries are transparent to older dsh-m builds (every category is supported by the published 0.12.31, proven by the online validate run). Rollback: revert this version's commit + version bump.
 
 ### 0.12.31 Added: Investing & Trading zone (invest, after Essentials) + five Baoyu entries delisted from the curated registry (owner directive 2026-12-14)
 
