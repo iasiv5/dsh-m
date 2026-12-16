@@ -124,9 +124,11 @@ claimCheck('CHANGELOG English 顶条', entryBlock('## English'))
 
 // 2026-11-18 retro（0.12.22 首发条目漏区间半场战役，主人审计问出、0f50c92 补正）：顶条对 tag
 // 区间的覆盖门禁化——行为承载提交须留痕；纯中文无标识符仅警告（不可机械判定，人工复核）。
+let prevReleaseTag = null
 try {
   const tags = execSync('git tag --list "v*"', { cwd: root, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean)
   const prev = previousVersionTag(tags, version)
+  prevReleaseTag = prev
   if (prev === null) {
     check('CHANGELOG 区间覆盖（无更早版本 tag）', true, '跳过')
   } else {
@@ -214,6 +216,16 @@ try {
   }
 } catch (err) {
   check('CHANGELOG 测试计数新鲜度', false, String(err?.message ?? err))
+}
+
+// 2026-12-16 retro 落地①：公开仓敏感面门禁（scripts/sensitive-scan.sh，与 review-charter 同源 pattern）
+try {
+  const baseRef = prevReleaseTag ?? 'origin/main'
+  const r = spawnSync('bash', ['scripts/sensitive-scan.sh', baseRef], { cwd: root, encoding: 'utf8' })
+  const detail = (r.stdout || r.stderr || '').trim().split(/\r?\n/)[0] || ''
+  check(`敏感面扫描（${baseRef}..HEAD）`, r.status === 0, detail)
+} catch (err) {
+  check('敏感面扫描', false, String(err?.message ?? err))
 }
 
 if (fails.length > 0) {

@@ -28,6 +28,12 @@ jobs:
           npm ci --no-audit --no-fund 2>&1 | tee install.log
           npm test 2>&1 | tee test.log
 
+      - name: Client tests under non-English locale (ADR-0041)
+        env:
+          LC_ALL: ja_JP.UTF-8
+          LANG: ja_JP.UTF-8
+        run: node --test tests/client-*.test.mjs
+
       - name: Typecheck
         run: npm run typecheck
 

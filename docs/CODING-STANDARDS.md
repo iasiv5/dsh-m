@@ -43,6 +43,7 @@
 - 面板接线逻辑（泵上下文装配、恢复对账编排、横幅判定）同上拆 DOM-free 模块（先例 `src/client/panel-ops.js`，ADR-0023）：判定/编排以纯函数导出直测，副作用（setState/notify/落盘）留在组件内的薄 effect 适配器。
 - DOM/React 接线层不写行为级 node 单测、不引入 jsdom：组件文件具名导出、可被测试直接 require，首渲染由渲染冒烟（SSR renderToString）覆盖；bundle/源锚仅覆盖无缝可走的物理事实（ADR-0023 三桶政策：「有缝即接口测试，源锚只留给无缝可走的物理事实」）。手势纪律逐条镜像既有先例（ADR-0017/0021：rAF 帧内写、手势帧零 setState、释放收口、setPointerCapture、主键门卫、多指守卫、卸载清理）。
 - 真 lookup（i18n 纯字典）的 client 测试一律**显式设定界面语言**（ESM 套件用 `tests/helpers/ui-locale.mjs` 的 `useUiLocale(id)`，esbuild CJS 冒烟用 `setSmokeLocale(id)`：断言中文用 `"zh"`、其余用 `"en"`），不依赖 node 的 `navigator.language`（它随 `LC_ALL`/`LANG` 漂移；完成判据之一是 `LC_ALL=ja_JP.UTF-8` 下全量仍绿）。双语容忍写法退役（ADR-0041）。
+- `tests/client-render-smoke.test.mjs` 经 esbuild 分别打出两份 CJS bundle（`render-smoke.cjs`、`render-smoke-components.cjs`），各自内联独立模块实例——涉及模块级状态（store/locale/pump）的用例须经两份临时入口的 `__*` 导出同步注入两份 CJS 副本，勿靠 ESM import 注入（2026-12-16 ADR-0041 评审 R13 实录）。
 - resize 拖拽路径**零动画**：不给 width/height/grid/flex-wrap 挂任何 transition（跟手 1:1 优先于装饰）。
 
 ## 行为零变化承诺（每特性必填格）
