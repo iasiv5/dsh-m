@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Mercado de plugins (dsh-m)",
+    "description": "Mercado personalizable de listas seleccionadas para plugins de DSH: recopila, instala, desinstala y actualiza en un solo lugar, con herramientas de agente y la CLI dshm."
+  }
+}

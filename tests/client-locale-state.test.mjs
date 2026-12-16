@@ -136,3 +136,19 @@ describe('内容语言', () => {
     }
   })
 })
+
+describe('八语全键可解析', () => {
+  it('每个语种逐键 lookup 不回裸键名', () => {
+    for (const id of LOCALES) {
+      attachHostLocale(fakeHost(id).service)
+      const bare = Object.keys(DICTS.en).filter((k) => lookup(k) === k)
+      assert.deepEqual(bare, [], `${id} 回裸键名: ${bare.join(',')}`)
+    }
+  })
+  it('每语 lookup 取到本语词典值', () => {
+    for (const id of LOCALES) {
+      attachHostLocale(fakeHost(id).service)
+      assert.equal(lookup('tab.installed'), DICTS[id]['tab.installed'])
+    }
+  })
+})
