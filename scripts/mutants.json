@@ -190,6 +190,126 @@
       "expect": "全作用域扩面",
       "build": true,
       "why": "农场扫描退回 @deepseek-ai 单 scope——第三方传递依赖层悬空再次隐形（know-how 060 §13 rc.2 轮实录 195 条）"
+    },
+    {
+      "id": "locale-unresolved-falls-to-zh",
+      "file": "src/client/locale-state.js",
+      "needle": "return LOCALES.includes(primary) ? primary : \"en\";",
+      "replacement": "return LOCALES.includes(primary) ? primary : \"zh\";",
+      "suite": ["tests/client-locale-state.test.mjs"],
+      "expect": "推断不出取英文",
+      "build": false,
+      "why": "ADR-0041 / issue #103：未命中语言回退中文而非英文"
+    },
+    {
+      "id": "host-locale-ignored",
+      "file": "src/client/locale-state.js",
+      "needle": "if (host && typeof host.getSnapshot === \"function\") {",
+      "replacement": "if (false) {",
+      "suite": ["tests/client-locale-state.test.mjs"],
+      "expect": "宿主语言优先",
+      "build": false,
+      "why": "ADR-0041：忽略已挂接的宿主语言服务"
+    },
+    {
+      "id": "lookup-fallback-drops-english",
+      "file": "src/client/i18n.js",
+      "needle": "return interpolate(dict[key] ?? dicts.en[key] ?? key, params);",
+      "replacement": "return interpolate(dict[key] ?? key, params);",
+      "suite": ["tests/client-locale-state.test.mjs"],
+      "expect": "回退链",
+      "build": false,
+      "why": "ADR-0041：回退链丢掉英文兜底"
+    },
+    {
+      "id": "content-lang-always-english",
+      "file": "src/client/i18n.js",
+      "needle": "return currentLocale() === \"zh\" ? \"zh\" : \"en\";",
+      "replacement": "return \"en\";",
+      "suite": ["tests/client-locale-state.test.mjs"],
+      "expect": "界面语言为中文取中文内容",
+      "build": false,
+      "why": "ADR-0041：中文界面下内容语言误落英文"
+    },
+    {
+      "id": "lookup-ignores-active-locale",
+      "file": "src/client/i18n.js",
+      "needle": "return translateWith(DICTS, currentLocale(), key, params);",
+      "replacement": "return translateWith(DICTS, \"en\", key, params);",
+      "suite": ["tests/client-locale-state.test.mjs"],
+      "expect": "每语 lookup 取到本语词典值",
+      "build": false,
+      "why": "ADR-0041：lookup 写死英文不跟随当前语种"
+    },
+    {
+      "id": "host-handle-dropped",
+      "file": "src/client/main.jsx",
+      "needle": "c.effect(() => attachHostLocale(c.locale), \"dshm-locale-handle\");",
+      "replacement": "void 0;",
+      "suite": ["tests/client-locale-wiring.test.mjs"],
+      "expect": "挂接句柄",
+      "build": false,
+      "why": "ADR-0041：面板不再挂接宿主语言服务句柄"
+    },
+    {
+      "id": "register-only-two-locales",
+      "file": "src/client/main.jsx",
+      "needle": "return c.locale.register(\"dshm\", DICTS);",
+      "replacement": "return c.locale.register(\"dshm\", { zh: DICTS.zh, en: DICTS.en });",
+      "suite": ["tests/client-locale-wiring.test.mjs"],
+      "expect": "注册八语词典",
+      "build": false,
+      "why": "ADR-0041：宿主侧只注册中英两语"
+    },
+    {
+      "id": "panel-locale-subscription-dropped",
+      "file": "src/client/main.jsx",
+      "needle": "useLocaleRevision();",
+      "replacement": "void 0;",
+      "suite": ["tests/client-locale-wiring.test.mjs"],
+      "expect": "面板根订阅语言修订号",
+      "build": false,
+      "why": "ADR-0041：面板根不再订阅语言修订号，切语言不实时重渲染"
+    },
+    {
+      "id": "cjk-scanner-regex-dead",
+      "file": "tests/helpers/scan-cjk.mjs",
+      "needle": "const HAN = /\\p{Script=Han}/u",
+      "replacement": "const HAN = /\\p{Script=Han}(?!x)x/u",
+      "suite": ["tests/client-hardcoded-cjk.test.mjs"],
+      "expect": "扫描器红队自证",
+      "build": false,
+      "why": "ADR-0041：汉字字面量扫描器正则失效"
+    },
+    {
+      "id": "dict-parity-ja-extra-key",
+      "file": "src/client/dicts/ja.js",
+      "needle": "\"market.title\": \"プラグインマーケット\",",
+      "replacement": "\"market.title\": \"プラグインマーケット\", \"zz.probe\": \"x\",",
+      "suite": ["tests/client-i18n.test.mjs"],
+      "expect": "八语键集逐键相等",
+      "build": false,
+      "why": "ADR-0041：日语词典多出未同步键"
+    },
+    {
+      "id": "dict-placeholder-ru-drift",
+      "file": "src/client/dicts/ru.js",
+      "needle": "\"modal.daysAgo\": \"{n} дн. назад\",",
+      "replacement": "\"modal.daysAgo\": \"{m} дн. назад\",",
+      "suite": ["tests/client-i18n.test.mjs"],
+      "expect": "每键占位符集合八语一致",
+      "build": false,
+      "why": "ADR-0041：俄语词典占位符名漂移"
+    },
+    {
+      "id": "dict-han-leak-in-en",
+      "file": "src/client/dicts/en.js",
+      "needle": "\"tab.installed\": \"Installed\",",
+      "replacement": "\"tab.installed\": \"已装\",",
+      "suite": ["tests/client-i18n.test.mjs"],
+      "expect": "非中文词典零汉字",
+      "build": false,
+      "why": "ADR-0041：英文词典漏翻汉字"
     }
   ]
 }
