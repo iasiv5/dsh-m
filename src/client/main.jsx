@@ -35,7 +35,7 @@ const { registerAgentIntegrationCard } = require("./agent-integration-card.jsx")
 const { ensureCss } = require("./styles.js");
 
 // ---------- 数据 hooks（ADR-0023 第三刀：api/useAsync/useMarketData/fmtDate/useScrollableContain 出仓 src/client/hooks.js） ----------
-const { api, useAsync, useMarketData, useScrollableContain } = require("./hooks.js");
+const { api, useAsync, useMarketData, useScrollableContain, useLocaleRevision } = require("./hooks.js");
 // ---------- 组件出仓·批次一（ADR-0023 第三刀 T10） ----------
 const { Icon, Spin, RestartBanner, XIcon, FsIcon, LinksRow } = require("./chrome.jsx");
 const { DshmVersionChip } = require("./version-chip.jsx");
@@ -138,6 +138,7 @@ function readTitlebarInsets() {
 }
 
 function MarketPanel({ onClose }) {
+  useLocaleRevision();
   const [tab, setTab] = useState("market");
   // 全屏态（0.7.7 移植 dsh-market）：localStorage 记忆（dshm-panel-fullscreen），
   // SSR/无 localStorage 环境安全降级为 false；Esc 关面板语义不变

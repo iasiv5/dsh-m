@@ -5,9 +5,10 @@
  * （消费方：RestartBanner / OperationsCard / MarketPanel toast，见 ADR-0023 附录时序表 T9 行）。
  * 依赖注入：react hooks 具名导入；market-state / market-snapshot 纯逻辑经 ESM import。
  */
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react"
 import { normalizeMarketQuery, createZoneState, normalizeMarketResponse, searchSourceOf, resetPageOnFilterChange, mergeLatestFields, marketResponseEquivalent } from "./market-state.js"
 import { readMarketSnapshot, writeMarketSnapshot, isDefaultFirstPageQuery } from "./market-snapshot.js"
+import { subscribeLocale, localeRevision } from "./locale-state.js"
 
 const API = "/dshm";
 // ---------- 本地 API（host: /dshm, method 分发） ----------
@@ -185,4 +186,9 @@ function useScrollableContain(dep) {
   return [ref, scrollable ? " is-scrollable" : ""];
 }
 
-export { API, api, fmtDate, useAsync, useMarketData, useScrollableContain };
+/** 订阅界面语言修订号（ADR-0041）：面板根调用；宿主切语言或句柄挂载变化 → 重渲染，渲染期 lookup() 取新词典。 */
+function useLocaleRevision() {
+  return useSyncExternalStore(subscribeLocale, localeRevision, localeRevision);
+}
+
+export { API, api, fmtDate, useAsync, useMarketData, useScrollableContain, useLocaleRevision };
