@@ -23,12 +23,14 @@
  */
 import ts from 'typescript6'
 import { readFileSync, readdirSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dir = join(root, 'src/client')
-const files = readdirSync(dir).filter((f) => f.endsWith('.js') || f.endsWith('.jsx'))
+// 递归扫描（ADR-0041 T2a）：词典出仓到 src/client/dicts/ 后，非递归 readdirSync 成盲区
+const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]))
+const files = walk(dir).filter((f) => f.endsWith('.js') || f.endsWith('.jsx'))
 
 // 浏览器/Node 全局白名单：代码里裸引用且不可能由本目录声明的名字。
 const GLOBALS = new Set([
@@ -108,14 +110,15 @@ const collectReferenced = (sf, referenced) => {
 
 const offenders = []
 for (const f of files) {
-  const text = readFileSync(join(dir, f), 'utf8')
-  const sf = ts.createSourceFile(f, text, ts.ScriptTarget.Latest, /* setParentNodes */ true, f.endsWith('.jsx') ? ts.ScriptKind.JSX : ts.ScriptKind.JS)
+  const rel = relative(dir, f)
+  const text = readFileSync(f, 'utf8')
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, /* setParentNodes */ true, f.endsWith('.jsx') ? ts.ScriptKind.JSX : ts.ScriptKind.JS)
   const declared = new Set()
   const referenced = new Set()
   collectDeclared(sf, declared)
   collectReferenced(sf, referenced)
   const free = [...referenced].filter((n) => !declared.has(n) && !GLOBALS.has(n)).sort()
-  if (free.length) offenders.push(`${f}: ${free.join(', ')}`)
+  if (free.length) offenders.push(`${rel}: ${free.join(', ')}`)
 }
 
 if (offenders.length) {
