@@ -30,3 +30,7 @@
 - 构建形态不变：lib/client.js 单 bundle、build.mjs banner/footer/treeShaking:false/external react 全不动；npm 发布面零变化。
 - 实施计划：`docs/plans/2026-10-23-client-shell-seams-implementation-plan.md`（含逐锚去向表）。
 - 渲染探针（scripts/probe-render-count.mjs）插桩锚迁移时其「锚点断言恰好命中一次」保护生效，源漂移即中止。
+
+## 修订（2026-12-16，ADR-0041）
+
+词典出仓至 `src/client/dicts/` 每语一文件（zh/en/ja/es/fr/de/ru/pt），`src/client/i18n.js` 只留查询门面，`browserLang` 退役，语言解析另立 DOM-free 纯模块 `src/client/locale-state.js`（跟随宿主 `@deepseek-ai/dsh-client-locale`，缺席时按浏览器语言嗅探、默认英文）。

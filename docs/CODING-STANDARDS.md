@@ -9,7 +9,7 @@
 - 发版：`npm run release` 在打 tag 之前代跑 typecheck 与全量 `npm test`；不要手动打 tag。
 - 测试锚：needle 按全文出现次数计（`split(needle).length - 1`）；源串锚禁 `\n`；中文文案走源结构锚，bundle 只用 ASCII。
 - 关键守卫：新增或改动守卫后，在 `scripts/mutants.json` 登记单点变异（`expect` 指向预期变红的用例），运行 `node scripts/mutate.mjs` 须全部 killed。修复自带两条防御机制时先变异互证取舍单一承载——互为冗余 belt 时任一根的变异都无法红，守卫不可证（retro 2026-11-30 第 13 项 #87 实录：survived 与 killed-unrelated 各付一枚，定形单一承载后 4/4）；`expect` 以 `--only` 单点实跑红为准再整套登记（同轮实录：守卫分工证据出现后 expect 登记错对象一枚）。
-- 新 describe 自带夹具与 helpers，不引用兄弟 describe 闭包；自带夹具含 env/路由钉位——文件级 `setRoute`/env 跨 describe 残留，`beforeEach` 只清缓存不复位路由（retro 2026-11-30 第 14 项 #87 实录：生效源非 npmjs 时首腿失败降级备腿，null TypeError 假红）；i18n 直接量与动态键都须落字典并有双字典在场断言。
+- 新 describe 自带夹具与 helpers，不引用兄弟 describe 闭包；自带夹具含 env/路由钉位——文件级 `setRoute`/env 跨 describe 残留，`beforeEach` 只清缓存不复位路由（retro 2026-11-30 第 14 项 #87 实录：生效源非 npmjs 时首腿失败降级备腿，null TypeError 假红）；i18n 直接量与动态键都须落字典并有八语在场断言（ADR-0041）。
 - 测试输出经管道过滤时 `set -o pipefail`；`grep -c` 计 0 即 exit 1，不得直接进 `&&` 链。
 - 证据：计划与 CHANGELOG 中关于现状的断言须有当场证据；「实测」条目写出被验证的 commit sha（check-release 核验）。
 - 行为零变化：改既有组件时分别声明几何、样式、DOM 节点数是否与旧版一致，不虚报「逐像素一致」。
@@ -42,7 +42,7 @@
 - 面板手势类逻辑（拖拽/resize/后续同类）一律拆 **DOM-free 纯逻辑模块**（`src/client/window-*.js`，ESM 具名导出，禁 `module.exports`）+ node:test 直测（契约锚 + 数学矩阵 + 存取语义三件套）。
 - 面板接线逻辑（泵上下文装配、恢复对账编排、横幅判定）同上拆 DOM-free 模块（先例 `src/client/panel-ops.js`，ADR-0023）：判定/编排以纯函数导出直测，副作用（setState/notify/落盘）留在组件内的薄 effect 适配器。
 - DOM/React 接线层不写行为级 node 单测、不引入 jsdom：组件文件具名导出、可被测试直接 require，首渲染由渲染冒烟（SSR renderToString）覆盖；bundle/源锚仅覆盖无缝可走的物理事实（ADR-0023 三桶政策：「有缝即接口测试，源锚只留给无缝可走的物理事实」）。手势纪律逐条镜像既有先例（ADR-0017/0021：rAF 帧内写、手势帧零 setState、释放收口、setPointerCapture、主键门卫、多指守卫、卸载清理）。
-- 真 lookup（i18n 纯字典）的 client 测试，文案断言一律 ZH/EN 双语容忍（node 环境 `browserLang()` 实测取 `en`、lookup 走英文字典——钉死中文标记必红；0.12.2 #41 实录一轮红绿才定位）。
+- 真 lookup（i18n 纯字典）的 client 测试一律**显式设定界面语言**（ESM 套件用 `tests/helpers/ui-locale.mjs` 的 `useUiLocale(id)`，esbuild CJS 冒烟用 `setSmokeLocale(id)`：断言中文用 `"zh"`、其余用 `"en"`），不依赖 node 的 `navigator.language`（它随 `LC_ALL`/`LANG` 漂移；完成判据之一是 `LC_ALL=ja_JP.UTF-8` 下全量仍绿）。双语容忍写法退役（ADR-0041）。
 - resize 拖拽路径**零动画**：不给 width/height/grid/flex-wrap 挂任何 transition（跟手 1:1 优先于装饰）。
 
 ## 行为零变化承诺（每特性必填格）
