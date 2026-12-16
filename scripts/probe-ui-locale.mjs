@@ -64,13 +64,30 @@ async function openMarket(page) {
 }
 
 async function switchHostLocale(page, id) {
-  await page.locator('button[aria-haspopup="dialog"]').first().click({ timeout: 8000 })
-  await page.waitForSelector('[role="dialog"][aria-modal="true"]', { timeout: 10000 })
-  await page.locator('[role="dialog"] button[aria-haspopup="menu"]').first().click({ timeout: 8000 })
+  const dlgSel = '[data-shortcut-modal="settings"]'
+  // 打开官方设置弹窗：优先快捷键 Control+,；未命中再走 AccountMenu（settings.launcher）或裸 settings.trigger 兜底
+  await page.keyboard.press('Control+,')
+  const openedByKey = await page.waitForSelector(dlgSel, { timeout: 2500 }).then(() => true).catch(() => false)
+  if (!openedByKey) {
+    const clickedAccount = await page.evaluate(() => {
+      const b = document.querySelector('button[aria-haspopup="menu"][data-signed-out]') || document.querySelector('button[aria-haspopup="dialog"]')
+      if (!b) return null
+      const kind = b.getAttribute('aria-haspopup')
+      b.click()
+      return kind
+    })
+    if (clickedAccount === 'menu') {
+      await page.locator('[role="menu"] [role="menuitem"]').first().click({ timeout: 8000 })
+    }
+    await page.waitForSelector(dlgSel, { timeout: 10000 })
+  }
+  await page.locator(`${dlgSel} button[aria-haspopup="menu"]`).first().click({ timeout: 8000 })
   await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: NATIVE_LABEL[id] }).first().click({ timeout: 8000 }).catch(async () => {
     await page.getByText(NATIVE_LABEL[id], { exact: true }).last().click({ timeout: 8000 })
   })
-  await page.keyboard.press('Escape')
+  // 只关设置弹窗（保持背后的 .dshm-panel 打开，验证面板实时重渲染）
+  await page.locator(`${dlgSel} [class*="close"]`).first().click({ timeout: 8000 })
+  await page.waitForSelector(dlgSel, { state: 'detached', timeout: 8000 }).catch(() => {})
   const wantLang = id === 'zh' ? 'zh-CN' : id
   await page.waitForFunction(
     ({ tab, lang }) => document.documentElement.lang === lang && ((document.querySelector('.dshm-panel') || {}).innerText || '').includes(tab),
