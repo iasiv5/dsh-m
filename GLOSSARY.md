@@ -29,6 +29,10 @@ _Avoid_: 展示名、显示名、插件名
 已装插件自带清单里的 name，npm 插件恒等于包名；收录名缺席时作为已装卡的回退主名。
 _Avoid_: 本地名、原始名
 
+**registry 供应链（registry supply chain）**:
+默认清单的取数与兜底链，优先级自上而下：raw.githubusercontent（GitHub 原始文件，准实时——CDN `max-age=300`，推送后 5 分钟内可见）→ jsDelivr（`@main` 镜像，覆盖大陆可达性，缓存可滞后数小时）→ 本地缓存（SWR：过期先回 stale + 后台单飞自愈，TTL 默认 60 分钟）→ 包内快照（bundledSnapshot，双线路全挂时的最终兜底）。**缓存按 namespace 分离**：市场面板读 `host`，dshm CLI 读 `cli`——`dshm registry --force` 只刷 cli 一侧，市场侧在下一次过期读取时由后台单飞收敛。收录条目推送后的可见延迟 = raw CDN 5 分钟 + 宿主下一次过期读取。
+_Avoid_: 原地改包内快照（那是兜底不是源头，改动会随下次安装被覆盖）、「收录即全端即时可见」（CDN 与 SWR 各有一段延迟）
+
 **Profile 变更事务（Profile Transaction）**:
 对 profile 的一次变更单元，两阶段兑现失败保证：先把三个关键文件逐字节还原到变更前快照（还原后立即验证），再跑 frozen 收敛阶梯处理依赖一致性——阶梯允许对 manifest/lockfile 做**有记录的**受控改写。失败终态承诺「一致」不必然「等同」；收敛耗尽则进入需人工修复态（还原事实单独如实报告）。安装、升级、自升级、卸载都是同一事务的入口。
 _Avoid_: 安装流程、回滚流程（回滚只是事务内部的机制）、mutate session
