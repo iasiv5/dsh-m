@@ -10,10 +10,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DICTS, DICT_IDS } from "../src/client/dicts/index.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const marketTabSrc = readFileSync(join(root, "src/client/market-tab.jsx"), "utf8");
-const i18nSrc = readFileSync(join(root, "src/client/i18n.js"), "utf8");
 const count = (src, needle) => src.split(needle).length - 1;
 
 test("issue #56：0.9.25 搜索态排序隐藏门控退役（...(searching 展开包装出现次数 0）", () => {
@@ -35,8 +35,10 @@ test("issue #56：搜索态说明行——挂现成 .dshm-hint，仅 searching �
   );
 });
 
-test("issue #56：filter.searchhint 双字典落键（ZH/EN 出现次数各 1，合计 2）", () => {
-  assert.equal(count(i18nSrc, '"filter.searchhint": "'), 2, "ZH/EN 各落一次（client-i18n 键集配对守卫同面承重）");
+test("issue #56：filter.searchhint 各语词典落键", () => {
+  for (const id of DICT_IDS) {
+    assert.equal(typeof DICTS[id]["filter.searchhint"], "string", `${id} 缺 filter.searchhint`);
+  }
 });
 
 test("bug #3（点外部即收）：DOM 背板退役 + 文档级守卫接线（判定模块单测在 client-filter-outside-close.test.mjs）", () => {

@@ -13,12 +13,12 @@ import { createRequire } from 'node:module'
 import 'node:os';
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
 const src = readFileSync(join(root, 'src/client/main.jsx'), 'utf8')
-// ADR-0023 第一刀：词典定义面锚改读 i18n.js；CSS 锚改读 styles.js（调用面锚仍读 main.jsx）
-const i18nSrc = readFileSync(join(root, 'src/client/i18n.js'), 'utf8')
+// ADR-0041：词典定义面改走 DICTS 结构断言；CSS 锚改读 styles.js（调用面锚仍读 main.jsx）
 const stylesSrc = readFileSync(join(root, 'src/client/styles.js'), 'utf8')
 // ADR-0023 T10：批次一出仓组件的接线锚改读新文件
 const chromeSrc = readFileSync(join(root, 'src/client/chrome.jsx'), 'utf8')
@@ -208,10 +208,10 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
     assert.ok(_installedTabSrc.includes('lookup("action.upgrading")'), '升级在途文案走 action.upgrading（与卸载「卸载中…」对齐）')
     assert.ok(_installedTabSrc.includes('h(Spin, { key: "spin" })'), '升级在途转圈与卸载同款（Spin 节点 + key）')
     assert.ok(!_installedTabSrc.includes('busy: activeMutateTarget === it.pkg'), '旧的仅按包名的 busy 判据已移除（升级在途会串扰卸载）')
-    assert.match(i18nSrc, /"action\.uninstalling": "卸载中…"/, 'ZH 键在')
-    assert.match(i18nSrc, /"action\.uninstalling": "Uninstalling…"/, 'EN 键在')
-    assert.match(i18nSrc, /"action\.upgrading": "升级中…"/, 'ZH 升级中文案键在')
-    assert.match(i18nSrc, /"action\.upgrading": "Upgrading…"/, 'EN 升级中文案键在')
+    assert.equal(DICTS.zh['action.uninstalling'], '卸载中…', 'ZH 键在')
+    assert.equal(DICTS.en['action.uninstalling'], 'Uninstalling…', 'EN 键在')
+    assert.equal(DICTS.zh['action.upgrading'], '升级中…', 'ZH 升级中文案键在')
+    assert.equal(DICTS.en['action.upgrading'], 'Upgrading…', 'EN 升级中文案键在')
   })
 
   it('SearchBox / ZoneChips / FavoriteZone 独立渲染不抛', () => {
@@ -501,8 +501,7 @@ describe('0.9.45 两段加载接线（源码断言；ADR-0023 T9：useMarketData
     assert.match(marketTabSrc, /market\.empty\.unavailable/, 'unavailable 主文案分支（market-tab.jsx）')
     assert.match(marketTabSrc, /market\.empty\.category/, '分类空桶文案分支（market-tab.jsx）')
     for (const k of ['market.retry', 'market.empty.category', 'market.empty.unavailable']) {
-      assert.ok(new RegExp(`"${k}":`).test(i18nSrc), `键 ${k} 存在（i18n.js 词典）`)
-      assert.equal(i18nSrc.split(`"${k}":`).length - 1, 2, `键 ${k} ZH/EN 各一次（i18n.js）`)
+      for (const id of DICT_IDS) assert.equal(typeof DICTS[id][k], 'string', `${id} 缺 ${k}`)
     }
   })
 
@@ -534,18 +533,23 @@ describe('0.9.45 两段加载接线（源码断言；ADR-0023 T9：useMarketData
     const html = renderToString(h(components.__ZoneChips, { zone: 'primary', counts: { essentials: 4, 'cui-picks': 0, 'self-dev': 8, 'tencent-lighthouse': 3, watchlist: 3 }, labels: null, active: null, onPick: () => {} }))
     assert.ok(html.includes('zero'), '0 计数桶带 zero 类')
     assert.match(stylesSrc, /\.dshm-chip\.zero\{opacity/, 'zero 降透明 CSS 在')
-    assert.match(i18nSrc, /chips\.crossbucket\.tip/, '跨桶说明键存在（i18n.js 词典）')
+    for (const id of DICT_IDS) assert.equal(typeof DICTS[id]['chips.crossbucket.tip'], 'string', `${id} 缺 chips.crossbucket.tip`)
   })
 })
 
 describe('0.9.76「版本无关」徽章退役（源码断言）——展示层两处退役、Modal Compat 行为唯一权威呈现', () => {
   it('市场卡与 Modal 头不再渲染解耦徽章；徽章 i18n 键退役', () => {
     assert.equal(src.includes('lookup("badge.decoupled")'), false, '卡片/Modal 头徽章渲染调用不得残留')
-    assert.equal(i18nSrc.includes('badge.decoupled.tip'), false, '徽章 tooltip 键不得残留（词典面）')
-    assert.equal(i18nSrc.includes('"badge.decoupled"'), false, 'i18n 徽章键不得残留（词典面）')
+    for (const id of DICT_IDS) {
+      assert.equal('badge.decoupled.tip' in DICTS[id], false, `${id} 不得残留 badge.decoupled.tip`)
+      assert.equal('badge.decoupled' in DICTS[id], false, `${id} 不得残留 badge.decoupled`)
+    }
   })
   it('Modal Compat 行保留为唯一权威呈现；snapshotOf 数据字段照常透传（收藏/快照完整性）', () => {
-    assert.ok(i18nSrc.includes('modal.decoupled.label') && i18nSrc.includes('modal.decoupled.value'), 'Compat 行 i18n 键在（词典面）')
+    for (const id of DICT_IDS) {
+      assert.equal(typeof DICTS[id]['modal.decoupled.label'], 'string', `${id} 缺 modal.decoupled.label`)
+      assert.equal(typeof DICTS[id]['modal.decoupled.value'], 'string', `${id} 缺 modal.decoupled.value`)
+    }
     assert.match(detailModalSrc, /it\.decoupled === true \? kv\(lookup\("modal\.decoupled\.label"\)/, 'Compat 行条件渲染在（detail-modal.jsx）')
     assert.match(cardSrc, /"verified", "audience", "decoupled", "icon", "iconDataUri"\]/, 'snapshotOf 数据字段保留（card.jsx）；收藏头像修复新增 icon/iconDataUri 持久化（2026-10-31）')
   })
@@ -554,15 +558,17 @@ describe('0.9.76「版本无关」徽章退役（源码断言）——展示层�
 describe('2026-10-13「已实测」徽章退役（B 方案）——卡面徽章三处退役、byline 灰字承接、Modal 实测版本行为唯一权威呈现', () => {
   it('市场卡/收藏卡/Modal 头徽章渲染调用与 i18n 键退役；badges 应标记例外而非常态', () => {
     assert.equal(src.includes('lookup("badge.verified")'), false, '徽章渲染调用不得残留')
-    assert.equal(i18nSrc.includes('"badge.verified"'), false, 'i18n 徽章键不得残留（ZH/EN 均退役，词典面）')
+    for (const id of DICT_IDS) assert.equal('badge.verified' in DICTS[id], false, `${id} 不得残留 badge.verified`)
   })
   it('byline 统计统一（ADR-0036）：直查/目录口径透明 title；Modal「实测版本」行保留为唯一权威呈现', () => {
     assert.equal(cardSrc.includes('verifiedByline'), false, 'verifiedByline 已退役（card.jsx）')
     assert.equal(marketTabSrc.includes('verifiedByline'), false, 'verifiedByline 接线已退役（market-tab.jsx）')
     assert.ok(marketTabSrc.includes('statsTitle(it)'), '口径透明 title 接线在（market-tab.jsx）')
     assert.ok(cardSrc.includes('statsVia === "direct"'), '直查前缀区分在（card.jsx statsTitle）')
-    assert.equal(i18nSrc.split('"byline.statsTitle":').length - 1, 2, 'byline.statsTitle ZH/EN 各一次（键定义计口径，带冒号，i18n.js）')
-    assert.equal(i18nSrc.includes('"byline.verified":'), false, 'byline.verified ZH/EN 均退役（词典面）')
+    for (const id of DICT_IDS) {
+      assert.equal(typeof DICTS[id]['byline.statsTitle'], 'string', `${id} 缺 byline.statsTitle`)
+      assert.equal('byline.verified' in DICTS[id], false, `${id} 不得残留 byline.verified`)
+    }
     assert.match(detailModalSrc, /it\.community !== true && Array\.isArray\(it\.verified\) && it\.verified\.length \? kv\(lookup\("modal\.verified"\)/, 'Modal「实测版本」行条件渲染在（唯一权威呈现；detail-modal.jsx）')
   })
 })
@@ -691,7 +697,8 @@ describe('评审 P2 源码锚：primaryOverlap → 精选收录徽章接线', ()
       marketTabSrc.includes(cond),
       'cardOf 徽章接线漂移：primaryOverlap → badge.inCurated 条件未在 market-tab.jsx 找到',
     )
-    assert.ok(i18nSrc.includes('"badge.inCurated": "精选"') && i18nSrc.includes('"badge.inCurated": "Curated"'), 'i18n 双语键缺失')
+    assert.equal(DICTS.zh['badge.inCurated'], '精选')
+    assert.equal(DICTS.en['badge.inCurated'], 'Curated')
   })
 })
 

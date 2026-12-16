@@ -7,6 +7,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 import {
   SELF_CHECK_STORAGE_KEY,
   SELF_CHECK_TTL_MS,
@@ -139,7 +140,6 @@ describe('deriveChipState 三态', () => {
 
 // ---------- 0.10.2（主人 2026-10-17 裁决）：静默自升级——撤确认框，角标点击直接升级（结构钉） ----------
 // ADR-0023 第一刀：词典面断言改读 i18n.js；T10：chip 结构锚随 DshmVersionChip 迁 version-chip.jsx
-const i18nSrc = readFileSync(new URL('../src/client/i18n.js', import.meta.url), 'utf8')
 describe('0.10.2 静默自升级（结构序钉；0.10.1 确认框按主人体验裁决撤除）', () => {
   const src = readFileSync(new URL('../src/client/version-chip.jsx', import.meta.url), 'utf8')
 
@@ -159,9 +159,13 @@ describe('0.10.2 静默自升级（结构序钉；0.10.1 确认框按主人体�
     assert.ok(src.includes('api("self-upgrade")'), '升级臂存在')
   })
 
-  it('② 确认框文案键与按钮键零残留（dead key 清理；调用面 + 词典面双扫——ADR-0023 T1）', () => {
-    assert.ok(!src.includes('selfupgrade.confirm') && !i18nSrc.includes('selfupgrade.confirm'), 'confirm 句式键已退役（双面）')
-    assert.ok(!src.includes('selfupgrade.go') && !i18nSrc.includes('selfupgrade.go'), '确认按钮键已退役（双面）')
+  it('② 确认框文案键与按钮键零残留（dead key 清理；调用面 + 词典面双扫——ADR-0041）', () => {
+    assert.ok(!src.includes('selfupgrade.confirm'), 'confirm 句式键已退役（调用面）')
+    assert.ok(!src.includes('selfupgrade.go'), '确认按钮键已退役（调用面）')
+    for (const id of DICT_IDS) {
+      assert.equal('selfupgrade.confirm' in DICTS[id], false, `${id} 不得含 selfupgrade.confirm`)
+      assert.equal('selfupgrade.go' in DICTS[id], false, `${id} 不得含 selfupgrade.go`)
+    }
   })
 
   it('③ needsRestart 忠实透传响应值（R10）：res.needsRestart ?? true——applied→false 不弹重启横幅', () => {
@@ -188,8 +192,10 @@ describe('0.10.4 对账改判补横幅（结构钉 + 文案键双字典）', () 
     assert.ok(src.includes('lookup("selfupgrade.reconciled.failed"'), '未完成 warn 横幅锚')
   })
 
-  it('② done/failed 两键双语各一枚（zh/en；i18n.js 词典面——ADR-0023 T1）', () => {
-    assert.equal(i18nSrc.split('"selfupgrade.reconciled.done": "').length - 1, 2)
-    assert.equal(i18nSrc.split('"selfupgrade.reconciled.failed": "').length - 1, 2)
+  it('② done/failed 两键各语词典在位（dicts 词典面——ADR-0041）', () => {
+    for (const id of DICT_IDS) {
+      assert.equal(typeof DICTS[id]['selfupgrade.reconciled.done'], 'string', `${id} 缺 selfupgrade.reconciled.done`)
+      assert.equal(typeof DICTS[id]['selfupgrade.reconciled.failed'], 'string', `${id} 缺 selfupgrade.reconciled.failed`)
+    }
   })
 })

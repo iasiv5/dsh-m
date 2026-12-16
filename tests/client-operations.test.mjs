@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 import { createOperationsStore, restoreRecords, createOpsPump, opAppliesTo, reachedVersion, readReconcileNotified, writeReconcileNotified, RECONCILE_NOTIFIED_KEY, OP_STORAGE_KEY, upgradeNotify, TERMINAL_CLEARABLE, REGISTRY_DEFAULT_TARGET } from '../src/client/operations.js'
 import { groupOpsByDay, opRowVm } from '../src/client/operations-view.js'
@@ -485,9 +486,8 @@ describe('恢复对账改判补横幅（0.10.4，main.jsx 源锚）', () => {
     assert.ok(po.includes('r.meta.reconciledAfterRestart'), '改判标记消费在（panel-ops）')
     assert.ok(src.includes('lookup(n.i18nKey, n.params)'), '适配器按计划渲染通知文案（main.jsx）')
     // 0.10.5：横幅键必须在双字典定义（0.10.4 真机实证漏定义 → 用户看到裸键名 toast）
-    // ADR-0023 T1：词典面改读 i18n.js
-    const i18nSrc = readFileSync(new URL('../src/client/i18n.js', import.meta.url), 'utf8')
-    assert.equal(i18nSrc.split('"upgrade.reconciled.done": "').length - 1, 2, '文案键双语在位（防裸键名回归）')
+    // ADR-0041：词典出仓后改为结构断言
+    for (const id of DICT_IDS) assert.equal(typeof DICTS[id]['upgrade.reconciled.done'], 'string', `${id} 缺 upgrade.reconciled.done`)
   })
 })
 

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DICTS } from '../src/client/dicts/index.js'
 import {
   WESERV_BASE,
   WESERV_TIMEOUT_MS,
@@ -24,8 +25,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url))
 const _mainSrc = readFileSync(join(here, '../src/client/main.jsx'), 'utf8')
-// ADR-0023 第一刀：词典面断言改读 i18n.js；CSS 面（含切片）改读 styles.js；T10：Shot/useImgChain/Lightbox 面改读 chrome.jsx
-const i18nSrc = readFileSync(join(here, '../src/client/i18n.js'), 'utf8')
+// ADR-0041：词典面改走 DICTS 结构断言；CSS 面（含切片）改读 styles.js；T10：Shot/useImgChain/Lightbox 面改读 chrome.jsx
 const stylesSrc = readFileSync(join(here, '../src/client/styles.js'), 'utf8')
 const chromeSrc = readFileSync(join(here, '../src/client/chrome.jsx'), 'utf8')
 const detailModalSrc = readFileSync(join(here, '../src/client/detail-modal.jsx'), 'utf8')
@@ -181,8 +181,12 @@ describe('接线源锚（实施计划 Task 3：Shot + 截图条四处基准 + �
     assert.ok(lbSeg.includes('chain.retry'), '重试接 chain.retry')
     assert.ok(/h\(ExtLink, \{ href: shots\[index\] \}/.test(lbSeg), '打开原图 ExtLink href=原 URL')
     assert.ok(lbSeg.includes('lookup("lb.fail")') && lbSeg.includes('lookup("lb.retry")') && lbSeg.includes('lookup("lb.open")'), '三 i18n 键接线')
-    assert.ok(i18nSrc.includes('"lb.fail": "图片加载失败"') && i18nSrc.includes('"lb.retry": "重试"') && i18nSrc.includes('"lb.open": "打开原图"'), 'ZH 三键（i18n.js）')
-    assert.ok(/"lb\.fail": "Failed to load image"/.test(i18nSrc) && i18nSrc.includes('"lb.retry": "Retry"') && i18nSrc.includes('"lb.open": "Open original"'), 'EN 三键（i18n.js）')
+    assert.equal(DICTS.zh['lb.fail'], '图片加载失败')
+    assert.equal(DICTS.zh['lb.retry'], '重试')
+    assert.equal(DICTS.zh['lb.open'], '打开原图')
+    assert.equal(DICTS.en['lb.fail'], 'Failed to load image')
+    assert.equal(DICTS.en['lb.retry'], 'Retry')
+    assert.equal(DICTS.en['lb.open'], 'Open original')
     assert.ok(stylesSrc.includes('.dsvm-lbfail{'), '占位 CSS 在（styles.js）')
   })
 })

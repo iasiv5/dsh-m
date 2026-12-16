@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 import { externalToRecord } from '../src/client/operations.js'
 import { pad2, fmtOpClock, fmtOpFull, opDayKey, fmtOpDuration, opUpgradeMeta, groupOpsByDay, opRowVm, channelLabelKey, canRemoveRow, isInflightStatus, activeMutateOp, activeProgressOp, activeKindOp, mutateStateForPkg } from '../src/client/operations-view.js'
@@ -155,8 +156,7 @@ describe('opRowVm：方向/来源/版本/耗时派生与优雅回退', () => {
 
 describe('main.jsx 操作记录增强接线结构锚', () => {
   const src = readFileSync(join(root, 'src/client/main.jsx'), 'utf8')
-  // ADR-0023 第一刀：词典面断言改读 i18n.js；T10：操作卡接线/类名锚改读 operations-card.jsx
-  const i18nSrc = readFileSync(join(root, 'src/client/i18n.js'), 'utf8')
+  // ADR-0041：词典面改走 DICTS 结构断言；T10：操作卡接线/类名锚改读 operations-card.jsx
   const ocSrc = readFileSync(join(root, 'src/client/operations-card.jsx'), 'utf8')
   it('消费 operations-view 视图模型', () => {
     assert.ok(ocSrc.includes('from "./operations-view.js"'), '必须消费 operations-view 视图模型（ESM import，operations-card.jsx）')
@@ -170,17 +170,17 @@ describe('main.jsx 操作记录增强接线结构锚', () => {
     assert.ok(ocSrc.includes('dsvm-opdir'), '开关方向徽章（operations-card.jsx）')
     assert.ok(ocSrc.includes('dsvm-opver'), '升级版本串（operations-card.jsx）')
     assert.ok(ocSrc.includes('dsvm-opdur'), '耗时列（operations-card.jsx）')
-    assert.ok(i18nSrc.includes('"op.day.today"'), '今天组头键（i18n.js）')
-    assert.ok(i18nSrc.includes('"op.day.yesterday"'), '昨天组头键（i18n.js）')
-    assert.ok(i18nSrc.includes('settings.ops.group.done.n'), '已结束计数键（i18n.js）')
+    for (const k of ['op.day.today', 'op.day.yesterday', 'settings.ops.group.done.n']) {
+      for (const id of DICT_IDS) assert.equal(typeof DICTS[id][k], 'string', `${id} 缺 ${k}`)
+    }
   })
   it('旧病灶负向锚：社区开关专属的方向渲染已退役（被 opRowVm.dir 泛化取代）', () => {
     assert.equal(src.includes('const targetText'), false, 'targetText 局部派生不得残留')
-    assert.equal(src.includes('"settings.ops.group.done"') || i18nSrc.includes('"settings.ops.group.done"'), false, '无计数旧键不得残留（调用面+词典面双扫，已被 group.done.n 取代）')
+    assert.equal(src.includes('"settings.ops.group.done"') || DICT_IDS.some((id) => 'settings.ops.group.done' in DICTS[id]), false, '无计数旧键不得残留（调用面+词典面双扫，已被 group.done.n 取代）')
   })
   it('旧病灶负向锚：「对话」来源徽章已退役（0.9.76 自纠——meta.session 是泵所有权标记非来源语义）', () => {
     assert.equal(src.includes('dsvm-opsession'), false, '来源徽章类名不得残留')
-    assert.equal(src.includes('op.session.tip') || i18nSrc.includes('op.session.tip'), false, '来源徽章 i18n 键不得残留（调用面+词典面双扫）')
+    assert.equal(src.includes('op.session.tip') || DICT_IDS.some((id) => 'op.session.tip' in DICTS[id]), false, '来源徽章 i18n 键不得残留（调用面+词典面双扫）')
     const vmSrc = readFileSync(join(root, 'src/client/operations-view.js'), 'utf8')
     assert.equal(vmSrc.includes('session:'), false, 'opRowVm 不得派生 session 字段')
   })
@@ -254,20 +254,17 @@ describe('外部记录 × 视图模型（渠道徽标/单条移除出口/按日�
 
 describe('main.jsx × 外部记录接线结构锚（Task 5）', () => {
   const src = readFileSync(join(root, 'src/client/main.jsx'), 'utf8')
-  // ADR-0023 第一刀：词典面断言改读 i18n.js（调用面仍读 main.jsx）；T10：操作卡锚改读 operations-card.jsx
-  const i18nSrc = readFileSync(join(root, 'src/client/i18n.js'), 'utf8')
+  // ADR-0041：词典面改走 DICTS 结构断言（调用面仍读 main.jsx）；T10：操作卡锚改读 operations-card.jsx
   const ocSrc = readFileSync(join(root, 'src/client/operations-card.jsx'), 'utf8')
   it('⑤渠道徽标渲染 + i18n 键在位', () => {
     assert.ok(ocSrc.includes('dsvm-opchan'), '渠道徽标类名（operations-card.jsx）')
     assert.ok(ocSrc.includes('channelLabelKey('), '徽标文案必须走 channelLabelKey（operations-card.jsx）')
-    assert.ok(i18nSrc.includes('"op.channel.host-tool": "Agent 工具"'), 'ZH 键：Agent 工具（Q2b，i18n.js）')
-    assert.ok(i18nSrc.includes('"op.channel.cli": "命令行"'), 'ZH 键：命令行（Q2b，i18n.js）')
-    assert.ok(i18nSrc.includes('"op.channel.external": "外部"'), 'ZH 键：兜底外部（R1-4，i18n.js）')
-    assert.ok(i18nSrc.includes('"op.kind.self-upgrade"'), '新 kind：self-upgrade（i18n.js）')
-    assert.ok(i18nSrc.includes('"op.kind.desktop-install"'), '新 kind：desktop-install（i18n.js）')
-    assert.ok(i18nSrc.includes('"op.kind.desktop-upgrade"'), '新 kind：desktop-upgrade（i18n.js）')
-    assert.ok(i18nSrc.includes('"op.kind.desktop-uninstall"'), '新 kind：desktop-uninstall（i18n.js）')
-    assert.ok(i18nSrc.includes('"op.kind.desktop-toggle"'), '新 kind：desktop-toggle（i18n.js）')
+    assert.equal(DICTS.zh['op.channel.host-tool'], 'Agent 工具', 'ZH 键：Agent 工具（Q2b）')
+    assert.equal(DICTS.zh['op.channel.cli'], '命令行', 'ZH 键：命令行（Q2b）')
+    assert.equal(DICTS.zh['op.channel.external'], '外部', 'ZH 键：兜底外部（R1-4）')
+    for (const k of ['op.kind.self-upgrade', 'op.kind.desktop-install', 'op.kind.desktop-upgrade', 'op.kind.desktop-uninstall', 'op.kind.desktop-toggle']) {
+      for (const id of DICT_IDS) assert.equal(typeof DICTS[id][k], 'string', `${id} 缺 ${k}`)
+    }
   })
   it('⑥单条 ✕ 出口改走 canRemoveRow（内联判定退役）', () => {
     assert.ok(ocSrc.includes('canRemoveRow(r)'), '行渲染必须消费 canRemoveRow（operations-card.jsx）')
@@ -276,7 +273,7 @@ describe('main.jsx × 外部记录接线结构锚（Task 5）', () => {
   it('⑦外部 failed 行单条 ✕ 接线锚（0.9.82 修订 R2-3）', () => {
     assert.ok(src.includes('api("external-operations-remove"'), '服务端 per-id 删除 method 调用（MarketPanel，main.jsx 保留区）')
     assert.ok(src.includes('removeExternal('), 'overlay 按 id 剔除（墓碑拦在途 fetch 复活；main.jsx 保留区）')
-    assert.ok(i18nSrc.includes('"op.remove.failed"'), '失败 toast i18n 键（{err} 插值，i18n.js）')
+    for (const id of DICT_IDS) assert.equal(typeof DICTS[id]['op.remove.failed'], 'string', `${id} 缺 op.remove.failed`)
     assert.ok(ocSrc.includes('onRemove(r)'), '行渲染传整行 record（onOpsRemove 按 channel 分流；operations-card.jsx）')
     const view = readFileSync(join(root, 'src/client/operations-view.js'), 'utf8')
     assert.ok(view.includes("return r.status === 'failed'"), 'canRemoveRow 外部 failed 放行')
@@ -299,7 +296,7 @@ describe('main.jsx × 外部记录接线结构锚（Task 5）', () => {
   })
   it('⑦已结束计数 = 合并后总数（R1-7）：渲染截断 slice(-50) 照旧、计数用全量', () => {
     assert.ok(ocSrc.includes('finishedAll'), '全量终态列表变量在位（operations-card.jsx）')
-    assert.ok(i18nSrc.includes('settings.ops.group.done.n'), '计数键沿用（i18n.js）')
+    for (const id of DICT_IDS) assert.equal(typeof DICTS[id]['settings.ops.group.done.n'], 'string', `${id} 缺 settings.ops.group.done.n`)
     assert.ok(/group\.done\.n.*finishedAll\.length/s.test(ocSrc), '计数实参 = finishedAll.length（operations-card.jsx）')
   })
   it('外部记录 overlay 不写 localStorage（R1-3 结构锚）', () => {

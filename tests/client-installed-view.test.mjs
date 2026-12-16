@@ -7,6 +7,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 import { installedViewModel, registrySourceKey, sortDisabledLast } from '../src/client/installed-view.js'
 
@@ -185,9 +186,8 @@ describe('全部更新批量接线（issue #10）', () => {
     assert.ok(flowSrc.includes('classifyBatchOutcome(e)'), '失败臂按 failureClass 三态（superseded 良性跳过归 ok；字段缺席缺省 target）')
   })
 
-  it('⑤ 收尾提示文案双字典在位（i18n.js zh/en 各一枚）', () => {
-    const i18nSrc = readFileSync(new URL('../src/client/i18n.js', import.meta.url), 'utf8')
-    assert.equal(i18nSrc.split('"installed.upgradeAll.selfLast"').length - 1, 2, 'zh/en 各一枚')
+  it('⑤ 收尾提示文案各语词典在位（dicts 词典面——ADR-0041）', () => {
+    for (const id of DICT_IDS) assert.equal(typeof DICTS[id]['installed.upgradeAll.selfLast'], 'string', `${id} 缺 installed.upgradeAll.selfLast`)
   })
 })
 
