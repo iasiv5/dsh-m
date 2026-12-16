@@ -16,6 +16,7 @@ import { fetchAuthorScreenshotPaths } from './sync-registry-screenshots.mjs'
 import { fetchPublishedCategories, unsupportedCategories } from './registry-categories.mjs'
 import { probeNpmInstallability } from './registry-installability.mjs'
 import { reachable } from './registry-url-probe.mjs'
+import { checkVerifiedCompleteness } from './registry-verified-completeness.mjs'
 
 const OFFLINE = process.argv.includes('--offline')
 
@@ -208,6 +209,32 @@ if (OFFLINE) {
           warned = true
           console.warn(`⚠ ${where} verified 污染检查跳过（网络/限额，fail-open）：${err instanceof Error ? err.message : err}`)
         }
+      }
+    }
+    if (Array.isArray(entry.verified) && entry.verified.length > 0) {
+      // verified 完整性对照（retro 2026-12-16 #6，warn 级）：白名单收编而 verified 未实测收录
+      // 会静默漂移（0.2.1-rc.1 缺席实录）。README 白名单行由 sba 仓 docs-sync 测试钉死，忠实代理。
+      try {
+        const completeness = await checkVerifiedCompleteness(entry, { fetchText: fetchTextLimited })
+        if (completeness.skip) {
+          warned = true
+          console.warn(`⚠ ${where} verified 完整性对照跳过（fail-open）：${completeness.skip}`)
+        } else {
+          for (const v of completeness.missing) {
+            warned = true
+            console.warn(`⚠ ${where} verified 缺 ${v}——插件白名单已收编而 verified 未记实测（008/022：升级轮实测后回填）`)
+          }
+          for (const v of completeness.extra) {
+            warned = true
+            console.warn(`⚠ ${where} verified 含 ${v} 但插件白名单无此 pair——版本对已退役或手误，人工核（know-how 022）`)
+          }
+          if (completeness.missing.length === 0 && completeness.extra.length === 0) {
+            console.log(`✓ ${where} verified 与插件白名单完全一致（${entry.verified.length} 条）`)
+          }
+        }
+      } catch (err) {
+        warned = true
+        console.warn(`⚠ ${where} verified 完整性对照跳过（网络/限额，fail-open）：${err instanceof Error ? err.message : err}`)
       }
     }
     if (entry.github) {
