@@ -44,7 +44,7 @@ try {
     entry,
     src +
       '\n// ---- 测试追加导出（不进生产：build.mjs 打包的是 main.jsx 本体，此文件不入库不发布）----\n' +
-      'module.exports = { __MarketPanel: MarketPanel };\n',
+      'module.exports = { __MarketPanel: MarketPanel, __attachHostLocale: attachHostLocale };\n',
   )
   const compEntry = join(dir, '.render-smoke-components-entry.jsx')
   writeFileSync(
@@ -58,7 +58,8 @@ try {
       'const { MarketTab } = require("./market-tab.jsx");\n' +
       'const { OperationsCard } = require("./operations-card.jsx");\n' +
       'const { AgentCard, createSessionGateStore } = require("./agent-integration-card.jsx");\n' +
-      'module.exports = { __SearchBox: SearchBox, __ZoneChips: ZoneChips, __FavoriteZone: FavoriteZone, __DshmVersionChip: DshmVersionChip, __RestartBanner: RestartBanner, __Lightbox: Lightbox, __UseImgChainProbe: UseImgChainProbe, __DetailModal: DetailModal, __InstalledTab: InstalledTab, __MarketTab: MarketTab, __OperationsCard: OperationsCard, __AgentCard: AgentCard, __createSessionGateStore: createSessionGateStore, __TwoStepButton: TwoStepButton };\n',
+      'const { attachHostLocale } = require("./locale-state.js");\n' +
+      'module.exports = { __SearchBox: SearchBox, __ZoneChips: ZoneChips, __FavoriteZone: FavoriteZone, __DshmVersionChip: DshmVersionChip, __RestartBanner: RestartBanner, __Lightbox: Lightbox, __UseImgChainProbe: UseImgChainProbe, __DetailModal: DetailModal, __InstalledTab: InstalledTab, __MarketTab: MarketTab, __OperationsCard: OperationsCard, __AgentCard: AgentCard, __createSessionGateStore: createSessionGateStore, __TwoStepButton: TwoStepButton, __attachHostLocale: attachHostLocale };\n',
   )
   const compOut = join(outDir, 'render-smoke-components.cjs')
   await build({
@@ -96,6 +97,12 @@ try {
 const { React, renderToString } = mod
 const components = { ...mod.mod, ...mod.comps }
 const h = React.createElement
+const setSmokeLocale = (id) => {
+  const stub = { getSnapshot: () => ({ active: id, locales: [], revision: 1 }), subscribe: () => () => {}, register: () => () => {} }
+  mod.mod.__attachHostLocale(stub)
+  mod.comps.__attachHostLocale(stub)
+}
+setSmokeLocale('en')
 
 describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门', () => {
   it('MarketPanel 首渲染不抛（默认社区 tab，含 ZoneChips/SearchBox/Card 树）', () => {
@@ -281,7 +288,7 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
       { id: 'legacy--x', savedAt: 3, snapshot: { id: 'legacy--x', name: 'legacy', description: 'd', category: 'theme', source: 'npm', npm: 'lp', owner: 'lo' } },
     ]
     const html = renderToString(h(components.__FavoriteZone, { favorites: { list: favs, toggle: () => {}, removeIds: () => {} }, onOpen: () => {} }))
-    // 文案断言双语容忍（node 环境 browserLang()=en，CODING-STANDARDS 既有口径）
+    // 文件顶部 setSmokeLocale('en') 钉死界面语言（ADR-0041）
     const communityHits = (html.match(/社区收录|Community/g) || []).length
     assert.equal(communityHits, 2, '社区条目 + 存量 owner 代理 → 社区收录徽章 ×2（双语计）')
     assert.ok(/精选|Curated/.test(html), '精选条目显式 false → 精选徽章（双语容忍）')
@@ -307,7 +314,7 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
     assert.ok(html.includes('<button'), 'outdated 是可点按钮')
     assert.ok(html.includes('dshm-verchip warn'), 'warn 样式在')
     assert.ok(html.includes('⬆<span class="dshm-up-v"> v0.9.1</span>'), '箭头 + 最新版本号在')
-    // Node 21+ 有全局 navigator.language → browserLang 可能落 en；两语言都合法
+    // 文件顶部 setSmokeLocale('en') 钉死界面语言（ADR-0041）
     assert.ok(html.includes('发现新版本 v0.9.1') || html.includes('New version v0.9.1'), 'title 提示在')
   })
 
@@ -718,6 +725,23 @@ describe('issue57 R3：Agent 集成卡（官方插件页单开关座位卡）', 
     assert.equal((html.match(/type="checkbox"/g) || []).length, 1, '单开关形态')
     assert.equal((html.match(/checked/g) || []).length >= 1, true, '缺省开应 checked')
     assert.ok(html.includes('When on, the AI assistant can search, install, and upgrade plugins in conversation'), '描述缺失')
+  })
+
+  it('SSR：多语言跟随宿主（zh / ru；T5 阶段 ru 经回退链落英文，T6 后取俄语词典）', () => {
+    const store = components.__createSessionGateStore()
+    store.attach(stubController({ sessionTools: true, sessionPrompt: true }))
+    try {
+      for (const id of ['zh', 'ru']) {
+        setSmokeLocale(id)
+        const html = renderToString(h(components.__AgentCard, { store }))
+        const dict = DICTS[id] ?? DICTS.en
+        assert.ok(html.includes(dict['settings.agent.title']), `${id} 标题缺失`)
+        assert.ok(html.includes(dict['settings.agent.label']), `${id} 标签缺失`)
+        assert.ok(html.includes(dict['settings.agent.desc']), `${id} 描述缺失`)
+      }
+    } finally {
+      setSmokeLocale('en')
+    }
   })
 
   it('SSR：关——单开关 unchecked', () => {

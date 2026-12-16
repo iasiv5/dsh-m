@@ -10,6 +10,9 @@ import { readFileSync } from 'node:fs'
 import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 import { installedViewModel, registrySourceKey, sortDisabledLast } from '../src/client/installed-view.js'
+import { useUiLocale } from './helpers/ui-locale.mjs'
+
+useUiLocale('en')
 
 describe('installedViewModel', () => {
   it('githubRepo 优先级：registryGithub > githubRepo > spec 抽取 > null', () => {

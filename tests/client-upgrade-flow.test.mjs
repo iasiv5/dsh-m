@@ -11,6 +11,9 @@ import assert from 'node:assert/strict'
 import { performUpgradeFlow } from '../src/client/upgrade-flow.js'
 import { createOpOutcome } from '../src/client/op-outcome.js'
 import { lookup } from '../src/client/i18n.js'
+import { useUiLocale } from './helpers/ui-locale.mjs'
+
+useUiLocale('en')
 
 const oc = createOpOutcome(lookup)
 
@@ -153,7 +156,7 @@ describe('performUpgradeFlow × needsBuildApproval（issue #41：未遂不进成
     const warn = notes[0]
     assert.equal(warn.kind, 'warn')
     assert.notEqual(warn.needsRestart, true, '未遂不得触发重启横幅')
-    // lookup 随 browserLang() 走 ZH/EN（node 环境实测取 en）——未遂标记按双语断言
+    // 文件顶部 useUiLocale('en') 钉死界面语言（ADR-0041）
     assert.ok(
       warn.text.includes('需要批准构建脚本') || warn.text.includes('needs build-script approval'),
       'toast 为未遂文案',
