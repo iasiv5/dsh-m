@@ -8,6 +8,16 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 0.13.0 新增：界面语言跟随宿主八语 + 词典外硬编码清零（issue #103，ADR-0041）
+
+- **feat(i18n)**：市场面板界面语言跟随 DSH 宿主当前语言，八语词典（`zh` / `en` / `ja` / `es` / `fr` / `de` / `ru` / `pt`，每语 340 键，落于 `src/client/dicts/`）逐键对等、占位符集合一致；宿主未提供语言服务时按浏览器语言主子标签推断，推断不出取英文——非中英环境不再落入中文界面。`ja` / `es` / `fr` / `de` / `ru` / `pt` 为机器翻译初稿，欢迎修正 PR（术语表与流程见 `docs/i18n.md`）；插件元信息同步补齐 `locale/{ja,es,fr,de,ru,pt}.json`。
+- **feat(i18n)**：词典之外的客户端硬编码文案（19 条带词中文）与全角标点胶水（24 处 / 12 行）全部收编为词典键；日期格式随界面语言；面板根通过 `useLocaleRevision()`（`useSyncExternalStore`）订阅宿主语言修订号，设置页切换语言后已打开的面板即时重渲染。
+- **修复（issue #103）**：`browserLang()` 二分判定退役，内容语言改走 `contentLang()`（中文界面取中文内容，其余取英文内容）；侧栏入口、市场面板、工具卡片视图、Agent 集成卡同语种。
+- **兼容性**：manifest `dsh.client.inject` 增 `@deepseek-ai/dsh-client-locale`（仅决定激活顺序）；零新增 npm 依赖；`engines.dsh` 不变；宿主无 locale 服务时走浏览器语言嗅探。用户可见变化：非中英浏览器语言的界面由中文变为英文或其本语言；英文界面的全角标点改半角、日期格式随语言。回退面：revert 本版本提交 + 版本递增。
+- **已知限制**：宿主回传的错误文案与指引、收录条目描述与分类标签、工具结果里的模型面文案仍为中英或中文（另立后续 issue）。
+- **测试**：新增守卫 3 个文件（`tests/client-locale-state.test.mjs`、`tests/client-locale-wiring.test.mjs`、`tests/client-hardcoded-cjk.test.mjs`），`tests/client-i18n.test.mjs` 升级为八语对等 / 占位符 / 非中日零汉字 / 动态前缀证据锚 / 死键反向守卫；源锚迁移 12 个测试文件；`scripts/check-client-imports.mjs` 改为递归扫描子目录；新增 mutants 12 项，整套 31/31 killed（ADR-0041）。
+- **实测**：在打包自 `6c9520e` 的代码状态上：(1) 隔离 web 宿主（049 runbook，DSH 0.3.0-rc.2，端口 3095）无偏好 `ja-JP` 浏览器嗅探 ok、单 context 面板保持打开时经设置菜单依次切换八语 `steps.locale` 8/8 ok、`liveSwitch`（切至 Русский）实时生效、零 pageErrors / consoleErrors；(2) `LC_ALL=ja_JP.UTF-8` 下运行全量 `npm test` 零失败；(3) `lib/client.js` 全量内联八语词典增量 +205 KB（377,427 → 587,304 字节）。**未验证**：宿主缺少 locale 服务的真实旧版本宿主（以 `tests/client-locale-state.test.mjs` 无宿主嗅探回退用例为据）。
+
 ### 0.12.32 doctor 农场测活扩全作用域（第三方悬空不再隐形）+ PROTECTED_MODULES 对齐官方 rc.2 + registry 收录两条自研
 
 - **feat(doctor)**：农场测活从单扫 @deepseek-ai 扩为**全作用域**——从 profileDir 逐级向上至 DSH_HOME 边界，扫描每级 node_modules 顶层与全部 @scope 子目录；rc.2 升级轮实证的「195 条第三方悬空完全隐形」盲区（know-how 060 §13）就此关闭。`tests/doctor.test.mjs` 新增用例，`scripts/mutants.json` 登记 `farm-ignores-unscoped` 变异（扫描退回单 scope 即红）。
@@ -281,6 +291,16 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 > 0.12.0 之前的条目已归档至 [CHANGELOG.archive.md](CHANGELOG.archive.md)（中文，结构与本文件相同）。
 
 ## English
+
+### 0.13.0 Added: UI locale follows the host in eight languages + zero hardcoded client copy (issue #103, ADR-0041)
+
+- **feat(i18n)**: the marketplace panel's UI locale now follows the DSH host's active language across all eight host locales (`zh` / `en` / `ja` / `es` / `fr` / `de` / `ru` / `pt`, 340 keys each under `src/client/dicts/`) with mechanical key-set and placeholder parity; when the host provides no locale service, language resolution falls back to browser primary subtag with English as the default — non-English locales no longer fall back to Chinese. `ja` / `es` / `fr` / `de` / `ru` / `pt` are machine-translated initial drafts and correction PRs are welcome (see `docs/i18n.md`); plugin manifest metadata adds `locale/{ja,es,fr,de,ru,pt}.json`.
+- **feat(i18n)**: all hardcoded client UI strings (19 CJK literals) and full-width punctuation glue (24 hits / 12 lines) outside the dictionaries are moved into dictionary keys; date formatting follows the active UI locale; `MarketPanel` subscribes to host locale revisions via `useLocaleRevision()` (`useSyncExternalStore`) for live re-rendering when switching languages in Settings.
+- **Fix (issue #103)**: retired the binary `browserLang()` heuristic; content language uses `contentLang()` (`zh` UI uses Chinese content, all other UI locales use English content); sidebar entry, panel, tool card views, and the Agent integration card stay aligned.
+- **Compatibility**: `dsh.client.inject` adds `@deepseek-ai/dsh-client-locale` (activation order only); zero new npm dependencies; `engines.dsh` unchanged; browser-tag fallback when no host locale service is present. User-visible changes: non-Chinese/non-English users now see their own language (or English) instead of Chinese; English UI uses half-width punctuation and locale-matched dates. Rollback: revert this release's commits + version bump.
+- **Known limitations**: host-originated error messages/guidance, listing descriptions/category labels, and model-facing tool output remain Chinese or bilingual (tracked in follow-up issues).
+- **Tests**: added 3 guard suites (`tests/client-locale-state.test.mjs`, `tests/client-locale-wiring.test.mjs`, `tests/client-hardcoded-cjk.test.mjs`), upgraded `tests/client-i18n.test.mjs` to 8-locale parity / placeholder / zero-Han / dynamic-prefix evidence / dead-key guards; migrated 12 test suites off raw `i18n.js` source anchors; made `scripts/check-client-imports.mjs` recursive; added 12 mutants, full suite 31/31 killed (ADR-0041).
+- **Verification**: on the code state packaged from `6c9520e`: (1) isolated web host (049 runbook, DSH 0.3.0-rc.2, port 3095) passed fresh-profile `ja-JP` browser-sniffing check, single-context 8-language live switching (`steps.locale` 8/8 ok) with the panel open, live switch to Русский, and zero pageErrors / consoleErrors; (2) full `npm test` passed under `LC_ALL=ja_JP.UTF-8`; (3) inlining all eight dictionaries adds +205 KB to `lib/client.js` (377,427 → 587,304 bytes). **Not verified**: a real legacy host without the locale service (covered by node-level fallback tests in `tests/client-locale-state.test.mjs`).
 
 ### 0.12.32 doctor farm liveness expanded to all scopes (third-party dangling no longer invisible) + PROTECTED_MODULES aligned to official rc.2 + registry gains two self-developed entries
 
