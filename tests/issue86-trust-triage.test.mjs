@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 import { isHostTrustRejection, isHostTrustDelegationUnavailable } from '../src/client/market-state.js'
-import { ZH, EN } from '../src/client/i18n.js'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 // 服务端两条 403 文案以字面量钉死（与 host-api.test.mjs 同款评审纪律：import 常量自身断言属恒真形态）
 const MSG_HOST_REJECTED = '请求未通过宿主信任检查（不可信 Host/Origin 或跨站）'
@@ -42,11 +42,10 @@ describe('issue #86：宿主信任检查 403 客户端分流判据', () => {
   })
 })
 
-describe('issue #86：分流指引双字典在场（中英同步）', () => {
-  it('ZH/EN 均含 err.trust.rejected 与 err.trust.unavailable', () => {
+describe('issue #86：分流指引八语在场', () => {
+  it('每语均含 err.trust.rejected 与 err.trust.unavailable', () => {
     for (const k of ['err.trust.rejected', 'err.trust.unavailable']) {
-      assert.ok(k in ZH, `ZH 缺 ${k}`)
-      assert.ok(k in EN, `EN 缺 ${k}`)
+      for (const id of DICT_IDS) assert.ok(k in DICTS[id], `${id} 缺 ${k}`)
     }
   })
 })

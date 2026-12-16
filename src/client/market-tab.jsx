@@ -13,7 +13,7 @@ const ZONE_TABS = [
 const h = React.createElement;
 const { useState, useEffect, useLayoutEffect, useRef } = React;
 import { api } from "./hooks.js";
-import { lookup, browserLang, communityLabels } from "./i18n.js";
+import { lookup, contentLang, communityLabels } from "./i18n.js";
 import { DEFAULT_PAGE_SIZE, MARKET_PAGE_SIZES, pageItems, marketNotice, scrollBodyTop, preferredPagerBehavior, filterScrollKey, isHostTrustRejection, isHostTrustDelegationUnavailable } from "./market-state.js";
 import { backdropCloseHandlers } from "./backdrop.js";
 import { createOutsideCloseGuard } from "./filter-outside-close.js";
@@ -430,7 +430,7 @@ function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, o
         typeof it.downloads === "number" ? { text: `${compactCount(it.downloads)} ↓`, title: statsTitle(it) } : null,
         typeof it.stars === "number" ? { text: `${compactCount(it.stars)} ★`, title: String(it.stars) } : null,
       ].filter(Boolean),
-      desc: browserLang() === "en" && typeof it.descriptionEn === "string" && it.descriptionEn !== "" ? it.descriptionEn : it.description,
+      desc: contentLang() === "en" && typeof it.descriptionEn === "string" && it.descriptionEn !== "" ? it.descriptionEn : it.description,
       clampLines: it.community === true ? 5 : 2,
       sub: [
         it.latestVersion ? lookup("sub.latest", { v: it.latestVersion }) : it.latestTag ? it.latestTag : it.latestSha ? lookup("sub.head", { sha: it.latestSha.slice(0, 7) }) : null,

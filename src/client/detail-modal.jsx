@@ -6,7 +6,7 @@ import React from "react";
 const h = React.createElement;
 const { useState, useEffect, useCallback, useRef } = React;
 import { api, fmtDate } from "./hooks.js";
-import { lookup, browserLang } from "./i18n.js";
+import { lookup, contentLang } from "./i18n.js";
 import { backdropCloseHandlers } from "./backdrop.js";
 import { lbStep } from "./lightbox.js";
 import { shotWheelAction } from "./wheel-strip.js";
@@ -177,7 +177,7 @@ function DetailModal({ it, labels, busy, onClose, onInstall, onUpgrade, upgradeB
       /* 剪贴板不可用静默 */
     }
   };
-  const descFull = browserLang() === "en" && typeof it.descriptionEn === "string" && it.descriptionEn !== "" ? it.descriptionEn : it.description;
+  const descFull = contentLang() === "en" && typeof it.descriptionEn === "string" && it.descriptionEn !== "" ? it.descriptionEn : it.description;
   // 0.9.14：desktop 上下文整行隐藏——命令两来源（推导 + 上游原文）都是 --profile web 语义，照抄会装进非当前 profile；
   // desktop 装机走下方「安装」按钮（官方 pluginManager 委派）。已安装条目同样隐藏（命令已无用途）。
   const showInstallCmd = shouldShowInstallCmd(profileKind, it.installed === true);

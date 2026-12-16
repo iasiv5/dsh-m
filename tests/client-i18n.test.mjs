@@ -9,10 +9,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
-import { ZH, EN } from '../src/client/i18n.js'
+import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 // ADR-0023 第一刀：词典出仓 i18n.js——键集直接由模块对象构建（正则抽 main.jsx 退役）
-const dictKeys = new Set([...Object.keys(ZH), ...Object.keys(EN)])
+const dictKeys = new Set(DICT_IDS.flatMap((id) => Object.keys(DICTS[id])))
 
 const auditTargets = [
   { file: '../src/client/main.jsx' },
@@ -57,14 +57,14 @@ describe('i18n 审计自身健全性', () => {
 
 // ADR-0026（评审 F5 连带②）：ZH/EN 键集配对断言——dictKeys 是并集、单语漂移不红，此处补防
 it('ADR-0026：ZH 与 EN 键集逐键相等（中英同步防回归门）', () => {
-  assert.deepEqual([...Object.keys(ZH)].sort(), [...Object.keys(EN)].sort())
+  assert.deepEqual([...Object.keys(DICTS.zh)].sort(), [...Object.keys(DICTS.en)].sort())
 })
 
 describe('issue #41：notify.buildApprovalPending 三键双字典在场（评审 I6——动态 lookup(verbKey) 不在直接量审计面）', () => {
   it('ZH/EN 均含共享键与两个动词键', () => {
     for (const k of ['notify.buildApprovalPending', 'notify.verb.upgrade', 'notify.verb.install']) {
-      assert.ok(k in ZH, `ZH 缺 ${k}`)
-      assert.ok(k in EN, `EN 缺 ${k}`)
+      assert.ok(k in DICTS.zh, `ZH 缺 ${k}`)
+      assert.ok(k in DICTS.en, `EN 缺 ${k}`)
     }
   })
 })
@@ -72,8 +72,8 @@ describe('issue #41：notify.buildApprovalPending 三键双字典在场（评审
 describe('issue #51：restart 终态通知四键双字典在场（动态 lookup 于 main.jsx onOutcome / operations-card op.kind）', () => {
   it('ZH/EN 均含 restart.done 三键与 op.kind.restart', () => {
     for (const k of ['restart.done.ok', 'restart.done.assumed', 'restart.done.failed', 'op.kind.restart']) {
-      assert.ok(k in ZH, `ZH 缺 ${k}`)
-      assert.ok(k in EN, `EN 缺 ${k}`)
+      assert.ok(k in DICTS.zh, `ZH 缺 ${k}`)
+      assert.ok(k in DICTS.en, `EN 缺 ${k}`)
     }
   })
 })
@@ -108,7 +108,7 @@ describe('i18n 死键反向守卫（round-2 P8）', () => {
 
   it('字典键均有消费面：字面引用或动态前缀族，死键零容忍', () => {
     const dead = []
-    for (const key of Object.keys(ZH)) {
+    for (const key of Object.keys(DICTS.zh)) {
       const literal = all.includes(`"${key}"`) || all.includes(`'${key}'`) || all.includes(`\`${key}\``)
       const dynamic = DYNAMIC_PREFIX_EVIDENCE.some((d) => key.startsWith(d.prefix))
       if (!literal && !dynamic) dead.push(key)

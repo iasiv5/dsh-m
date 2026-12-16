@@ -1,7 +1,7 @@
 // dsh-m client (web bundle)。构建产物 lib/client.js 由 scripts/build.mjs 包裹为
 // window.__ModuleLoader__.load({ id: "dsh-m", factory: (require) => { ... } })。
 // 运行环境由 loader 提供 react / react-dom（peer，零自带运行时依赖）。
-// UI：3 视图（市场/已装/设置）+ 卡片展开详情 + 重启横幅。中文，跟随 DSH Web 深色主题。
+// UI：3 视图（市场/已装/设置）+ 卡片展开详情 + 重启横幅。界面语言跟随宿主（八语，ADR-0041），跟随 DSH Web 深色主题。
 const React = require("react");
 const rd = require("react-dom");
 const h = React.createElement;
@@ -23,8 +23,10 @@ const { getSharedOpsStore, getSharedOpsPump, bindPanelOps, unbindPanelOps, planR
 const { createFavoritesStore } = require("./favorites.js");
 const { hasShellTakeover } = require("./shell-takeover.js");
 
-// ---------- i18n（ADR-0023 第一刀：词典与取值函数出仓 src/client/i18n.js，main.jsx 仅保留装配） ----------
-const { lookup, ZH, EN } = require("./i18n.js");
+// ---------- i18n（ADR-0041：词典在 src/client/dicts/，语言解析在 locale-state.js，main.jsx 仅保留装配） ----------
+const { lookup } = require("./i18n.js");
+const { DICTS } = require("./dicts/index.js");
+const { attachHostLocale } = require("./locale-state.js");
 const { registerAgentIntegrationCard } = require("./agent-integration-card.jsx");
 
 // （0.7.0 Task 8：客户端 CATEGORIES 表已由 market-state.js zoneChips 取代）
@@ -1136,12 +1138,14 @@ function apply(ctx) { // eslint-disable-line no-unused-vars -- loader 契约
   if (!slots) return;
   dshmSlotsRef = slots;
   ctx.effect(() => ensureCss(), "dshm-style");
-  // 双语：向宿主注册 locale 字典（侧栏 label 随系统语言切换）
+  // 界面语言（ADR-0041）：八语词典注册进宿主 locale（侧栏入口与 Agent 卡经宿主 t 取词）；
+  // 句柄供面板本体 lookup 读取宿主当前语言（软依赖：宿主无 locale 服务时走浏览器语言嗅探）
   ctx.inject(["locale"], (c) => {
     if (!c.locale || typeof c.locale.register !== "function") return;
+    c.effect(() => attachHostLocale(c.locale), "dshm-locale-handle");
     c.effect(() => {
       try {
-        return c.locale.register("dshm", { zh: ZH, en: EN });
+        return c.locale.register("dshm", DICTS);
       } catch {
         return () => {};
       }

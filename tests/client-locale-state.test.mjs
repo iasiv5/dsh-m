@@ -9,6 +9,8 @@ import {
   LOCALES, resolveLocale, attachHostLocale, detachHostLocale, currentLocale,
   localeRevision, subscribeLocale, dateLocaleTag, setBrowserTagForTests,
 } from '../src/client/locale-state.js'
+import { lookup, translateWith, contentLang, communityLabels } from '../src/client/i18n.js'
+import { DICTS } from '../src/client/dicts/index.js'
 
 /** 假宿主语言服务：active 可变，publish 唤起订阅者（镜像宿主 publish→listeners 语义）。 */
 const fakeHost = (initial) => {
@@ -90,5 +92,47 @@ describe('dateLocaleTag：与宿主 syncDocumentLanguage 同映射', () => {
     assert.equal(dateLocaleTag(), 'zh-CN')
     attachHostLocale(fakeHost('ru').service)
     assert.equal(dateLocaleTag(), 'ru')
+  })
+})
+
+describe('lookup：回退链与宿主优先（issue #103）', () => {
+  it('回退链', () => {
+    const dicts = { ru: { a: 'R' }, en: { a: 'E', b: 'B' } }
+    assert.equal(translateWith(dicts, 'ru', 'a'), 'R')
+    assert.equal(translateWith(dicts, 'ru', 'b'), 'B')
+    assert.equal(translateWith(dicts, 'xx', 'b'), 'B')
+    assert.equal(translateWith(dicts, 'ru', 'zz'), 'zz')
+  })
+  it('非中英浏览器语言不再落入中文词典', () => {
+    for (const tag of ['ru-RU', 'ja-JP', 'de-DE', 'it-IT']) {
+      setBrowserTagForTests(tag)
+      const expected = (DICTS[currentLocale()] ?? DICTS.en)['tab.installed']
+      assert.notEqual(lookup('tab.installed'), DICTS.zh['tab.installed'], `tag=${tag}`)
+      assert.equal(lookup('tab.installed'), expected, `tag=${tag}`)
+    }
+  })
+  it('宿主当前语言决定词典语种', () => {
+    attachHostLocale(fakeHost('zh').service)
+    assert.equal(lookup('tab.installed'), DICTS.zh['tab.installed'])
+    detachHostLocale()
+    attachHostLocale(fakeHost('fr').service)
+    assert.equal(lookup('tab.installed'), (DICTS[currentLocale()] ?? DICTS.en)['tab.installed'])
+  })
+})
+
+describe('内容语言', () => {
+  const data = { community: { categoryLabels: { a: '甲', b: '乙' }, categoryLabelsEn: { a: 'A' } } }
+  it('界面语言为中文取中文内容', () => {
+    attachHostLocale(fakeHost('zh').service)
+    assert.equal(contentLang(), 'zh')
+    assert.deepEqual(communityLabels(data), { a: '甲', b: '乙' })
+  })
+  it('其余界面语言取英文内容（缺英文的 id 回退中文）', () => {
+    for (const id of LOCALES) {
+      if (id === 'zh') continue
+      attachHostLocale(fakeHost(id).service)
+      assert.equal(contentLang(), 'en', id)
+      assert.deepEqual(communityLabels(data), { a: 'A', b: '乙' }, id)
+    }
   })
 })
