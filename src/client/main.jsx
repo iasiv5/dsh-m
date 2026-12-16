@@ -978,7 +978,7 @@ function MarketEntry(props) {
           console.error("[dsh-m] 打开市场面板失败:", e);
         }
       },
-      title: "插件市场",
+      title: lookup("market.title"),
     },
     h(MarketIcon),
     props && props.wide ? h("span", null, lookup("market.title")) : null,
@@ -1048,17 +1048,17 @@ function ToolCardRow({ it, onInstalled }) {
         { className: "dshm-top" },
         h("span", { className: "dshm-name" }, it.name),
         h("span", { className: "dshm-badge info" }, it.source === "npm" ? "npm" : "github"),
-        it.installed ? h("span", { className: "dshm-badge" }, "已安装") : null,
+        it.installed ? h("span", { className: "dshm-badge" }, lookup("badge.installed")) : null,
       ),
       h("div", { className: "dshm-desc" }, it.description),
       guardNote ? h("div", { className: "dshm-err" }, guardNote) : null,
-      h("div", { className: "dshm-sub" }, `${it.id} · ${(it.tags || []).join("、") || it.category}`),
+      h("div", { className: "dshm-sub" }, `${it.id} · ${(it.tags || []).join(lookup("punct.join")) || it.category}`),
       h(LinksRow, { npm: it.npm, github: it.github, homepage: it.homepage }),
       h(
         "div",
         { className: "dshm-actions" },
         !it.installed
-          ? h("button", { className: "dshm-btn primary sm", disabled: busy, onClick: install }, busy ? h(Spin) : "安装")
+          ? h("button", { className: "dshm-btn primary sm", disabled: busy, onClick: install }, busy ? h(Spin) : lookup("action.install"))
           : null,
       ),
     ),
@@ -1123,9 +1123,9 @@ function ListToolView(props) {
         h("span", { style: { fontWeight: 600 } }, r.name),
         h("span", { className: "dshm-hint" }, `(${r.pkg})`),
         h("span", { className: "dshm-hint" }, `v${r.version}`),
-        h("span", { className: r.marketClass }, r.marketLabel),
-        r.updateLabel ? h("span", { className: r.updateClass }, r.updateLabel) : null,
-        r.userDisabled ? h("span", { className: "dshm-badge info" }, "意图停用") : null,
+        h("span", { className: r.marketClass }, lookup(r.marketLabelKey)),
+        r.update ? h("span", { className: r.updateClass }, lookup(r.update.key, r.update.params)) : null,
+        r.userDisabled ? h("span", { className: "dshm-badge info" }, lookup("toolview.list.disabledIntent")) : null,
       ),
     ),
   );

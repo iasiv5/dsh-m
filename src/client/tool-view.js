@@ -1,7 +1,7 @@
 /**
  * 工具视图 payload 解析 pure 逻辑（DESIGN.md §5 ToolCardRow/SearchToolView/ListToolView）：
  * depth-6 启发式抓取 + argsRaw 容错解析。契约漂移时的静默失败语义由测试钉死。
- * 不依赖 DOM/React，Node tests 直接 import。实现自 main.jsx 逐字搬迁（零行为变化）。
+ * 不依赖 DOM/React，Node tests 直接 import。行模型只产出 i18n 键 + 参数，不产出成品文案（ADR-0041）。实现自 main.jsx 逐字搬迁（零行为变化）。
  */
 export function pickPayload(props) {
   const found = [];
@@ -32,7 +32,7 @@ export function pickPayload(props) {
   return found.find((x) => x && Array.isArray(x.items)) || null;
 }
 
-const MARKET_LABEL = { market: "市场", "non-market": "非市场", unknown: "未知" };
+const MARKET_LABEL_KEY = { market: "toolview.market.market", "non-market": "toolview.market.nonmarket", unknown: "toolview.market.unknown" };
 const MARKET_CLASS = { market: "dshm-badge", "non-market": "dshm-badge info", unknown: "dshm-badge warn" };
 
 /**
@@ -44,26 +44,26 @@ export function listRowsOf(props) {
   const items = Array.isArray(payload?.items) ? payload.items : [];
   return items.map((it) => {
     const market = typeof it.market === "string" ? it.market : it.registryId ? "market" : "non-market";
-    const target = it.latestTag ? it.latestTag : it.latestVersion ? `v${it.latestVersion}` : "最新";
-    let updateLabel = null;
+    const target = it.latestTag ? it.latestTag : it.latestVersion ? `v${it.latestVersion}` : null;
+    let update = null;
     let updateClass = "dshm-badge warn";
     if (typeof it.update === "string") {
-      if (it.update === "upgradable") updateLabel = `可升级 → ${target}`;
+      if (it.update === "upgradable") update = target ? { key: "toolview.update.upgradable", params: { target } } : { key: "toolview.update.upgradableLatest" };
       else if (it.update === "unchecked") {
-        updateLabel = "未检查";
+        update = { key: "toolview.update.unchecked" };
         updateClass = "dshm-badge info";
-      } else if (it.update === "incomplete") updateLabel = "检查未完成";
+      } else if (it.update === "incomplete") update = { key: "toolview.update.incomplete" };
     } else if (it.outdated === true) {
-      updateLabel = `可升级${it.latestVersion ? ` → v${it.latestVersion}` : ""}`;
+      update = it.latestVersion ? { key: "toolview.update.upgradable", params: { target: `v${it.latestVersion}` } } : { key: "toolview.update.upgradableNoTarget" };
     }
     return {
       key: it.pkg,
       name: it.name,
       pkg: it.pkg,
       version: it.version || "?",
-      marketLabel: MARKET_LABEL[market] ?? "未知",
+      marketLabelKey: MARKET_LABEL_KEY[market] ?? "toolview.market.unknown",
       marketClass: MARKET_CLASS[market] ?? "dshm-badge warn",
-      updateLabel,
+      update,
       updateClass,
       userDisabled: it.userDisabled === true,
     };

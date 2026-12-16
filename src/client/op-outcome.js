@@ -25,7 +25,7 @@ export function createOpOutcome(lookup) {
   const guardBlockedText = (guard) =>
     [
       lookup('guard.blocked'),
-      `${lookup('guard.compstatus')}: ${guard.compensation?.status || '—'}（${guard.compensation?.note || ''}）`,
+      `${lookup('guard.compstatus')}: ${guard.compensation?.status || '—'}${lookup('punct.paren.l')}${guard.compensation?.note || ''}${lookup('punct.paren.r')}`,
       guard.repairBasis ? `${lookup('guard.repairbasis')}: ${guard.repairBasis}` : null,
       lookup('guard.noforce'),
       guard.restartSafe ? lookup('guard.restartsafenow') : lookup('guard.restartunsafe'),

@@ -144,7 +144,7 @@ function LinksRow(props) {
     if (idx) kids.push(h("span", { key: `sep${idx}`, className: "dshm-links-sep" }, "·"));
     kids.push(h(ExtLink, { key: label, href }, label));
   });
-  return h("div", { className: "dshm-links" }, h("span", { className: "dshm-links-k" }, `${lookup("detail.links")}：`), ...kids);
+  return h("div", { className: "dshm-links" }, h("span", { className: "dshm-links-k" }, `${lookup("detail.links")}${lookup("punct.colon")}`), ...kids);
 }
 
 function PhaseDot({ vm }) {
@@ -624,4 +624,3 @@ function ReadmeBlock({ pkg, repo }) {
 }
 
 export { safeScreenshots, officialLinks, LinksRow, Icon, Spin, PhaseDot, ToggleSwitch, TwoStepButton, RestartBanner, SearchBox, compactCount, Shot, useImgChain, UseImgChainProbe, Lightbox, XIcon, FsIcon, ProgressLine, ReadmeBlock };
-

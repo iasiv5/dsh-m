@@ -211,7 +211,7 @@ function SettingsTab({ notify, onRegistryChanged, onForceMarket, onForceUpdates,
       h("div", { className: "dshm-section-title" }, lookup("settings.community"), communitySwitch),
       communityBody,
       communitySummary && Array.isArray(communitySummary.errors) && communitySummary.errors.length && communityOn !== false
-        ? h("div", { className: "dshm-err" }, communitySummary.errors.join("；"))
+        ? h("div", { className: "dshm-err" }, communitySummary.errors.join(lookup("punct.listsep")))
         : null,
     ),
     // ② 精选清单（registry.json）：自定义源整体替换主清单，仅影响市场「精选」区
@@ -250,7 +250,7 @@ function SettingsTab({ notify, onRegistryChanged, onForceMarket, onForceUpdates,
       // 配置状态仅在异常态出现（ready 是无信息量的常态，不再常驻）
       snap.configStatus && snap.configStatus !== "ready"
         ? h("div", { className: snap.configStatus === "pending" ? "dshm-note warn" : "dshm-err" },
-            `${lookup("settings.status.label")}：${configStatusLabel(snap.configStatus)}${snap.configErrors && snap.configErrors.length ? `（${snap.configErrors.slice(0, 2).join("；")}）` : ""}`)
+            `${lookup("settings.status.label")}${lookup("punct.colon")}${configStatusLabel(snap.configStatus)}${snap.configErrors && snap.configErrors.length ? `${lookup("punct.paren.l")}${snap.configErrors.slice(0, 2).join(lookup("punct.listsep"))}${lookup("punct.paren.r")}` : ""}`)
         : null,
       h("div", { className: "dshm-kv", style: { marginTop: "4px" } },
         h("span", { className: "k" }, lookup("settings.configured")),
@@ -264,10 +264,10 @@ function SettingsTab({ notify, onRegistryChanged, onForceMarket, onForceUpdates,
         ? h("div", { className: "dshm-note warn" }, lookup("settings.trust.hint"))
         : null,
       snap.warnings && snap.warnings.length
-        ? h("div", { className: "dshm-note warn" }, `${lookup("settings.warnings")}：${snap.warnings.join("；")}`)
+        ? h("div", { className: "dshm-note warn" }, `${lookup("settings.warnings")}${lookup("punct.colon")}${snap.warnings.join(lookup("punct.listsep"))}`)
         : null,
       state && state.errors && state.errors.length
-        ? h("div", { className: "dshm-err" }, `${lookup("settings.remotehint")}：${state.errors.slice(0, 5).join("；")}`)
+        ? h("div", { className: "dshm-err" }, `${lookup("settings.remotehint")}${lookup("punct.colon")}${state.errors.slice(0, 5).join(lookup("punct.listsep"))}`)
         : null,
     ),
     // ③ 关于：当前定位 + 仓库/反馈链接（dsh-m 自身卡已按主人要求移除——升级走市场卡片/CLI，self-check/self-upgrade API 保留）。

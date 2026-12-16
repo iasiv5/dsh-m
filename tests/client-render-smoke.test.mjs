@@ -196,7 +196,7 @@ describe('client 渲染冒烟（SSR）——自由变量/接线炸弹回归门',
   it('已装卡收录名接线源锚（ADR-0029）', () => {
     assert.ok(_installedTabSrc.split('name: vm.displayName').length - 1 >= 2, 'Card 主名与 Icon 缺字回退两处都走收录名视图模型')
     assert.ok(_installedTabSrc.split('byline: vm.byline').length - 1 >= 1, '包名 byline 传参在')
-    assert.ok(_installedTabSrc.split('nameTitle: vm.nameTitle').length - 1 >= 1, '主名 title 传参在')
+    assert.ok(_installedTabSrc.split('nameTitle: vm.nameTitleKey ? lookup(vm.nameTitleKey, vm.nameTitleParams) : vm.nameTitleText').length - 1 >= 1, '主名 title 传参在')
     assert.ok(cardSrc.split('title: nameTitle').length - 1 >= 1, 'Card .dshm-name span 挂 title 属性')
   })
 

@@ -37,7 +37,9 @@ export function installedViewModel(it) {
     // showPkg 恒假：无 byline 节点、title=现名，DOM 与旧版一致（零行为承诺格）。
     displayName: it.registryName || it.name,
     byline: it.registryName && it.registryName !== it.pkg ? [{ text: it.pkg }] : null,
-    nameTitle: it.registryName && it.registryName !== it.pkg ? `${it.registryName}（${it.pkg}）` : it.name,
+    nameTitleKey: it.registryName && it.registryName !== it.pkg ? "installed.nameTitle" : null,
+    nameTitleParams: it.registryName && it.registryName !== it.pkg ? { name: it.registryName, pkg: it.pkg } : null,
+    nameTitleText: it.name,
   };
 }
 

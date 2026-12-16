@@ -10,6 +10,9 @@ import { DICTS, DICT_IDS } from '../src/client/dicts/index.js'
 
 import { createOperationsStore, restoreRecords, createOpsPump, opAppliesTo, reachedVersion, readReconcileNotified, writeReconcileNotified, RECONCILE_NOTIFIED_KEY, OP_STORAGE_KEY, upgradeNotify, TERMINAL_CLEARABLE, REGISTRY_DEFAULT_TARGET } from '../src/client/operations.js'
 import { groupOpsByDay, opRowVm } from '../src/client/operations-view.js'
+import { useUiLocale } from './helpers/ui-locale.mjs'
+
+useUiLocale('zh')
 
 /** localStorage mock（可注入故障）。 */
 function memStorage() {

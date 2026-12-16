@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react"
 import { normalizeMarketQuery, createZoneState, normalizeMarketResponse, searchSourceOf, resetPageOnFilterChange, mergeLatestFields, marketResponseEquivalent } from "./market-state.js"
 import { readMarketSnapshot, writeMarketSnapshot, isDefaultFirstPageQuery } from "./market-snapshot.js"
-import { subscribeLocale, localeRevision } from "./locale-state.js"
+import { subscribeLocale, localeRevision, dateLocaleTag } from "./locale-state.js"
 
 const API = "/dshm";
 // ---------- 本地 API（host: /dshm, method 分发） ----------
@@ -54,7 +54,7 @@ async function api(method, params, signal) {
 function fmtDate(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? d.toLocaleString("zh-CN", { hour12: false }) : "—";
+  return Number.isFinite(d.getTime()) ? d.toLocaleString(dateLocaleTag(), { hour12: false }) : "—";
 }
 
 function useAsync(fn, deps) {

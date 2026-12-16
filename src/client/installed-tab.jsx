@@ -52,7 +52,7 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
         res = await ops.runOp("toggle", it.pkg, call, { on: enabled }, first && first.opId);
       }
       const note = toggleNoticeKeys(res);
-      const extra = (res.warnings && res.warnings.length ? `（${res.warnings.join("；")}）` : "");
+      const extra = (res.warnings && res.warnings.length ? `${lookup("punct.paren.l")}${res.warnings.join(lookup("punct.listsep"))}${lookup("punct.paren.r")}` : "");
       // ADR-0023 第二刀：needsRestart 判定单源（委派 toggleNoticeKeys：live→false/restart→true）；文案仍走 note.textKey
       notify({ kind: "ok", needsRestart: restartBannerDecision("toggle", res).needsRestart, text: lookup(note.textKey, note.params) + extra });
       // toggle 只重取已装视图：开关不改变 installed-ness 与版本，市场×2/updates 无需跟随
@@ -193,7 +193,7 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
           key: it.pkg,
           icon: h(Icon, { entry: { name: vm.displayName, github: vm.githubRepo, icon: null, iconDataUri: it.iconDataUri ?? null } }),
           name: vm.displayName,
-          nameTitle: vm.nameTitle,
+          nameTitle: vm.nameTitleKey ? lookup(vm.nameTitleKey, vm.nameTitleParams) : vm.nameTitleText,
           byline: vm.byline,
           topRight: h(ToggleSwitch, {
             vm: tvm,
@@ -208,7 +208,7 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
                 ? h("span", { className: "dshm-badge", key: "r" }, lookup("badge.market"))
                 : h("span", { className: "dshm-badge info", key: "r" }, lookup("badge.nonmarket")),
           ],
-          desc: it.description || "（无描述）",
+          desc: it.description || lookup("installed.noDesc"),
           sub: [
             h(PhaseDot, { key: "dot", vm: tvm }),
             pendingOn === undefined

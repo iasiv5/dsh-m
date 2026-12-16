@@ -45,4 +45,8 @@ describe('宿主语言接线（ADR-0041）', () => {
     assert.ok(main.slice(i, i + 200).includes('useLocaleRevision();'), 'MarketPanel 首语句订阅语言修订号')
     assert.equal(count(read('hooks.js'), 'useSyncExternalStore(subscribeLocale, localeRevision, localeRevision)'), 1)
   })
+  it('operations 错误文案经 lookup', () => {
+    assert.equal(count(read('operations.js'), "import { lookup } from './i18n.js'"), 1)
+    assert.equal(count(read('operations.js'), "lookup('op.restore.interrupted')"), 1)
+  })
 })

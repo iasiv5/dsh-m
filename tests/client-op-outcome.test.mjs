@@ -20,32 +20,32 @@ describe('op-outcome · guardBlockedText（守卫全版五段装配，×3 逐字
 
   it('① repBasis 无 + restartSafe true：四段', () => {
     assert.equal(oc.guardBlockedText({ compensation: comp, needsRestart: true, restartSafe: true }),
-      'guard.blocked | guard.compstatus: compensated（清理完成） | guard.noforce | guard.restartsafenow')
+      'guard.blocked | guard.compstatus: compensatedpunct.paren.l清理完成punct.paren.r | guard.noforce | guard.restartsafenow')
   })
 
   it('② repBasis 有 + restartSafe true：五段含 repairBasis', () => {
     assert.equal(oc.guardBlockedText({ compensation: comp, repairBasis: '旧 spec', restartSafe: true }),
-      'guard.blocked | guard.compstatus: compensated（清理完成） | guard.repairbasis: 旧 spec | guard.noforce | guard.restartsafenow')
+      'guard.blocked | guard.compstatus: compensatedpunct.paren.l清理完成punct.paren.r | guard.repairbasis: 旧 spec | guard.noforce | guard.restartsafenow')
   })
 
   it('③ repBasis 有 + restartSafe false：末段 restartunsafe', () => {
     assert.equal(oc.guardBlockedText({ compensation: comp, repairBasis: '旧 spec', restartSafe: false }),
-      'guard.blocked | guard.compstatus: compensated（清理完成） | guard.repairbasis: 旧 spec | guard.noforce | guard.restartunsafe')
+      'guard.blocked | guard.compstatus: compensatedpunct.paren.l清理完成punct.paren.r | guard.repairbasis: 旧 spec | guard.noforce | guard.restartunsafe')
   })
 
   it('④ repBasis 无 + restartSafe false：四段', () => {
     assert.equal(oc.guardBlockedText({ compensation: comp, restartSafe: false }),
-      'guard.blocked | guard.compstatus: compensated（清理完成） | guard.noforce | guard.restartunsafe')
+      'guard.blocked | guard.compstatus: compensatedpunct.paren.l清理完成punct.paren.r | guard.noforce | guard.restartunsafe')
   })
 
   it('⑤ compstatus 全缺省：status→—、note→空串', () => {
     assert.equal(oc.guardBlockedText({ restartSafe: false }),
-      'guard.blocked | guard.compstatus: —（） | guard.noforce | guard.restartunsafe')
+      'guard.blocked | guard.compstatus: —punct.paren.lpunct.paren.r | guard.noforce | guard.restartunsafe')
   })
 
   it('⑥ repairBasis 空串（falsy）：段缺席同 ④', () => {
     assert.equal(oc.guardBlockedText({ compensation: comp, repairBasis: '', restartSafe: false }),
-      'guard.blocked | guard.compstatus: compensated（清理完成） | guard.noforce | guard.restartunsafe')
+      'guard.blocked | guard.compstatus: compensatedpunct.paren.l清理完成punct.paren.r | guard.noforce | guard.restartunsafe')
   })
 })
 
@@ -158,7 +158,7 @@ describe('op-outcome · mutationFailed（superseded/guard/plain × verb 五枚�
 
   it('② guard：kind err + 与 guardBlockedText 同串', () => {
     assert.deepEqual(oc.mutationFailed({ guard: { compensation: { status: 'compensated', note: 'n' }, restartSafe: false } }, { verb: 'upgrade', target: 'p' }),
-      { kind: 'err', text: 'guard.blocked | guard.compstatus: compensated（n） | guard.noforce | guard.restartunsafe' })
+      { kind: 'err', text: 'guard.blocked | guard.compstatus: compensatedpunct.paren.lnpunct.paren.r | guard.noforce | guard.restartunsafe' })
   })
 
   it('③ plain Error：message 插值', () => {

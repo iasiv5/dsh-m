@@ -226,7 +226,7 @@ function DetailModal({ it, labels, busy, onClose, onInstall, onUpgrade, upgradeB
           ? kv(
               lookup("modal.publishedAt"),
               pubAt
-                ? `${fmtDate(pubAt)}（${publishedDays(pubAt) === 0 ? lookup("modal.today") : lookup("modal.daysAgo", { n: publishedDays(pubAt) })}）`
+                ? `${fmtDate(pubAt)}${lookup("punct.paren.l")}${publishedDays(pubAt) === 0 ? lookup("modal.today") : lookup("modal.daysAgo", { n: publishedDays(pubAt) })}${lookup("punct.paren.r")}`
                 : pubLoading
                   ? "…"
                   : "—",
@@ -236,13 +236,13 @@ function DetailModal({ it, labels, busy, onClose, onInstall, onUpgrade, upgradeB
           ? kv(
               lookup("modal.dlwindow"),
               typeof it.downloads === "number"
-                ? h("span", { title: String(it.downloads) }, `${compactCount(it.downloads)}（${it.downloadsStart || "?"} ~ ${it.downloadsEnd || "?"}${it.downloadsCheckedAt ? `，${lookup("modal.checkedat")} ${it.downloadsCheckedAt}` : ""}）`)
+                ? h("span", { title: String(it.downloads) }, `${compactCount(it.downloads)}${lookup("punct.paren.l")}${it.downloadsStart || "?"} ~ ${it.downloadsEnd || "?"}${it.downloadsCheckedAt ? `${lookup("punct.comma")}${lookup("modal.checkedat")} ${it.downloadsCheckedAt}` : ""}${lookup("punct.paren.r")}`)
                 : lookup("modal.dlnone"),
             )
           : null,
         kv(lookup("detail.latest"), it.latestVersion ? `v${it.latestVersion}` : it.latestTag ? it.latestTag : it.latestSha ? it.latestSha : it.latestError ? (it.version ? lookup("sub.snapshot", { v: it.version }) : it.latestError) : "—"),
         kv(lookup("detail.installed"), it.installedPkg ? `${it.installedPkg} v${it.installedVersion || "?"}` : lookup("installed.none")),
-        it.community !== true && Array.isArray(it.verified) && it.verified.length ? kv(lookup("modal.verified"), it.verified.join("、")) : null,
+        it.community !== true && Array.isArray(it.verified) && it.verified.length ? kv(lookup("modal.verified"), it.verified.join(lookup("punct.join"))) : null,
         it.audience === "internal" ? kv(lookup("modal.audience.label"), lookup("modal.audience.value")) : null,
         it.decoupled === true ? kv(lookup("modal.decoupled.label"), lookup("modal.decoupled.value")) : null,
         (it.tags || []).length ? kv(lookup("modal.tags"), it.tags.join(", ")) : null,

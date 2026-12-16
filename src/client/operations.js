@@ -19,6 +19,7 @@
  *   纯函数与其 Node 测试随 #36 接口瘦身移除。）
  * 不依赖 DOM/React，Node tests 直接 import。
  */
+import { lookup } from './i18n.js'
 
 /** 操作记录的参数载体（0.7.0 Task 13 契约扩展）：install 的 version/forceIncompatible、
  *  toggle 的 on、upgrade 的 force、community-toggle 的 on、registry-url 的 from 等——
@@ -358,10 +359,10 @@ export async function restoreRecords(records, stillApplies, installedVersionOf) 
       out.push(
         applies
           ? { ...rec, status: 'queued' }
-          : { ...rec, status: 'superseded', error: '恢复时前提消失（校验不成立）', updatedAt: Date.now() },
+          : { ...rec, status: 'superseded', error: lookup('op.restore.superseded'), updatedAt: Date.now() },
       )
     } else if (rec.status === 'input') {
-      out.push({ ...rec, status: 'failed', error: '待决确认不可恢复，请重新发起', updatedAt: Date.now() })
+      out.push({ ...rec, status: 'failed', error: lookup('op.restore.inputUnrecoverable'), updatedAt: Date.now() })
     } else if (rec.status === 'running') {
       // 0.10.3（挂账 1，0.10.2 真机事件）：升级/自升级中断 ≠ 一定失败——installBundle 可能已写穿
       // 账面（post-write 伪失败）而面板随宿主换装重载打断了泵落账。实读账面：已到 meta.toVersion
@@ -393,7 +394,7 @@ export async function restoreRecords(records, stillApplies, installedVersionOf) 
           continue
         }
       }
-      out.push({ ...rec, status: 'failed', error: '进程重启中断', updatedAt: Date.now() })
+      out.push({ ...rec, status: 'failed', error: lookup('op.restore.interrupted'), updatedAt: Date.now() })
     } else {
       out.push({ ...rec })
     }
@@ -465,7 +466,7 @@ export function createOpsPump(store, getCtx) {
             applies = false
           }
           if (!applies) {
-            finalize({ status: 'superseded', error: '执行时前提消失（已手动处理？）' })
+            finalize({ status: 'superseded', error: lookup('op.run.superseded') })
             if (waitersEntry) {
               waitersEntry.reject(Object.assign(new Error('op superseded'), { opSuperseded: true, opId: queued.id }))
             }
@@ -489,7 +490,7 @@ export function createOpsPump(store, getCtx) {
             // 返回 { ok: true }，此赋值对现有流零行为变化；opWarning 若未来出现也不再被吞。
             else value = r
           } else {
-            err = new Error('无执行上下文（面板未挂载）')
+            err = new Error(lookup('op.run.noContext'))
           }
         } catch (e) {
           err = e
@@ -570,4 +571,3 @@ export function createOpsPump(store, getCtx) {
  * @param {(rec: OperationRecord) => Promise<{ ok: boolean; error?: string; warning?: string }>} dispatch
  * @param {(rec: OperationRecord) => Promise<boolean>} stillApplies
  */
-
