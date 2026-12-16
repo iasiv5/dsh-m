@@ -63,6 +63,11 @@ async function openMarket(page) {
   return { first, opened }
 }
 
+async function domClick(loc) {
+  await loc.waitFor({ state: 'attached', timeout: 8000 })
+  await loc.evaluate((el) => el.click())
+}
+
 async function switchHostLocale(page, id) {
   const dlgSel = '[data-shortcut-modal="settings"]'
   // 打开官方设置弹窗：优先快捷键 Control+,；未命中再走 AccountMenu（settings.launcher）或裸 settings.trigger 兜底
@@ -77,16 +82,16 @@ async function switchHostLocale(page, id) {
       return kind
     })
     if (clickedAccount === 'menu') {
-      await page.locator('[role="menu"] [role="menuitem"]').first().click({ timeout: 8000, force: true })
+      await domClick(page.locator('[role="menu"] [role="menuitem"]').first())
     }
     await page.waitForSelector(dlgSel, { timeout: 10000 })
   }
-  await page.locator(`${dlgSel} button[aria-haspopup="menu"]`).first().click({ timeout: 8000, force: true })
-  await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: NATIVE_LABEL[id] }).first().click({ timeout: 8000, force: true }).catch(async () => {
-    await page.getByText(NATIVE_LABEL[id], { exact: true }).last().click({ timeout: 8000, force: true })
+  await domClick(page.locator(`${dlgSel} button[aria-haspopup="menu"]`).first())
+  await domClick(page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: NATIVE_LABEL[id] }).first()).catch(async () => {
+    await domClick(page.getByText(NATIVE_LABEL[id], { exact: true }).last())
   })
   // 只关设置弹窗（保持背后的 .dshm-panel 打开，验证面板实时重渲染）
-  await page.locator(`${dlgSel} [class*="close"]`).first().click({ timeout: 8000, force: true })
+  await domClick(page.locator(`${dlgSel} [class*="close"]`).first())
   await page.waitForSelector(dlgSel, { state: 'detached', timeout: 8000 }).catch(() => {})
   const wantLang = id === 'zh' ? 'zh-CN' : id
   await page.waitForFunction(
