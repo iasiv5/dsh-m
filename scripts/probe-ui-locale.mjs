@@ -77,16 +77,16 @@ async function switchHostLocale(page, id) {
       return kind
     })
     if (clickedAccount === 'menu') {
-      await page.locator('[role="menu"] [role="menuitem"]').first().click({ timeout: 8000 })
+      await page.locator('[role="menu"] [role="menuitem"]').first().click({ timeout: 8000, force: true })
     }
     await page.waitForSelector(dlgSel, { timeout: 10000 })
   }
-  await page.locator(`${dlgSel} button[aria-haspopup="menu"]`).first().click({ timeout: 8000 })
-  await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: NATIVE_LABEL[id] }).first().click({ timeout: 8000 }).catch(async () => {
-    await page.getByText(NATIVE_LABEL[id], { exact: true }).last().click({ timeout: 8000 })
+  await page.locator(`${dlgSel} button[aria-haspopup="menu"]`).first().click({ timeout: 8000, force: true })
+  await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: NATIVE_LABEL[id] }).first().click({ timeout: 8000, force: true }).catch(async () => {
+    await page.getByText(NATIVE_LABEL[id], { exact: true }).last().click({ timeout: 8000, force: true })
   })
   // 只关设置弹窗（保持背后的 .dshm-panel 打开，验证面板实时重渲染）
-  await page.locator(`${dlgSel} [class*="close"]`).first().click({ timeout: 8000 })
+  await page.locator(`${dlgSel} [class*="close"]`).first().click({ timeout: 8000, force: true })
   await page.waitForSelector(dlgSel, { state: 'detached', timeout: 8000 }).catch(() => {})
   const wantLang = id === 'zh' ? 'zh-CN' : id
   await page.waitForFunction(
