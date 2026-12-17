@@ -40,6 +40,18 @@ export function failingTitles(output) {
   return titles
 }
 
+/** 判定 expect 是否锚定在套件源码的 it/test 标题字面量行内（d4ec135 教训：expect 钉断言
+ *  message 时 classify 必 killed-unrelated——failingTitles 只抽标题面，且首个失败断言
+ *  即中止 it）。行内判定口径：expect 出现于同时含 it(/test( 调用的行（仓规标题单行）。 */
+export function expectTitleAnchored(suiteTexts, expect) {
+  for (const text of suiteTexts) {
+    for (const line of text.split(/\r?\n/)) {
+      if (/\b(?:it|test)\s*\(/.test(line) && line.includes(expect)) return true
+    }
+  }
+  return false
+}
+
 /** build-broke 注记用的构建输出尾部（压成单行；retro 2026-11-30 第 11 项：失败病因须随状态可见，不再 --keep 手挖）。
  *  两流合并后 error 形行优先——tsc 诊断走 stdout、失败转储走 stderr（实调：纯 stderr 尾部只见 Command failed 壳）；
  *  error 形行 = tsc `error TS…` / esbuild `✘` / `[ERROR]`；无命中回落纯尾部。 */
@@ -87,6 +99,17 @@ async function main(argv) {
   const manifest = JSON.parse(readFileSync(join(root, 'scripts', 'mutants.json'), 'utf8'))
   const mutants = manifest.mutants.filter((m) => !only || only.has(m.id))
   if (mutants.length === 0) throw new Error('清单为空（检查 --only 与 scripts/mutants.json）')
+
+  // 注册期校验（d4ec135 教训）：expect 必须锚定在 suite 的 it/test 标题字面量行——钉断言
+  // message 时单点红验证在 working tree 可见、HEAD 整套复跑必 killed-unrelated。
+  // suite 是 spawnSync 参数表：文件（tests/ 前缀）、node --test 旗标与旗标值混排——只读文件元素。
+  for (const m of mutants) {
+    if (m.expect === undefined) continue
+    const texts = m.suite.filter((s) => s.startsWith('tests/')).map((s) => readFileSync(join(root, s), 'utf8'))
+    if (!expectTitleAnchored(texts, m.expect)) {
+      throw new Error(`mutant ${m.id}：expect「${m.expect}」未锚定在 ${m.suite.join(' ')} 的 it/test 标题字面量行——应钉标题而非断言 message；worktree 只见已提交内容，单点红验证须以提交后 HEAD 视角复验`)
+    }
+  }
 
   const tmp = mkdtempSync(join(tmpdir(), 'dshm-mutate-'))
   const wt = join(tmp, 'wt')

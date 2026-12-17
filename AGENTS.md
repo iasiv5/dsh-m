@@ -39,6 +39,8 @@ This file is a navigation index; repository scripts and [`docs/CODING-STANDARDS.
 ## Releasing
 
 - 发版走 `npm run release`（脚本头部列出前置条件与步骤，含 lock 三处同步）；门禁 `npm run check-release`。不要手动打 tag：2026-11-01 实录，tag 落在未包含 registry.json 的提交上、lock 未同步，CI 门禁两次失败并两次重打 tag。
+- 版本号口径：兼容线内功能批次走 patch（0.12.31/0.12.32 先例）；minor 留给默认行为/兼容面变化的战役（0.13.0 先例）；不显然时先问 owner 再起跑 release。
+- 起跑 release 前先跑两个秒级快检：`bash scripts/sensitive-scan.sh <上一 tag>` 与 `node scripts/check-release.mjs`（暴露区间覆盖/敏感面命中；二者在 release 脚本内排在全量门禁之后，带病起跑的发现成本是一轮全量）。
 - **发版动作需当轮明确批准**：`npm run release`（push/tag/publish）与 issue 关闭属不可逆公开动作——「批准开工」不默认涵盖发版与关闭步骤，执行到二者前停下等主人确认。（2026-11-02 #42 战役实录：批准开工后被中途叫停一次、回帖草案另送审一次。）
 - lock 三处一致判定见 `scripts/release-lock.mjs`；`scripts/release.mjs` 发现不一致时自动同步，同步后的 `package-lock.json` 需纳入发版提交。
 - CHANGELOG 顶条（中英都要）必须引用至少一个 `tests/*.test.mjs` 文件（`check-release` 门禁「测试引用可核对」；0.12.25 实录：无文件引用即红一轮）。

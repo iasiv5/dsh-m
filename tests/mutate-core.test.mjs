@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { countNeedle, applyMutant, summarize, failingTitles, classify, stderrTail } from '../scripts/mutate.mjs'
+import { countNeedle, applyMutant, summarize, failingTitles, classify, stderrTail, expectTitleAnchored } from '../scripts/mutate.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -109,5 +109,29 @@ describe('scripts/mutants.json：清单结构', () => {
     for (const m of mutants) {
       assert.ok(readFileSync(join(root, m.file), 'utf8').length > 0, `${m.id}：文件 ${m.file} 缺失或为空`)
     }
+  })
+})
+
+describe('expectTitleAnchored（d4ec135 教训：expect 钉 it 标题而非断言 message）', () => {
+  const suite = [
+    "describe('x', () => {",
+    "  it('405 只接受 POST → API_INVALID_PARAM', async () => {",
+    "    assert.equal(r.body.errorCode, 'API_INVALID_PARAM', '405 只接受 POST → API_INVALID_PARAM')",
+    "  })",
+    "})",
+  ].join('\n')
+
+  it('expect 出现在 it 标题字面量行 → 锚定成立', () => {
+    assert.equal(expectTitleAnchored([suite], '405 只接受 POST'), true)
+  })
+
+  it('expect 只出现在断言 message 行（行内无 it(/test( 调用）→ 未锚定', () => {
+    assert.equal(expectTitleAnchored([suite], '未知异常仍回退原文'), false)
+  })
+
+  it('test( 调用行同样锚定；多文件任一命中即可', () => {
+    const t = "test('rolled-back（LOCK_INTEGRITY_MISMATCH）→ systemic', async () => {})"
+    assert.equal(expectTitleAnchored([t], 'LOCK_INTEGRITY_MISMATCH'), true)
+    assert.equal(expectTitleAnchored(['不含锚的文件', suite], '405 只接受 POST'), true)
   })
 })
