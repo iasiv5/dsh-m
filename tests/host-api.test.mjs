@@ -313,14 +313,20 @@ describe('host-api：协议防护', () => {
     const removed = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market', primaryOnly: true } })
     assert.equal(removed.status, 400)
     assert.equal(removed.body.errorCode, 'API_METHOD_REMOVED', 'primaryOnly 已删除臂 → API_METHOD_REMOVED')
+  })
+
+  it('405 只接受 POST 与 MarketQueryError 400 透传 → API_INVALID_PARAM（Batch 1b 边缘②）', async () => {
     // #104 Batch 1b（ADR-0042 边缘②）：400 域参数违例（MarketQueryError 透传等）与 405 →
-    // API_INVALID_PARAM 一码吃同域；401 认证失败仍不派生（维持 1a 判例）
+    // API_INVALID_PARAM 一码吃同域；401 认证失败仍不派生（维持 1a 判例）。独立成 it——
+    // mutants `invalid-param-derivation-dropped` 的 expect 钉本标题（killed-unrelated 教训：
+    // expect 须指向 it 标题而非断言 message，#87 同款实录复现）。
+    const { dispatcher } = setup()
     const get = await callApi(dispatcher, { method: 'GET', headers: JSON_HEADERS, body: { method: 'ping' } })
     assert.equal(get.status, 405)
-    assert.equal(get.body.errorCode, 'API_INVALID_PARAM', '405 只接受 POST → API_INVALID_PARAM（Batch 1b 边缘②）')
+    assert.equal(get.body.errorCode, 'API_INVALID_PARAM', '405 只接受 POST → API_INVALID_PARAM')
     const badSource = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market', source: 'nope' } })
     assert.equal(badSource.status, 400)
-    assert.equal(badSource.body.errorCode, 'API_INVALID_PARAM', 'MarketQueryError 透传臂 → API_INVALID_PARAM（Batch 1b 边缘②）')
+    assert.equal(badSource.body.errorCode, 'API_INVALID_PARAM', 'MarketQueryError 透传臂 → API_INVALID_PARAM')
   })
 })
 
