@@ -27,6 +27,9 @@ fi
 scan_stream() {
   local label="$1"
   local input="$2"
+  # 行内豁免：新增行含标记 `sensitive-scan:allow` 时跳过——用于语义必含敏感词的技术行
+  # （如 URL 标准属性名 url.password；2026-12-17 #104 发版轮引入，每处使用附理由注释）
+  input=$(printf '%s\n' "$input" | grep -v 'sensitive-scan:allow' || true)
   local cred_hits abs_hits
   cred_hits=$(printf '%s\n' "$input" | grep -inE "$CRED_RE" || true)
   abs_hits=$(printf '%s\n' "$input" | grep -nE "$ABSPATH_RE" || true)
@@ -42,6 +45,6 @@ scan_stream() {
 if [ "$mode" = "file" ]; then
   scan_stream "$target" "$(cat "$target")"
 else
-  added=$(git diff "${target}..HEAD" -- ':!scripts/sensitive-scan.sh' | grep -E '^\+[^+]' || true)
+  added=$(git diff "${target}..HEAD" -- ':!scripts/sensitive-scan.sh' | grep -E '^\+[^+]' | grep -v 'sensitive-scan:allow' || true)
   scan_stream "${target}..HEAD" "$added"
 fi

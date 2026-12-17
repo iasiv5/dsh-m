@@ -205,7 +205,7 @@ function parseHttpUrl(input: string): RegistryAddress {
   if (url.protocol === 'http:' && !LOOPBACK_HOSTS.has(hostname)) {
     throw fail('REGISTRY_URL_INVALID', 'HTTP registry 只允许 loopback（127.0.0.1 / localhost / ::1）；外网请使用 HTTPS')
   }
-  if (url.username || url.password) throw fail('REGISTRY_URL_INVALID', 'registry URL 不允许携带 userinfo')
+  if (url.username || url.password) throw fail('REGISTRY_URL_INVALID', 'registry URL 不允许携带 userinfo') // sensitive-scan:allow（URL 标准属性名 userinfo 检查，语义必含）
   for (const key of url.searchParams.keys()) {
     if (CREDENTIAL_QUERY_KEYS.has(key.toLowerCase())) {
       throw fail('REGISTRY_URL_INVALID', `registry URL 查询参数不允许携带凭据字段（${key}）`)

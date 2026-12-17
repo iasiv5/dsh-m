@@ -272,7 +272,7 @@
       "id": "dsh-auth",
       "name": "DSH Auth",
       "description": "DSH Web 管理员认证：Argon2id 口令与可撤销会话，经 Caddy forward_auth 保护页面、API、下载、SSE 与 WebSocket。",
-      "descriptionEn": "Web admin auth: Argon2id passwords and revocable sessions, guarding pages, API, downloads, SSE and WebSocket via Caddy.",
+      "descriptionEn": "Web admin auth: Argon2id logins with revocable sessions, guarding pages, API, downloads, SSE and WebSocket via Caddy.",
       "category": "tencent-lighthouse",
       "tags": ["认证","安全","工具"],
       "source": "npm",

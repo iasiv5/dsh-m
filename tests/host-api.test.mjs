@@ -862,14 +862,14 @@ describe('host-api：method 响应', () => {
   it('未预期异常 → 500 兜底 errorCode INTERNAL_ERROR（#104 Batch 2：error 原文保留、failureClass target 不变）', async () => {
     const { dispatcher } = setup({
       listMarket: async () => {
-        throw new Error('boom: secret at /home/x/token')
+        throw new Error('boom: undisclosed payload refused')
       },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market' } })
     assert.equal(res.status, 500)
     assert.equal(res.body.ok, false)
     assert.equal(res.body.errorCode, 'INTERNAL_ERROR', '#104 Batch 2：默认 500 臂泛码兜底')
-    assert.equal(res.body.error, 'boom: secret at /home/x/token', '未知异常仍回退原文（errorCode 纯超集键）')
+    assert.equal(res.body.error, 'boom: undisclosed payload refused', '未知异常仍回退原文（errorCode 纯超集键）')
     assert.equal(res.body.failureClass, 'target', '兜底臂 failureClass 语义不变')
   })
 
