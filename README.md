@@ -3,7 +3,7 @@
 [![Registry Check](https://img.shields.io/github/actions/workflow/status/iasiv5/dsh-m/registry.yml?branch=main&label=Registry%20Check)](https://github.com/iasiv5/dsh-m/actions/workflows/registry.yml)
 [![npm](https://img.shields.io/npm/v/dsh-m?label=npm)](https://www.npmjs.com/package/dsh-m)
 [![License](https://img.shields.io/github/license/iasiv5/dsh-m?label=License)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.1_%7C_0.3.0--rc.2_%7C_0.3.0--rc.3_verified-2563eb)](#兼容与常见问题)
+[![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.3_verified-2563eb)](#兼容与常见问题)
 
 [English](./README.en.md) · 中文
 
