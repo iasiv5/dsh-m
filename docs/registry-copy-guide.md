@@ -1,6 +1,6 @@
 # Registry 文案规范（registry-copy-guide）
 
-> 管辖范围：`registry.json` 当前 34 条收录条目的 `description` 与 `tags` 写法（0.9.16 严筛后 23→19；后续移除 DSH Docs Panel，19→18；收录 dsh-market，18→19；收录 dsh-mermaid，19→20；移除 dsh-flowglass，20→19；收录 ds-bot，19→20；收录 dsh-mcp-tools，20→21；收录 dsh-archive-trash，21→22；收录 dsh-ops，22→23；收录 dsh-chatlock，23→24；收录 dsh-provider-card，24→25；收录宝玉四件套（baoyu），25→29；收录 dsh-guizang-design（guizang），29→30；收录 dsh-skills（self-dev），30→31；2026-11-01 撤出 dsh-chatlock（安装不可用），dsh-pet 顶替入 watchlist（31 条不变）；2026-11-03 收录 dsh-claude-motion（baoyu），31→32；2026-11-04 收录 qiaomu-rss-dsh（watchlist，github 源），32→33；2026-11-07 收录 dsh-send-later（essentials 主桶＋self-dev 次桶，coupled），33→34；2026-11-07 收录 dsh-media-desk（cui-picks，三方），34→35；2026-11-07 dsh-guizang-design 主桶改 cui-picks（歸藏专区转次桶 alsoCategories），35 条不变；2026-11-07 收录 agentero-dsh（cui-picks，三方），35→36；2026-11-10 收录 dsh-stock-kanban（self-dev，coupled），36→37；2026-11-15 baoyu 5 条纯 npm 化（上游 repo 消失，github/homepage 双删，条目保留）+ 下架 browser-skill-dsh-plugin（tencent-lighthouse，上游退役插件形态），37→36；2026-11-18 收录 dsh-open-artifact（baoyu，npm+github 双源），36→37；2026-11-19 下架 dsh-chat-manager（watchlist，上游 GitHub 仓库 404），37→36；2026-11-19 自研 11 条 description 刷新：DSH 版本句退役（兼容事实归 verified 与 README，见 §4）、品牌词不进描述、自研 icon 钉版改浮动 @major；同日 verified 收敛（自研原则不填，唯一例外 skip-auth）与 homepage 死栏位移除（github+npm 在场时 officialLinks 永不渲染 homepage），36 条不变；2026-12-14 下架宝玉五条（baoyu，主人指令撤出精选收录；继任者 dsh-open-artifact 保留），36→31；同日新建 invest 分区（0.12.31 先发、registry 后推两段式）并收录 dsh-finance（同花顺金融数据，三方，npm+github 双源），31→32；同日 dsh-stock-kanban 增 alsoCategories ["invest"] 次桶（32 条不变）；2026-12-15 收录 dsh-sidebar-pins 与 dsh-pkill-guard（self-dev，作者自用 internal），32→34；策展八桶：essentials/invest/cui-picks/baoyu/guizang/self-dev/tencent-lighthouse/watchlist（0.12.31 新增 invest「投资交易」，主人指定位于装机必备与崔添翼精选之间）。
+> 管辖范围：`registry.json` 当前 34 条收录条目的 `description` / `descriptionEn`（#105 双语内容语）与 `tags` 写法（0.9.16 严筛后 23→19；后续移除 DSH Docs Panel，19→18；收录 dsh-market，18→19；收录 dsh-mermaid，19→20；移除 dsh-flowglass，20→19；收录 ds-bot，19→20；收录 dsh-mcp-tools，20→21；收录 dsh-archive-trash，21→22；收录 dsh-ops，22→23；收录 dsh-chatlock，23→24；收录 dsh-provider-card，24→25；收录宝玉四件套（baoyu），25→29；收录 dsh-guizang-design（guizang），29→30；收录 dsh-skills（self-dev），30→31；2026-11-01 撤出 dsh-chatlock（安装不可用），dsh-pet 顶替入 watchlist（31 条不变）；2026-11-03 收录 dsh-claude-motion（baoyu），31→32；2026-11-04 收录 qiaomu-rss-dsh（watchlist，github 源），32→33；2026-11-07 收录 dsh-send-later（essentials 主桶＋self-dev 次桶，coupled），33→34；2026-11-07 收录 dsh-media-desk（cui-picks，三方），34→35；2026-11-07 dsh-guizang-design 主桶改 cui-picks（歸藏专区转次桶 alsoCategories），35 条不变；2026-11-07 收录 agentero-dsh（cui-picks，三方），35→36；2026-11-10 收录 dsh-stock-kanban（self-dev，coupled），36→37；2026-11-15 baoyu 5 条纯 npm 化（上游 repo 消失，github/homepage 双删，条目保留）+ 下架 browser-skill-dsh-plugin（tencent-lighthouse，上游退役插件形态），37→36；2026-11-18 收录 dsh-open-artifact（baoyu，npm+github 双源），36→37；2026-11-19 下架 dsh-chat-manager（watchlist，上游 GitHub 仓库 404），37→36；2026-11-19 自研 11 条 description 刷新：DSH 版本句退役（兼容事实归 verified 与 README，见 §4）、品牌词不进描述、自研 icon 钉版改浮动 @major；同日 verified 收敛（自研原则不填，唯一例外 skip-auth）与 homepage 死栏位移除（github+npm 在场时 officialLinks 永不渲染 homepage），36 条不变；2026-12-14 下架宝玉五条（baoyu，主人指令撤出精选收录；继任者 dsh-open-artifact 保留），36→31；同日新建 invest 分区（0.12.31 先发、registry 后推两段式）并收录 dsh-finance（同花顺金融数据，三方，npm+github 双源），31→32；同日 dsh-stock-kanban 增 alsoCategories ["invest"] 次桶（32 条不变）；2026-12-15 收录 dsh-sidebar-pins 与 dsh-pkill-guard（self-dev，作者自用 internal），32→34；策展八桶：essentials/invest/cui-picks/baoyu/guizang/self-dev/tencent-lighthouse/watchlist（0.12.31 新增 invest「投资交易」，主人指定位于装机必备与崔添翼精选之间）。
 > schema 硬约束见 `docs/DESIGN.md` §2.2（本规范只管文案，不改 schema）。
 > 保鲜机制：自研条目的兼容声明核对已纳入
 > `dsh-workspace/01_docs/dsh-intall-know-how/008`（DSH 升级后必查）。
@@ -12,7 +12,7 @@
 
 ## 2. 长度预算（硬性）
 
-- **全条 ≤60 全角当量**。当量定义：全角字符 = 1，ASCII 字符 = 0.5（与卡片实际渲染宽度对齐）。
+- **全条 ≤60 全角当量**。当量定义：全角字符 = 1，ASCII 字符 = 0.5（与卡片实际渲染宽度对齐）。`descriptionEn` 同一预算——ASCII 0.5 当量即 ≤120 字符，validate 同门校验。
 - 句式模板：〔定位一句〕＋〔1–2 个关键能力〕＋〔前置/集成/解耦关系（如有）〕。
 - 细节装不下就归 homepage（仓库 README），不硬塞。
 - **无保鲜机制的精确数字不进文案**（如「7 个工具」「N 套皮肤」）；**描述不携带 DSH 版本号**——「已适配」兼容句与「需 DSH ≥x」地板句已退役（2026-11-19，见 §4），兼容事实归 `verified` 数组与各仓 README/COMPATIBILITY，升级必查清单只保鲜数据面。
@@ -21,7 +21,8 @@
 
 - 中性描述体；不出现口语渲染（「烦人的」「烦人」「一站搞定」类）。
 - 统一中文标点；枚举用顿号；品牌中文名可保留在句首（如「流镜：」），兼作中文检索入口。
-- 描述一律中文；专有名词（Copilot、Selkies、xterm…）保留原文。
+- `description` 一律中文，`descriptionEn` 一律英文（纯 ASCII，汉字混入 validate 会 warn）；en 内容语取英文描述，其余界面取中文（ADR-0041 contentLang 口径）；专有名词（Copilot、Selkies、xterm…）两侧保留原文。
+- `descriptionEn` 句式对应（§4 三句式的英文形态）：`需 <对象>` → `Requires <object>`；`可选集成 <对象>` → `; optional <object>`（紧凑形）；`版本无关，详见仓库` → `Version-independent; see repo.`；`详见仓库` → `See repo.`。中性描述体、句首大写、不写营销渲染，与中文侧同一语气纪律。
 
 ## 4. 前置 / 依赖 / 集成 / 解耦声明
 

@@ -332,7 +332,9 @@ export interface CommunityOutcome {
 // ---------- 迁入：isCommunityEntry ----------
 
 export function isCommunityEntry(entry: RegistryEntry | CommunityEntry): entry is CommunityEntry {
-  return (entry as CommunityEntry).descriptionEn !== undefined
+  // 0.13.1 裁决（#105）：descriptionEn 升级为精选双语内容字段，判据退役；改显式 community 戳
+  // （community-adapter 构造唯一写入；registry loader 对 curated 未知键硬拒，戳不可从清单侧伪入）
+  return (entry as CommunityEntry).community === true
 }
 
 // ---------- 匹配索引（ADR-0016 决策 5：O(I×M) 扫描 → O(I) 查表；R2-3 双域；R2-6 source 守卫） ----------

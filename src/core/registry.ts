@@ -42,6 +42,10 @@ export interface RegistryEntry {
   id: string
   name: string
   description: string
+  /** 英文描述（#105 双语内容语，ADR-0041 后继）：en 内容语取用（market-tab / detail-modal
+   *  contentLang 门）与搜索英文权重（search-relevance W_DESC_EN）；可选，缺席回退中文。
+   *  仅内容字段——不充当社区判别器（isCommunityEntry 用显式 community 戳，0.13.1 裁决）。 */
+  descriptionEn?: string
   category: Category
   tags: string[]
   source: 'npm' | 'github'
@@ -230,7 +234,7 @@ export function parseRegistryAddress(raw: string | undefined): RegistryAddress {
 // ---------- 严格 v1 校验 ----------
 
 const TOP_LEVEL_KEYS = new Set(['version', 'plugins'])
-const ENTRY_KEYS = new Set(['id', 'name', 'description', 'category', 'tags', 'source', 'npm', 'github', 'homepage', 'icon', 'screenshots', 'verified', 'alsoCategories', 'decoupled', 'audience'])
+const ENTRY_KEYS = new Set(['id', 'name', 'description', 'descriptionEn', 'category', 'tags', 'source', 'npm', 'github', 'homepage', 'icon', 'screenshots', 'verified', 'alsoCategories', 'decoupled', 'audience'])
 
 /** 精确 semver 判定（与 versions.ts EXACT_VERSION_RE 同语义；接受 prerelease/build，拒绝 range/前缀）。 */
 const EXACT_SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
@@ -298,6 +302,15 @@ export function validateRegistry(raw: unknown): { ok: boolean; errors: string[];
     const description = typeof e.description === 'string' ? e.description.trim() : ''
     if (description === '') errors.push(`${where}.description: 必填`)
     else if (description.length > MAX_DESCRIPTION) errors.push(`${where}.description: 超过 ${MAX_DESCRIPTION} 字符`)
+
+    // descriptionEn（#105 双语内容语）：可选；非空且 ≤MAX_DESCRIPTION；空串拒绝（缺省请省略字段）
+    let entryDescriptionEn: string | undefined
+    if (e.descriptionEn !== undefined) {
+      const dev = typeof e.descriptionEn === 'string' ? e.descriptionEn.trim() : ''
+      if (dev === '') errors.push(`${where}.descriptionEn: 不能为空字符串`)
+      else if (dev.length > MAX_DESCRIPTION) errors.push(`${where}.descriptionEn: 超过 ${MAX_DESCRIPTION} 字符`)
+      else entryDescriptionEn = dev
+    }
 
     const category = e.category
     const categoryOk = typeof category === 'string' && (CATEGORIES as readonly string[]).includes(category)
@@ -459,6 +472,7 @@ export function validateRegistry(raw: unknown): { ok: boolean; errors: string[];
       id,
       name,
       description,
+      ...(entryDescriptionEn !== undefined ? { descriptionEn: entryDescriptionEn } : {}),
       category: category as Category,
       tags,
       source: source as RegistryEntry['source'],

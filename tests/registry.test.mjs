@@ -123,6 +123,21 @@ describe('validateRegistry：条目字段', () => {
     assert.ok(parsed.errors.some((e) => e.includes('plugins[0].extra')))
   })
 
+  it('descriptionEn 可选双语内容语（#105）：合法值透传产物；空串拒绝；超长拒绝', () => {
+    const ok = validateRegistry(reg([entry({ descriptionEn: '  Bilingual curated entry.  ' })]))
+    assert.equal(ok.ok, true, ok.errors.join('; '))
+    assert.equal(ok.registry.plugins[0].descriptionEn, 'Bilingual curated entry.', 'trim 后透传')
+    assert.equal(validateRegistry(reg([entry({ descriptionEn: '' })])).ok, false)
+    assert.equal(validateRegistry(reg([entry({ descriptionEn: 'a'.repeat(501) })])).ok, false)
+    assert.equal(validateRegistry(reg([entry({})])).registry.plugins[0].descriptionEn, undefined, '缺席不产生键')
+  })
+
+  it('community 键恒为未知字段硬拒——curated 条目不可自带社区戳（isCommunityEntry 判据护栏，0.13.1）', () => {
+    const parsed = validateRegistry(reg([entry({ community: true })]))
+    assert.equal(parsed.ok, false)
+    assert.ok(parsed.errors.some((e) => e.includes('plugins[0].community') && e.includes('未知字段')))
+  })
+
   it('条目不是对象拒绝', () => {
     const parsed = validateRegistry(reg(['nope', null]))
     assert.equal(parsed.ok, false)

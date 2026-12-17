@@ -31,6 +31,11 @@ export interface CommunityEntry extends Omit<RegistryEntry, 'category'> {
   screenshots: string[]
   /** 英文描述原文（Q45「搜索同时匹配中英文」：zh 收录后搜索仍要命中英文；zh 回退 en 时与 description 同文） */
   descriptionEn: string
+  /** 社区条目显式戳（0.13.1 裁决，#105）：isCommunityEntry 唯一判据——descriptionEn 已升级为
+   *  精选双语内容字段，不得再充当判别器（否则精选补字段即被误判为社区）。registry loader 对
+   *  curated 条目的 `community` 键按未知字段硬拒（ENTRY_KEYS 白名单），戳不可能从清单侧伪入。
+   *  非上游字段。 */
+  community: true
   /** 0.7.0 Task 1 bypass 扩展：作者（适配必填字段，直达条目本体供 byline 使用——此前仅用于 id 合成） */
   owner: string
   /** 0.7.0 Task 1 bypass 扩展（全部 truthy 透传、缺失不产生键；deprecated 仅布尔 true；
@@ -225,6 +230,7 @@ export function adaptCommunityCatalog(catalog: CommunityCatalog): AdaptCommunity
       capabilityRedLines: strArray(raw.capabilityRedLines),
       screenshots: strArray(raw.screenshots),
       descriptionEn: en,
+      community: true,
       owner,
       // 目录声明图标透传（2026-10-31 收藏头像修复）：strOrUndef 同口径（非字符串/trim 空串不产键）；
       // 消费端 iconCandidates 的 https 门兜底校验（ADR-0025），社区页/收藏卡/收藏 stale 检测 icons

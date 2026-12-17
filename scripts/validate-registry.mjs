@@ -54,6 +54,23 @@ for (const entry of parsed.registry?.plugins || []) {
     warned = true
     console.warn(`⚠ ${where} description ${w.toFixed(1)} 当量超 ${COPY_LIMIT}（卡片收起态两行会截出残句），压缩或细节归 homepage`)
   }
+  // descriptionEn（#105 双语内容语）：缺席 warn（en 界面回退中文）；在场同 60 当量预算（ASCII=0.5）
+  // 且应为纯 ASCII 英文（专有名词原样），汉字混入 warn。
+  const descEn = entry.descriptionEn
+  if (typeof descEn !== 'string' || descEn === '') {
+    warned = true
+    console.warn(`⚠ ${where} 缺 descriptionEn——双语内容语配套（#105），英文界面将回退中文描述`)
+  } else {
+    const wEn = widthUnits(descEn)
+    if (wEn > COPY_LIMIT) {
+      warned = true
+      console.warn(`⚠ ${where} descriptionEn ${wEn.toFixed(1)} 当量超 ${COPY_LIMIT}（同中文预算，ASCII=0.5 即 ≤120 字符）`)
+    }
+    if (/[^\u0020-\u007E]/.test(descEn)) {
+      warned = true
+      console.warn(`⚠ ${where} descriptionEn 含非 ASCII 字符——应为纯英文（专有名词原样）`)
+    }
+  }
   for (const tag of entry.tags || []) {
     if (/^(需|推荐|requires?)/i.test(tag)) {
       warned = true
