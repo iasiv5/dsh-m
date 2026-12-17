@@ -130,6 +130,26 @@ describe('deriveChipState 三态', () => {
     assert.deepEqual(deriveChipState({ current: '0.9.1', latest: '0.9.0', outdated: false, ahead: true, error: 'x' }, '0.9.1'), { kind: 'ahead', latest: '0.9.0' })
   })
 
+  it('pendingRestart=true（盘上已装 ≥ npm latest 且 ≠ 运行版本，2026-12-17 裁决）→ idle 静默', () => {
+    // 自升级已写盘未重启窗口：npm latest 已被盘上版本追平，亮箭头只会误导成「还能再升」
+    assert.deepEqual(
+      deriveChipState({ current: '0.12.32', latest: '0.13.1', outdated: true, ahead: false, installedVersion: '0.13.1', pendingRestart: true }, '0.12.32'),
+      { kind: 'idle' },
+    )
+  })
+
+  it('pendingRestart=false（盘上新版仍低于 npm latest）→ 不误静默，照常点亮', () => {
+    assert.deepEqual(
+      deriveChipState({ current: '0.12.32', latest: '0.14.0', outdated: true, ahead: false, installedVersion: '0.13.1', pendingRestart: false }, '0.12.32'),
+      { kind: 'outdated', latest: '0.14.0' },
+    )
+    // 版本护栏先行：check 是旧进程判定（current ≠ ping.version）时无论 pendingRestart 与否一律静默
+    assert.deepEqual(
+      deriveChipState({ current: '0.12.32', latest: '0.13.1', outdated: true, ahead: false, installedVersion: '0.13.1', pendingRestart: true }, '0.13.1'),
+      { kind: 'idle' },
+    )
+  })
+
   it('无数据 / 检查失败 payload → idle 静默', () => {
     assert.deepEqual(deriveChipState(null, '0.9.0'), { kind: 'idle' })
     assert.deepEqual(deriveChipState(undefined, '0.9.0'), { kind: 'idle' })

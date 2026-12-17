@@ -470,11 +470,31 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             }
           }
           try {
-            const latest = await d.npmLatest(ctx.pkg.name, cfg().timeoutMs ?? 20_000)
+            const latestP = d.npmLatest(ctx.pkg.name, cfg().timeoutMs ?? 20_000)
+            // 2026-12-17 主人裁决：盘上新/进程旧窗口期角标静默——随行读盘上本包版本（与 npm 视图并发；
+            // 读盘失败/畸形/本包缺席或与运行一致 → 字段缺席 = 行为回退旧版，绝不牵连 npm 分支）。
+            const diskP = d.listInstalled(profile.dir, { patchRows: false }).catch(() => null)
+            const latest = await latestP
             const outdated = isNewerVersion(latest.version, ctx.pkg.version)
             // ahead（0.8.0）：本地 dev 版领先 npm 发布——设置页改显「本地开发版」而非误导性的旧「npm 最新」
             const ahead = !outdated && latest.version !== ctx.pkg.version
-            payload = { current: ctx.pkg.version, latest: latest.version, outdated, ahead, ...(intentResolved ? { intentResolved } : {}) }
+            const disk = await diskP
+            const diskSelf = Array.isArray(disk?.items)
+              ? disk.items.find((it) => it.pkg === ctx.pkg.name)?.version
+              : undefined
+            const pendingRestart = typeof diskSelf === 'string' && diskSelf !== '' && diskSelf !== ctx.pkg.version
+              ? !isNewerVersion(latest.version, diskSelf)
+              : undefined
+            payload = {
+              current: ctx.pkg.version,
+              latest: latest.version,
+              outdated,
+              ahead,
+              // 窗口判定透出：installedVersion=盘上版本；pendingRestart=盘上 ≥ npm latest 且 ≠ 运行版本
+              // （client derive 层据此静默；payload 面不吞 npm 事实，outdated 仍按运行版本判）
+              ...(pendingRestart !== undefined ? { installedVersion: diskSelf, pendingRestart } : {}),
+              ...(intentResolved ? { intentResolved } : {}),
+            }
           } catch (err) {
             payload = { current: ctx.pkg.version, latest: null, outdated: false, ahead: false, error: err instanceof Error ? err.message : String(err), ...(intentResolved ? { intentResolved } : {}) }
           }

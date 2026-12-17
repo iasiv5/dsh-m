@@ -85,7 +85,7 @@ function setup(overrides = {}, controllerInitial = {}, installedResult = null) {
   // round-2 遗留外网清偿 A 类：default 双线路指环回源（controller defaultRoutes 测试缝），
   // ensureReady/snapshot/registry-method 的真实 controller 装载零外网；断言面不变。
   const controller = createRegistryController(controllerInitial, { defaultRoutes: LB_ROUTES })
-  const calls = { listMarket: [], listInstalled: [], diagnose: [], npm: [] }
+  const calls = { listMarket: [], listInstalled: [], selfInstalled: [], diagnose: [], npm: [] }
   const dispatcher = createApiDispatcher({
     controller,
     pkg: { name: 'dsh-m', version: '0.0.0-test' },
@@ -136,6 +136,12 @@ function setup(overrides = {}, controllerInitial = {}, installedResult = null) {
       npmLatest: async (pkg) => {
         calls.npm.push(pkg)
         return { version: '9.9.9', integrity: 'sha512-x' }
+      },
+      // 2026-12-17 裁决：self-check 随行读盘上本包版本的 hermetic 缺省（空 profile → 窗口字段缺席）；
+      // 盘上新/进程旧窗口用例经 overrides 覆盖
+      listInstalled: async (profileDir) => {
+        calls.selfInstalled.push(profileDir)
+        return { items: [], others: 0, complete: true }
       },
       // 缺省注入，避免 dispatcher 预热时真实 spawn `dsh --version`（ping 契约测试单独覆盖）
       resolveDshVersion: async () => '0.0.0-dsh-test',
@@ -653,6 +659,71 @@ describe('host-api：method 响应', () => {
     assert.equal(res.body.latest, '9.9.9')
     assert.equal(res.body.outdated, true)
     assert.deepEqual(calls.npm, ['dsh-m'])
+  })
+
+  it('self-check 盘上新/进程旧窗口（盘上 ≥ npm latest）→ installedVersion+pendingRestart=true（2026-12-17 裁决）', async () => {
+    const seenDirs = []
+    const { dispatcher } = setup({
+      npmLatest: async () => ({ version: '0.13.1', integrity: 'sha512-x' }),
+      listInstalled: async (profileDir) => {
+        seenDirs.push(profileDir)
+        return { items: [{ pkg: 'dsh-m', version: '0.13.1' }], others: 0, complete: true }
+      },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-check' } })
+    assert.equal(res.status, 200)
+    // 读盘锚定本插件所在 profile 目录
+    assert.deepEqual(seenDirs, ['/tmp/profile'])
+    assert.equal(res.body.current, '0.0.0-test')
+    assert.equal(res.body.installedVersion, '0.13.1')
+    assert.equal(res.body.pendingRestart, true)
+    // payload 面不吞 npm 事实：outdated 仍按运行版本判 true，静默判定在 client derive 层
+    assert.equal(res.body.outdated, true)
+  })
+
+  it('self-check 盘上新版仍低于 npm latest → pendingRestart=false（不误静默，箭头照常）', async () => {
+    const { dispatcher } = setup({
+      npmLatest: async () => ({ version: '0.14.0', integrity: 'sha512-x' }),
+      listInstalled: async () => ({ items: [{ pkg: 'dsh-m', version: '0.13.1' }], others: 0, complete: true }),
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-check' } })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.installedVersion, '0.13.1')
+    assert.equal(res.body.pendingRestart, false)
+    assert.equal(res.body.outdated, true)
+  })
+
+  it('self-check 盘上与运行版本一致 → installedVersion/pendingRestart 双缺席（payload 形态零漂移）', async () => {
+    const { dispatcher } = setup({
+      npmLatest: async () => ({ version: '0.13.1', integrity: 'sha512-x' }),
+      listInstalled: async () => ({ items: [{ pkg: 'dsh-m', version: '0.0.0-test' }], others: 0, complete: true }),
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-check' } })
+    assert.equal(res.status, 200)
+    assert.equal('installedVersion' in res.body, false)
+    assert.equal('pendingRestart' in res.body, false)
+  })
+
+  it('self-check 盘读失败 → 字段缺席回退旧版行为，npm 分支不受牵连', async () => {
+    const { dispatcher } = setup({
+      listInstalled: async () => { throw new Error('disk boom') },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-check' } })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.latest, '9.9.9')
+    assert.equal('installedVersion' in res.body, false)
+    assert.equal('pendingRestart' in res.body, false)
+  })
+
+  it('self-check 盘读返回缺 items 的畸形形态 → 字段缺席，不炸 npm 分支', async () => {
+    const { dispatcher } = setup({
+      listInstalled: async () => ({ others: 0 }),
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-check' } })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.latest, '9.9.9')
+    assert.equal('installedVersion' in res.body, false)
+    assert.equal('pendingRestart' in res.body, false)
   })
 
   it('0.10.0 开机对账②：悬垂 intent 版本相符 → intentResolved.ok=true 且文件转 resolved；再查幂等零透出', async () => {

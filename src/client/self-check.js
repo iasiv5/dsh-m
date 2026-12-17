@@ -10,6 +10,9 @@
  * 既慢（最长 20s 超时）又浪费；localStorage 缓存 30 分钟，命中即零网络。
  * 另有**版本护栏**：缓存记录的 current 与当前 ping.version 不一致（升级重启后）→ 缓存作废，
  * 防止旧 latest 把新版本误标成可升级。
+ * 窗口静默（2026-12-17 主人裁决）：盘上已装 ≥ npm latest 且 ≠ 运行版本（自升级已写盘、
+ * 未重启的窗口）→ 服务端透出 pendingRestart=true，deriveChipState 一律静默——升级事实已
+ * 成立，亮箭头只会误导成「还能再升」；重启后 current 追平，版本护栏作废缓存自然重查。
  *
  * 不依赖 DOM/React，Node tests 直接 import。
  */
@@ -25,6 +28,8 @@ export const SELF_CHECK_TTL_MS = 30 * 60 * 1000
  * @property {string | null} latest npm latest；null = 检查失败
  * @property {boolean} outdated true = npm 有更新版本（唯一点亮条件）
  * @property {boolean} ahead true = 本地 dev 版领先 npm（静默，仅 title 提示）
+ * @property {string} [installedVersion] 盘上已装版本（仅盘上 ≠ 运行版本时透出；读盘失败/一致 → 缺席）
+ * @property {boolean} [pendingRestart] true = 盘上已装 ≥ npm latest 且 ≠ 运行版本（自升级已写盘未重启窗口）
  * @property {string} [error] 检查失败原因（静默，不展示）
  */
 
@@ -95,6 +100,7 @@ export function clearSelfCheckCache(storage) {
  * 角标状态推导（纯函数）。
  * - outdated → `{ kind: 'outdated', latest }`：点亮 warn 可点角标（唯一非静默态）；
  * - ahead → `{ kind: 'ahead', latest }`：静默，title 提示本地开发版；
+ * - pendingRestart → `{ kind: 'idle' }`：盘上新/进程旧窗口期静默（2026-12-17 裁决）；
  * - 其余（无数据 / 检查失败 / 已最新 / check 与当前版本不符）→ `{ kind: 'idle' }`：完全静默。
  * @param {SelfCheckData | null | undefined} check
  * @param {string | null | undefined} version 当前 ping.version；与 check.current 不一致
@@ -106,6 +112,9 @@ export function deriveChipState(check, version) {
   // 版本护栏：check.current ≠ 当前 ping.version = 旧进程的判定 → 一律静默；
   // 不得拿旧 latest 渲染新版本角标（会出现「v0.9.1 ⬆ v0.9.1」），重查交给下一次挂载
   if (typeof version === 'string' && version !== '' && check.current !== version) return { kind: 'idle' }
+  // 窗口静默（2026-12-17 主人裁决）：盘上已装 ≥ npm latest 且 ≠ 运行版本 = 自升级已写盘、
+  // 未重启——升级事实已成立，箭头只会误导；重启后 current 追平，护栏作废缓存、重查自然收口。
+  if (check.pendingRestart === true) return { kind: 'idle' }
   if (check.outdated === true && typeof check.latest === 'string' && check.latest !== '') {
     return { kind: 'outdated', latest: check.latest }
   }
