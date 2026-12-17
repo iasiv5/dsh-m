@@ -74,7 +74,7 @@ for (const file of auditTargets) {
 
 describe('动态键八语在场', () => {
   it('抽查已知键在册（八语）', () => {
-    for (const k of ['common.ok', 'notify.selfupgraded', 'failed.upgrade', 'guard.blocked', 'op.degraded', 'notify.buildApprovalPending', 'notify.verb.upgrade', 'notify.verb.install', 'restart.done.ok', 'restart.done.assumed', 'restart.done.failed', 'op.kind.restart', 'err.trust.rejected', 'err.trust.unavailable', 'installed.nameTitle', 'errcode.API_MISSING_PARAM', 'errcode.DESKTOP_RELEASE_AGE_WAIT']) {
+    for (const k of ['common.ok', 'notify.selfupgraded', 'failed.upgrade', 'guard.blocked', 'op.degraded', 'notify.buildApprovalPending', 'notify.verb.upgrade', 'notify.verb.install', 'restart.done.ok', 'restart.done.assumed', 'restart.done.failed', 'op.kind.restart', 'err.trust.rejected', 'err.trust.unavailable', 'installed.nameTitle', 'errcode.API_MISSING_PARAM', 'errcode.DESKTOP_RELEASE_AGE_WAIT', 'errcode.API_INVALID_PARAM', 'errcode.HTTP_UPSTREAM_FAILED']) {
       for (const id of DICT_IDS) assert.ok(k in DICTS[id], `${id} 缺 ${k}`)
     }
   })

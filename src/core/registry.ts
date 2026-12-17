@@ -11,6 +11,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'nod
 import { WEB_PROFILE, cacheRoot } from './env.js'
 import { decodeUtf8Fatal, fetchJsonLimitedMeta, describeFetchFailure } from './httpx.js'
 import { PRIMARY_SCREENSHOT_LIMIT, screenshotPathError } from './primary-screenshots.js'
+import { fail } from './api-fail.js'
 
 export const CATEGORIES = ['essentials', 'invest', 'cui-picks', 'baoyu', 'guizang', 'self-dev', 'tencent-lighthouse', 'watchlist'] as const
 export type Category = (typeof CATEGORIES)[number]
@@ -161,9 +162,9 @@ function stableKey(value: string): string {
 
 function normalizeLocalPath(raw: string): string {
   const p = normalize(raw)
-  if (!isAbsolute(p)) throw new Error('本地 registry 必须是绝对路径或 file:// URL')
+  if (!isAbsolute(p)) throw fail('REGISTRY_URL_INVALID', '本地 registry 必须是绝对路径或 file:// URL')
   // Windows 原生分隔符是 \：只查 '/' 会把盘根 '\'、'C:\dir\' 误当文件放行
-  if (p.endsWith('/') || p.endsWith('\\')) throw new Error('本地 registry 不能指向目录')
+  if (p.endsWith('/') || p.endsWith('\\')) throw fail('REGISTRY_URL_INVALID', '本地 registry 不能指向目录')
   return p
 }
 
@@ -172,20 +173,20 @@ function parseFileUrl(input: string): RegistryAddress {
   try {
     url = new URL(input)
   } catch {
-    throw new Error('无效的 file:// registry 地址')
+    throw fail('REGISTRY_URL_INVALID', '无效的 file:// registry 地址')
   }
-  if (url.protocol !== 'file:') throw new Error('file registry 地址只支持 file:// 协议')
-  if (url.host !== '') throw new Error('file:// registry 地址不允许携带 host')
+  if (url.protocol !== 'file:') throw fail('REGISTRY_URL_INVALID', 'file registry 地址只支持 file:// 协议')
+  if (url.host !== '') throw fail('REGISTRY_URL_INVALID', 'file:// registry 地址不允许携带 host')
   let pathname: string
   try {
     pathname = decodeURIComponent(url.pathname)
   } catch {
-    throw new Error('file:// registry 路径百分号编码无效')
+    throw fail('REGISTRY_URL_INVALID', 'file:// registry 路径百分号编码无效')
   }
   // Windows：WHATWG 把盘符路径统一表成 /C:/...（file://C:/x 同样归一到此前缀），
   // 原生路径须剥掉这个前导斜杠，否则 normalize 出 '\C:\x' 悬空路径（无盘符）必 ENOENT
   if (/^\/[a-zA-Z]:[/\\]/.test(pathname)) pathname = pathname.slice(1)
-  if (CONTROL_RE.test(pathname)) throw new Error('registry 路径包含控制字符')
+  if (CONTROL_RE.test(pathname)) throw fail('REGISTRY_URL_INVALID', 'registry 路径包含控制字符')
   const normalized = normalizeLocalPath(pathname)
   return { kind: 'file', input, normalized, cacheKey: stableKey(`file:${normalized}`) }
 }
@@ -195,19 +196,19 @@ function parseHttpUrl(input: string): RegistryAddress {
   try {
     url = new URL(input)
   } catch {
-    throw new Error('registry 地址不是合法 URL')
+    throw fail('REGISTRY_URL_INVALID', 'registry 地址不是合法 URL')
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new Error('registry 远程地址只允许 HTTPS（loopback 可用 HTTP）')
+    throw fail('REGISTRY_URL_INVALID', 'registry 远程地址只允许 HTTPS（loopback 可用 HTTP）')
   }
   const hostname = url.hostname.replace(/^\[/, '').replace(/\]$/, '').toLowerCase()
   if (url.protocol === 'http:' && !LOOPBACK_HOSTS.has(hostname)) {
-    throw new Error('HTTP registry 只允许 loopback（127.0.0.1 / localhost / ::1）；外网请使用 HTTPS')
+    throw fail('REGISTRY_URL_INVALID', 'HTTP registry 只允许 loopback（127.0.0.1 / localhost / ::1）；外网请使用 HTTPS')
   }
-  if (url.username || url.password) throw new Error('registry URL 不允许携带 userinfo')
+  if (url.username || url.password) throw fail('REGISTRY_URL_INVALID', 'registry URL 不允许携带 userinfo')
   for (const key of url.searchParams.keys()) {
     if (CREDENTIAL_QUERY_KEYS.has(key.toLowerCase())) {
-      throw new Error(`registry URL 查询参数不允许携带凭据字段（${key}）`)
+      throw fail('REGISTRY_URL_INVALID', `registry URL 查询参数不允许携带凭据字段（${key}）`)
     }
   }
   url.hash = ''
@@ -218,7 +219,7 @@ function parseHttpUrl(input: string): RegistryAddress {
 export function parseRegistryAddress(raw: string | undefined): RegistryAddress {
   const input = typeof raw === 'string' ? raw.trim() : ''
   if (input === '') return { kind: 'default', input: '', normalized: '', cacheKey: 'default' }
-  if (CONTROL_RE.test(input)) throw new Error('registry 地址包含控制字符')
+  if (CONTROL_RE.test(input)) throw fail('REGISTRY_URL_INVALID', 'registry 地址包含控制字符')
   if (/^file:/i.test(input)) return parseFileUrl(input)
   // 本地路径三形态：POSIX 绝对（/…）、Windows 盘符（C:\… 或 C:/…）、Windows UNC（\\server\share…）。
   // 盘符/UNC 判定必须先于 scheme 正则——'C:' 会被 /^[a-z][a-z0-9+.-]*:/i 误认成 URL scheme，
@@ -228,7 +229,7 @@ export function parseRegistryAddress(raw: string | undefined): RegistryAddress {
     return { kind: 'file', input, normalized, cacheKey: stableKey(`file:${normalized}`) }
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(input)) return parseHttpUrl(input)
-  throw new Error('registry 地址必须是 HTTPS URL、loopback HTTP URL、绝对路径或 file:// 路径')
+  throw fail('REGISTRY_URL_INVALID', 'registry 地址必须是 HTTPS URL、loopback HTTP URL、绝对路径或 file:// 路径')
 }
 
 // ---------- 严格 v1 校验 ----------
@@ -520,8 +521,8 @@ export async function readRegistryFile(path: string, hooks: ReadRegistryFileHook
   const fh = await open(real, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
   try {
     const st = await fh.stat()
-    if (!st.isFile()) throw new Error('本地 registry 不是普通文件')
-    if (st.size > MAX_REGISTRY_BYTES) throw new Error(`本地 registry 超过 ${MAX_REGISTRY_BYTES} 字节上限`)
+    if (!st.isFile()) throw fail('REGISTRY_LOCAL_INVALID', '本地 registry 不是普通文件', 500, 'target')
+    if (st.size > MAX_REGISTRY_BYTES) throw fail('REGISTRY_LOCAL_INVALID', `本地 registry 超过 ${MAX_REGISTRY_BYTES} 字节上限`, 500, 'target')
     await hooks.afterStat?.()
     const chunks: Buffer[] = []
     let total = 0
@@ -530,12 +531,12 @@ export async function readRegistryFile(path: string, hooks: ReadRegistryFileHook
       const { bytesRead } = await fh.read(buf, 0, buf.length, null)
       if (bytesRead === 0) break
       total += bytesRead
-      if (total > MAX_REGISTRY_BYTES) throw new Error(`本地 registry 读取超过 ${MAX_REGISTRY_BYTES} 字节上限`)
+      if (total > MAX_REGISTRY_BYTES) throw fail('REGISTRY_LOCAL_INVALID', `本地 registry 读取超过 ${MAX_REGISTRY_BYTES} 字节上限`, 500, 'target')
       chunks.push(Buffer.from(buf.subarray(0, bytesRead)))
     }
     const st2 = await fh.stat()
     if (!st2.isFile() || st2.ino !== st.ino || st2.size !== total) {
-      throw new Error('本地 registry 读取期间发生变化，已拒绝本次内容')
+      throw fail('REGISTRY_LOCAL_INVALID', '本地 registry 读取期间发生变化，已拒绝本次内容', 500, 'target')
     }
     return Buffer.concat(chunks)
   } finally {
@@ -768,7 +769,7 @@ async function fetchRegistryFromUrl(
   const { data, finalUrl } = await fetchJsonLimitedMeta(url, { timeoutMs, maxBytes: MAX_REGISTRY_BYTES, signal })
   const parsed = validateRegistry(data)
   if (!parsed.ok || !parsed.registry) {
-    throw new Error(`registry 校验失败 — ${parsed.errors.slice(0, 3).join('; ')}`)
+    throw fail('REGISTRY_LISTING_INVALID', `registry 校验失败 — ${parsed.errors.slice(0, 3).join('; ')}`, 500, 'target')
   }
   return { registry: parsed.registry, finalUrl }
 }
@@ -779,11 +780,11 @@ async function readRegistryFromPath(path: string): Promise<Registry> {
   try {
     data = JSON.parse(decodeUtf8Fatal(buf))
   } catch (err) {
-    throw new Error(err instanceof Error && /UTF-8|decode/i.test(err.message) ? '本地 registry 不是合法 UTF-8' : '本地 registry 不是合法 JSON')
+    throw fail('REGISTRY_LOCAL_INVALID', err instanceof Error && /UTF-8|decode/i.test(err.message) ? '本地 registry 不是合法 UTF-8' : '本地 registry 不是合法 JSON', 500, 'target')
   }
   const parsed = validateRegistry(data)
   if (!parsed.ok || !parsed.registry) {
-    throw new Error(`registry 校验失败 — ${parsed.errors.slice(0, 3).join('; ')}`)
+    throw fail('REGISTRY_LISTING_INVALID', `registry 校验失败 — ${parsed.errors.slice(0, 3).join('; ')}`, 500, 'target')
   }
   return parsed.registry
 }

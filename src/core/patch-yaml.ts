@@ -18,6 +18,7 @@
  * readProfileOverrides 宽松（读路径，坏文件 → []）。
  */
 import { isMap, isSeq, parseDocument, type Document, type YAMLSeq } from 'yaml'
+import { fail } from './api-fail.js'
 
 /** 官方同款 customTags：`!!js` 标量原样解析为字符串，不因未知标签炸解析。 */
 const YAML_OPTIONS = {
@@ -129,7 +130,7 @@ function parsePatchSeq(text: string): { document: Document.Parsed; seq: YAMLSeq 
   if (error !== undefined) throw error
   // Document.contents 是 accessor，CFA 无法收窄——先落到局部变量再判形
   const seq = document.contents
-  if (!isSeq(seq)) throw new Error('cordis.patch.yml 必须是 YAML 序列')
+  if (!isSeq(seq)) throw fail('PATCH_YAML_INVALID', 'cordis.patch.yml 必须是 YAML 序列', 500, 'target')
   return { document, seq }
 }
 

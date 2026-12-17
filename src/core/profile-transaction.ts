@@ -53,6 +53,7 @@ import {
   type ProfileFileSnapshot,
 } from './npm-integrity.js'
 import { parseLockfile } from './lockfile.js'
+import { fail } from './api-fail.js'
 import {
   isSafePluginTarget,
   makeDshRunner,
@@ -1287,7 +1288,7 @@ async function compensateInstall(
   try {
     const depsNow = await strictReadDeps(d)
     const specNow = depsNow[pkg]
-    if (specNow === undefined) throw new Error(`恢复后 manifest 缺少 ${pkg}`)
+    if (specNow === undefined) throw fail('TX_RESTORE_VERIFY_MISMATCH', `恢复后 manifest 缺少 ${pkg}`, 500, 'target')
     let versionNote = ''
     if (priorState.sourceKind === 'npm') {
       if (specNow !== priorState.manifestSpec) {
@@ -1298,11 +1299,11 @@ async function compensateInstall(
       const version = parseLockfile(lockText).observationOf(pkg)?.version ?? priorState.resolvedVersion ?? ''
       const integrity = readPnpmLockIntegrity(lockText, pkg, version)
       if (priorState.integrity && integrity !== priorState.integrity) {
-        throw new Error('lockfile integrity 与 prior 不一致')
+        throw fail('TX_RESTORE_VERIFY_MISMATCH', 'lockfile integrity 与 prior 不一致', 500, 'target')
       }
       const nmPkg = JSON.parse(await readFile(join(d.profileDir, 'node_modules', pkg, 'package.json'), 'utf8')) as { version?: unknown }
       if (priorState.resolvedVersion && nmPkg.version !== priorState.resolvedVersion) {
-        throw new Error(`node_modules 实际版本（${String(nmPkg.version)}）与 prior（${priorState.resolvedVersion}）不一致`)
+        throw fail('TX_RESTORE_VERIFY_MISMATCH', `node_modules 实际版本（${String(nmPkg.version)}）与 prior（${priorState.resolvedVersion}）不一致`, 500, 'target')
       }
     }
     return committed(req.kind, heal, `compensated:${pkg}`, {

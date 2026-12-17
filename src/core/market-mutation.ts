@@ -42,6 +42,7 @@ import { journalExternalOperation, type OperationChannel, type AppendExternalOpe
 import { isGenerationProjectionPkg } from './generation-projection.js'
 import type { CompensateEvidence, PriorUnion, TransactionResult, FailedTransactionResult } from './profile-transaction.js'
 import { fetchTextLimited } from './httpx.js'
+import { fail } from './api-fail.js'
 import {
   githubLatestTag as defaultGithubLatestTag,
   isExactVersion,
@@ -140,7 +141,7 @@ export async function resolveRegistryEntry(
 ): Promise<InstallableEntry> {
   const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
   if (loaded.status === 'unavailable') {
-    throw new Error(`收录清单不可用，无法安装 ${id}；请检查 registry 配置或网络后重试`)
+    throw fail('REGISTRY_LISTING_UNAVAILABLE', `收录清单不可用，无法安装 ${id}；请检查 registry 配置或网络后重试`, 500, 'target')
   }
   // 主清单优先短路（今日语义原样）：primary 命中不触碰社区——社区异常不阻断主清单条目安装。
   const primaryEntry = loaded.registry.plugins.find((e) => e.id === id)
@@ -163,7 +164,7 @@ export async function resolveRegistryEntry(
   } catch {
     /* 社区失败/异常吞为 miss（今日语义） */
   }
-  throw new Error(`registry 中没有该条目: ${id}`)
+  throw fail('REGISTRY_ENTRY_MISSING', `registry 中没有该条目: ${id}`, 500, 'target')
 }
 
 export async function installFromRegistry(
@@ -599,13 +600,13 @@ async function installEntryLocked(
     // 变更前全量快照（unavailable → fail-closed，零写入）
     const pre = await capturePreMutationState(profileDir)
     if (pre.kind === 'unavailable') {
-      throw new Error(`变更前状态捕获失败：${pre.reason}；拒绝安装（fail-closed）`)
+      throw fail('INSTALL_PRECAPTURE_FAILED', `变更前状态捕获失败：${pre.reason}；拒绝安装（fail-closed）`, 500, 'target')
     }
     // npm key 事务前已知：prior 派生与 restorable 检查在事务前完成
     // （issue #6 修法 B：投影形态包不受 lock integrity 判据约束，见 derivePrior 注）
     const prior = derivePrior(pre.snapshot, pkg, { generationProjected: isGenerationProjectionPkg(profileDir, pkg) })
     if (prior.kind === 'unavailable') {
-      throw new Error(`prior 关联歧义：${prior.reason}；拒绝安装（fail-closed）`)
+      throw fail('INSTALL_PRIOR_AMBIGUOUS', `prior 关联歧义：${prior.reason}；拒绝安装（fail-closed）`, 500, 'target')
     }
     if (prior.kind === 'dependency' && !prior.state.restorable) {
       throw guardManualRequired(
@@ -625,7 +626,7 @@ async function installEntryLocked(
       version = latest.version
       expectedIntegrity = latest.integrity
     }
-    if (!expectedIntegrity) throw new Error(`npm metadata 缺少 dist integrity：${pkg}@${version}，拒绝安装`)
+    if (!expectedIntegrity) throw fail('INSTALL_INTEGRITY_MISSING', `npm metadata 缺少 dist integrity：${pkg}@${version}，拒绝安装`, 500, 'target')
     // peer 兼容预检（Task 11，事务外 metadata 阶段；force = 用户已确认风险）。
     // 预检自身的元数据读取失败（网络错/404）不拦安装——视为未检，安装事务自有失败语义。
     let compat: CompatIssue | null = null
@@ -717,7 +718,7 @@ async function installEntryLocked(
     // 变更前全量快照（fail-closed）
     const pre = await capturePreMutationState(profileDir)
     if (pre.kind === 'unavailable') {
-      throw new Error(`变更前状态捕获失败：${pre.reason}；拒绝安装（fail-closed）`)
+      throw fail('INSTALL_PRECAPTURE_FAILED', `变更前状态捕获失败：${pre.reason}；拒绝安装（fail-closed）`, 500, 'target')
     }
     // candidate preflight（M2 Task 0 gate 已证明 name→key 映射）：只读抓取 pinned package.json；
     // 抓取失败/解析歧义 → fail-closed 拒绝安装（零写入）；candidate 命中 link/file 或 restorable:false
@@ -727,14 +728,14 @@ async function installEntryLocked(
     try {
       candidate = await (deps?.candidateKey ?? candidateKeyOf)(entry.github, sha, timeoutMs)
     } catch (err) {
-      throw new Error(`GitHub candidate key 预解析失败（${entry.github}@${sha.slice(0, 7)}）：${err instanceof Error ? err.message : String(err)}；拒绝安装（fail-closed）`)
+      throw fail('INSTALL_CANDIDATE_KEY_FAILED', `GitHub candidate key 预解析失败（${entry.github}@${sha.slice(0, 7)}）：${err instanceof Error ? err.message : String(err)}；拒绝安装（fail-closed）`, 500, 'target')
     }
     if (candidate === null || !/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/.test(candidate)) {
-      throw new Error(`GitHub candidate key 不可用（${candidate ?? 'name 缺失'}）：拒绝安装（fail-closed）`)
+      throw fail('INSTALL_CANDIDATE_KEY_FAILED', `GitHub candidate key 不可用（${candidate ?? 'name 缺失'}）：拒绝安装（fail-closed）`, 500, 'target')
     }
     const candidatePrior = derivePrior(pre.snapshot, candidate, { generationProjected: isGenerationProjectionPkg(profileDir, candidate) })
     if (candidatePrior.kind === 'unavailable') {
-      throw new Error(`prior 关联歧义：${candidatePrior.reason}；拒绝安装（fail-closed）`)
+      throw fail('INSTALL_PRIOR_AMBIGUOUS', `prior 关联歧义：${candidatePrior.reason}；拒绝安装（fail-closed）`, 500, 'target')
     }
     if (candidatePrior.kind === 'dependency' && !candidatePrior.state.restorable) {
       throw guardManualRequired(
@@ -764,7 +765,7 @@ async function installEntryLocked(
     if (realKey !== candidate) {
       const real = derivePrior(pre.snapshot, realKey, { generationProjected: isGenerationProjectionPkg(profileDir, realKey) })
       if (real.kind === 'unavailable') {
-        throw new Error(`prior 关联歧义（真实 key ${realKey}）：${real.reason}；拒绝继续（fail-closed）`)
+        throw fail('INSTALL_PRIOR_AMBIGUOUS', `prior 关联歧义（真实 key ${realKey}）：${real.reason}；拒绝继续（fail-closed）`, 500, 'target')
       }
       if (real.kind === 'dependency' && !real.state.restorable) {
         throw new InstallGuardError({
@@ -837,7 +838,7 @@ async function installEntryLocked(
       healActions: result.healActions,
     }
   }
-  throw new Error(`条目 ${entry.id} 缺少可安装来源`)
+  throw fail('INSTALL_SOURCE_MISSING', `条目 ${entry.id} 缺少可安装来源`, 500, 'target')
 }
 
 export interface UninstallResult {
@@ -893,8 +894,9 @@ async function uninstallPluginLocked(
 ): Promise<UninstallResult> {
   // 保护门（Task 12，grilling Q3）：dsh-m 自身与官方宿主命脉拒绝卸载（升级不受影响）
   if (pkg === 'dsh-m' || PROTECTED_MODULES.includes(pkg)) {
-    throw new Error(
+    throw fail('UNINSTALL_PROTECTED',
       `拒绝卸载受保护插件: ${pkg}（dsh-m 自身或官方宿主命脉）。如确需移除，请使用官方插件管理页或 dsh plugin CLI`,
+      500, 'target'
     )
   }
   const result = await runProfileTransaction(
@@ -981,7 +983,7 @@ async function upgradePluginLocked(
   const target = installed.find((it) => it.pkg === pkg)
   if (!target) {
     const profileLabel = deps?.profileName ?? opts.profile ?? WEB_PROFILE
-    throw new Error(`${profileLabel} profile 未安装该插件: ${pkg}`)
+    throw fail('PLUGIN_NOT_INSTALLED', `${profileLabel} profile 未安装该插件: ${pkg}`, 500, 'target')
   }
   // ADR-0028：升级目标解析收编 resolveUpgradeTarget（编排序与原内联梯逐点一致：registryUsable 门
   // → 主清单匹配 → 物化合并市场全量域 lookupInstalledAll（窄 catch 吞 miss）→ 合成/unsupported；
@@ -1024,7 +1026,7 @@ export async function selfUpgrade(
       const timeoutMs = cfg.timeoutMs ?? 20_000
       const latest = await (deps?.npmLatest ?? defaultNpmLatest)(pkgName, timeoutMs, opts.signal)
       if (!latest.integrity) {
-        throw new Error(`npm metadata 缺少 dist integrity：${pkgName}@${latest.version}，拒绝升级`)
+        throw fail('INSTALL_INTEGRITY_MISSING', `npm metadata 缺少 dist integrity：${pkgName}@${latest.version}，拒绝升级`, 500, 'target')
       }
       const result = await runProfileTransaction(
         { kind: 'install-npm', pkg: pkgName, version: latest.version, integrity: latest.integrity, signal: opts.signal },

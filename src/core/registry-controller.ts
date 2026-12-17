@@ -21,13 +21,17 @@ import {
   type RegistryConfigPhase,
   type RegistryLoadOptions,
 } from './registry.js'
+import { ApiFailError } from './api-fail.js'
 
 export class RegistryConfigError extends Error {
   readonly errors: string[]
-  constructor(message: string, errors: string[] = []) {
+  /** #104 Batch 1b：地址形态 fail() 站点的 SCREAMING 码（REGISTRY_URL_INVALID）随重包装透传 */
+  readonly errorCode?: string
+  constructor(message: string, errors: string[] = [], errorCode?: string) {
     super(message)
     this.name = 'RegistryConfigError'
     this.errors = errors
+    if (errorCode) this.errorCode = errorCode
   }
 }
 
@@ -325,7 +329,8 @@ export function createRegistryController(
         configStatus = 'rejected'
         pendingAddress = trimmed || null
         configErrors = [errorMessage(err)]
-        throw new RegistryConfigError(errorMessage(err), [errorMessage(err)])
+        // #104 Batch 1b：地址形态站点已改携码 Error——码随重包装透传（REGISTRY_URL_INVALID）
+        throw new RegistryConfigError(errorMessage(err), [errorMessage(err)], err instanceof ApiFailError ? err.errorCode : undefined)
       }
       let candidate: LoadedRegistry
       try {
@@ -335,7 +340,8 @@ export function createRegistryController(
         configStatus = 'rejected'
         pendingAddress = trimmed || null
         configErrors = [errorMessage(err)]
-        throw new RegistryConfigError(errorMessage(err), [errorMessage(err)])
+        // #104 Batch 1b：candidateFor 直抛 parseRegistryAddress（loadRegistryCandidate 首行）——同码透传
+        throw new RegistryConfigError(errorMessage(err), [errorMessage(err)], err instanceof ApiFailError ? err.errorCode : undefined)
       }
       if (disposed || gen !== generation) return snapshotInternal()
       if (candidate.status === 'unavailable') {

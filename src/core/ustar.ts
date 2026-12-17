@@ -6,6 +6,7 @@
  * 只读不落盘；零第三方依赖（npm-integrity 同款纪律）。npm registry 产出的 tar 足够规整，
  * 不支持 base-256 超长 size 编码。
  */
+import { fail } from './api-fail.js'
 
 const BLOCK = 512
 
@@ -65,13 +66,13 @@ export function parseTarEntries(tar: Buffer): Map<string, Buffer> {
     let sum = 0
     for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 0x20 : header[i]!
     const stored = parseOctal(header.subarray(148, 156))
-    if (stored === null || stored !== sum) throw new Error('tar 头校验和不符')
+    if (stored === null || stored !== sum) throw fail('TAR_CORRUPT', 'tar 头校验和不符', 500, 'target')
     const size = parseOctal(header.subarray(124, 136))
-    if (size === null || size < 0) throw new Error('tar size 字段非法')
+    if (size === null || size < 0) throw fail('TAR_CORRUPT', 'tar size 字段非法', 500, 'target')
     const typeflag = String.fromCharCode(header[156] ?? 0x30)
     const contentStart = offset + BLOCK
     const contentEnd = contentStart + size
-    if (contentEnd > tar.length) throw new Error('tar 条目内容截断')
+    if (contentEnd > tar.length) throw fail('TAR_CORRUPT', 'tar 条目内容截断', 500, 'target')
     const content = tar.subarray(contentStart, contentEnd)
 
     if (typeflag === 'x') {

@@ -13,6 +13,7 @@
  * 声明为已知风险，相关整单失败走既有回滚语义，不额外加锁。
  */
 import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml'
+import { fail } from './api-fail.js'
 
 /** pnpm 11 写下的待决占位值（逐字，官方同款）。 */
 const PENDING_PLACEHOLDER = 'set this to true or false'
@@ -64,14 +65,14 @@ export function applyPreciseBuilds(text: string, names: string[]): string {
   const document = parseDocument(text)
   const error = document.errors[0]
   if (error !== undefined) throw error
-  if (!isMap(document.contents)) throw new Error('pnpm-workspace.yaml 必须是 YAML 映射')
+  if (!isMap(document.contents)) throw fail('BUILD_APPROVAL_INVALID', 'pnpm-workspace.yaml 必须是 YAML 映射', 500, 'target')
   const existing = document.contents.get('allowBuilds')
   if (existing !== undefined && existing !== null && !isMap(existing)) {
-    throw new Error('allowBuilds 必须是 YAML 映射')
+    throw fail('BUILD_APPROVAL_INVALID', 'allowBuilds 必须是 YAML 映射', 500, 'target')
   }
   for (const name of names) {
     if (typeof name !== 'string' || !isPlainKey(name)) {
-      throw new Error(`精确放行拒绝通配/非法键: ${JSON.stringify(name)}`)
+      throw fail('BUILD_APPROVAL_INVALID', `精确放行拒绝通配/非法键: ${JSON.stringify(name)}`, 500, 'target')
     }
     // setIn 自动创建缺失的中间映射（allowBuilds 缺失时一并创建）
     document.setIn(['allowBuilds', name], true)

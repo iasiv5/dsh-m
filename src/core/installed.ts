@@ -13,6 +13,7 @@ import { open, readFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { webProfileDir } from './env.js'
 import { declaredBundlePatchFiles, mergeBundlePatchRows, readBundlePatchRows, type BundlePatchRows } from './patch-yaml.js'
+import { fail } from './api-fail.js'
 
 const PKG_NAME_RE = /^(@[A-Za-z0-9-*~][A-Za-z0-9-*._~]*\/)?[A-Za-z0-9-._~]+$/
 
@@ -348,16 +349,16 @@ export async function readInstalledPluginReadme(
   profileName: string = 'web',
 ): Promise<PluginReadme> {
   const key = String(pkg || '').trim()
-  if (!isSafePkgName(key)) throw new Error(`无效插件包名: ${pkg}`)
+  if (!isSafePkgName(key)) throw fail('PACKUMENT_BAD_NAME', `无效插件包名: ${pkg}`)
   const root = resolve(profileDir)
   const deps = await readProfileDeps(root)
   // 授权边界必须用 own-property 判定：`in` 会沿原型链命中继承属性（如 'constructor'），
   // 绕过「pkg 必须来自 profile dependencies」的成员约束
   if (!Object.hasOwn(deps, key)) {
-    throw new Error(`${profileName} profile 未安装该插件: ${key}`)
+    throw fail('PLUGIN_NOT_INSTALLED', `${profileName} profile 未安装该插件: ${key}`, 500, 'target')
   }
   const dir = resolvePluginDir(root, key, deps[key])
-  if (!dir) throw new Error(`无法解析插件目录: ${key}`)
+  if (!dir) throw fail('PLUGIN_DIR_UNRESOLVABLE', `无法解析插件目录: ${key}`, 500, 'target')
   const raw = await readPkgJson(dir)
   const name = raw && typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : key
   for (const file of README_FILES) {

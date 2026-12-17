@@ -503,7 +503,7 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
     assert.equal(r2.body.reason, undefined, '既有信封零变化：无 reason 构造 → 字段缺席（既有用例③④⑤ 不受扰）')
   })
 
-  it('⑥-d desktop 码表全量驱动（#104 Batch 1a）：8 kebab → DESKTOP_*/UPGRADE_UNSUPPORTED；no-exec-capability 表外 → errorCode 缺席', async () => {
+  it('⑥-d desktop 码表全量驱动（#104 Batch 1a/1b）：9 kebab → DESKTOP_*/UPGRADE_UNSUPPORTED（Batch 1b 收编 no-exec-capability）', async () => {
     for (const [kebab, screaming] of [
       ['no-manager', 'DESKTOP_NO_MANAGER'],
       ['install-refused', 'DESKTOP_INSTALL_REFUSED'],
@@ -514,16 +514,13 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
       ['build-approval-needed', 'DESKTOP_BUILD_APPROVAL_NEEDED'],
       ['release-age-wait', 'DESKTOP_RELEASE_AGE_WAIT'],
       ['upgrade-unsupported', 'UPGRADE_UNSUPPORTED'],
+      ['no-exec-capability', 'DESKTOP_NO_EXEC_CAPABILITY'],
     ]) {
       const r = await upgradeFailure(new DesktopOpsError(kebab, `（测试注入）${kebab}`))
       assert.equal(r.status, 409, `code=${kebab}`)
       assert.equal(r.body.code, kebab, `code=${kebab} kebab 原值逐字保留`)
       assert.equal(r.body.errorCode, screaming, `code=${kebab} 派生`)
     }
-    const outside = await upgradeFailure(new DesktopOpsError('no-exec-capability', '环境不可执行子进程（表外码）'))
-    assert.equal(outside.status, 409)
-    assert.equal(outside.body.code, 'no-exec-capability')
-    assert.equal('errorCode' in outside.body, false, '表外码（ADR-0034，Batch 1b 候选）本批不派生——客户端回退原文')
   })
 
   it('⑦ 源结构锚：hooks.js api() 透传 failureClass（赋值表达式出现次数语义）', async () => {

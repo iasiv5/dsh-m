@@ -13,6 +13,7 @@
 import { gt } from 'semver'
 import { fetchJsonLimited, HttpError } from './httpx.js'
 import { isExactVersion } from './packument.js'
+import { fail } from './api-fail.js'
 
 export {
   npmVersion,
@@ -49,7 +50,7 @@ export async function githubTagSha(repo: string, tag: string, timeoutMs = 20_000
     onRequest: wireReserve(budget),
   })
   const sha = typeof data.sha === 'string' ? data.sha : ''
-  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`GitHub 未返回有效 SHA: ${repo}@${tag}`)
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw fail('GITHUB_SHA_INVALID', `GitHub 未返回有效 SHA: ${repo}@${tag}`, 500, 'target')
   return sha
 }
 
@@ -196,11 +197,11 @@ async function fetchGithubTag(repo: string, timeoutMs: number, signal: AbortSign
     }
     const first = tags[0]
     const name = typeof first.name === 'string' ? first.name : ''
-    if (!name) throw new Error(`tag 信息无效: ${repo}`)
+    if (!name) throw fail('GITHUB_TAG_INVALID', `tag 信息无效: ${repo}`, 500, 'target')
     return { tag: name, sha: await githubTagSha(repo, name, timeoutMs, signal, budget, apiBase) }
   } catch (err) {
     const rateLimit = githubRateLimitMessage(err)
-    if (rateLimit) throw new Error(rateLimit)
+    if (rateLimit) throw fail('HTTP_UPSTREAM_FAILED', rateLimit, 500, 'target')
     throw err
   }
 }
@@ -225,7 +226,7 @@ function releaseGhFlight(key: string, flight: GhFlight): void {
  * - 无 budget 的调用（用户主动 install/upgrade/诊断）零预算交互，不受被动窗口限制。
  */
 export async function githubLatestTag(repo: string, timeoutMs = 20_000, signal?: AbortSignal, budget?: GithubBudget, apiBase: string = 'https://api.github.com'): Promise<GithubTag> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/.test(repo)) throw new Error(`无效 GitHub 仓库: ${repo}`)
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/.test(repo)) throw fail('GITHUB_REPO_INVALID', `无效 GitHub 仓库: ${repo}`, 500, 'target')
   const key = `${budget ? 'passive' : 'active'}§${repo}`
   let flight = ghFlights.get(key)
   if (!flight) {

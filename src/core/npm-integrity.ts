@@ -6,6 +6,7 @@
  * 与间接依赖已字节级回滚——这是 best-effort dependency rollback。
  */
 import { parseLockfile } from './lockfile.js'
+import { fail } from './api-fail.js'
 import { readFile, rename, rm, open, mkdir } from 'node:fs/promises'
 import { constants as fsConstants } from 'node:fs'
 import { dirname } from 'node:path'
@@ -25,27 +26,27 @@ export function readPnpmLockIntegrity(lockText: string, pkg: string, version: st
   const view = parseLockfile(lockText)
   const raw = view.lockfileVersion
   if ((raw ?? '') !== '9.0') {
-    throw new Error(`pnpm lockfile 版本不是 9.0（实际 ${raw || '缺失'}），拒绝解析`)
+    throw fail('LOCKFILE_VERSION_UNSUPPORTED', `pnpm lockfile 版本不是 9.0（实际 ${raw || '缺失'}），拒绝解析`, 500, 'target')
   }
   if (view.anomalies.duplicateKeys.length > 0) {
-    throw new Error(`pnpm lockfile packages 键重复: ${view.anomalies.duplicateKeys[0]}`)
+    throw fail('LOCKFILE_INVALID', `pnpm lockfile packages 键重复: ${view.anomalies.duplicateKeys[0]}`, 500, 'target')
   }
   const target = `${pkg}@${version}`
   const candidates = view.candidatesOf(pkg, version)
   if (candidates.length === 0) return null
   const integrities = new Set(candidates.map((m) => m.integrity))
   if (integrities.size > 1 || (candidates.length > 1 && integrities.has(undefined))) {
-    throw new Error(`无法唯一定位 ${target} 的 integrity（${candidates.length} 个候选解析结果不一致），fail closed`)
+    throw fail('LOCKFILE_INVALID', `无法唯一定位 ${target} 的 integrity（${candidates.length} 个候选解析结果不一致），fail closed`, 500, 'target')
   }
   return candidates[0]!.integrity ?? null
 }
 
 /** 比对 npm dist integrity 与 lockfile 实际值：缺失或不一致都 throw。 */
 export function assertNpmIntegrity(expected: string, actual: string | null, pkg: string, version: string): void {
-  if (!expected) throw new Error(`npm metadata 缺少 dist integrity：${pkg}@${version}`)
-  if (!actual) throw new Error(`pnpm lockfile 中找不到 ${pkg}@${version} 的 resolution.integrity`)
+  if (!expected) throw fail('PACKUMENT_INTEGRITY_MISSING', `npm metadata 缺少 dist integrity：${pkg}@${version}`, 500, 'target')
+  if (!actual) throw fail('PACKUMENT_INTEGRITY_MISSING', `pnpm lockfile 中找不到 ${pkg}@${version} 的 resolution.integrity`, 500, 'target')
   if (actual !== expected) {
-    throw new Error(`integrity 不一致：${pkg}@${version} 期望 ${expected}，lockfile 实际 ${actual}`)
+    throw fail('PACKUMENT_INTEGRITY_MISSING', `integrity 不一致：${pkg}@${version} 期望 ${expected}，lockfile 实际 ${actual}`, 500, 'target')
   }
 }
 
@@ -208,16 +209,16 @@ export async function verifySnapshots(snapshots: ProfileFileSnapshot[], fsOps: S
       current = await read(snap.path)
     } catch (err) {
       if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
-        throw new Error(`还原后复验读取失败（${snap.path}）：${errTextOf(err)}`)
+        throw fail('TX_RESTORE_VERIFY_MISMATCH', `还原后复验读取失败（${snap.path}）：${errTextOf(err)}`, 500, 'target')
       }
       current = null
     }
     if (snap.existed && snap.bytes !== null) {
       if (current === null || !current.equals(snap.bytes)) {
-        throw new Error(`还原后复验不一致：${snap.path}`)
+        throw fail('TX_RESTORE_VERIFY_MISMATCH', `还原后复验不一致：${snap.path}`, 500, 'target')
       }
     } else if (current !== null) {
-      throw new Error(`还原后应删除的新生成文件仍存在：${snap.path}`)
+      throw fail('TX_RESTORE_VERIFY_MISMATCH', `还原后应删除的新生成文件仍存在：${snap.path}`, 500, 'target')
     }
   }
 }

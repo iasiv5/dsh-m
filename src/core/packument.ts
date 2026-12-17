@@ -16,6 +16,7 @@
  */
 import { fetchJsonLimited } from './httpx.js'
 import { DEFAULT_NPM_REGISTRY, NPM_MIRROR, activeNpmRegistry, onRouteSwitch, syncNpmmirrorPackage } from './npm-route.js'
+import { fail } from './api-fail.js'
 
 /** npm 包名形状（与既有四函数同一字符集，scoped 允许）。 */
 const PKG_RE = /^@?[A-Za-z0-9-._~]+(\/[A-Za-z0-9-._~]+)?$/
@@ -59,7 +60,7 @@ export async function fetchDocThrowing(
   signal?: AbortSignal,
   deps?: PackumentAccessorDeps,
 ): Promise<Record<string, unknown>> {
-  if (!PKG_RE.test(pkg)) throw new Error(`无效 npm 包名: ${pkg}`)
+  if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
   const firstLegMs = Math.min(timeoutMs, 5_000)
   try {
@@ -100,7 +101,7 @@ async function fetchDocViaActiveThrowing(
   signal?: AbortSignal,
   deps?: PackumentAccessorDeps,
 ): Promise<{ doc: Record<string, unknown>; base: string }> {
-  if (!PKG_RE.test(pkg)) throw new Error(`无效 npm 包名: ${pkg}`)
+  if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
   const base = await activeNpmRegistry()
   const doc = (await fetcher(`${registryBase(base)}/${encodeURIComponent(pkg)}`, {
@@ -312,8 +313,8 @@ export async function npmVersion(
   registry?: string,
   deps?: NpmVersionDeps,
 ): Promise<NpmVersionDetail> {
-  if (!PKG_RE.test(pkg)) throw new Error(`无效 npm 包名: ${pkg}`)
-  if (!isExactVersion(version)) throw new Error(`不是精确版本（拒绝 range/tag/前缀）: ${version}`)
+  if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
+  if (!isExactVersion(version)) throw fail('PACKUMENT_VERSION_NOT_FOUND', `不是精确版本（拒绝 range/tag/前缀）: ${version}`, 500, 'target')
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
   const sync = deps?.syncNpmmirror ?? syncNpmmirrorPackage
   const wait = deps?.wait ?? sleepAbortable
@@ -324,7 +325,7 @@ export async function npmVersion(
       peerDependencies?: unknown
     }>(`${registryBase(base)}/${encodeURIComponent(pkg)}/${version}`, { timeoutMs, signal })
     const resolved = typeof data.version === 'string' ? data.version : ''
-    if (!resolved) throw new Error(`npm 未返回版本: ${pkg}@${version}`)
+    if (!resolved) throw fail('PACKUMENT_VERSION_NOT_FOUND', `npm 未返回版本: ${pkg}@${version}`, 500, 'target')
     const peers: Record<string, string> = {}
     if (data.peerDependencies !== null && typeof data.peerDependencies === 'object') {
       for (const [name, range] of Object.entries(data.peerDependencies as Record<string, unknown>)) {
@@ -370,7 +371,7 @@ export async function npmTarballUrl(
   deps?: NpmVersionDeps,
 ): Promise<string> {
   const detail = await npmVersion(pkg, version, timeoutMs, signal, registry, deps)
-  if (!detail.tarball) throw new Error(`${pkg}@${version} packument 缺 dist.tarball`)
+  if (!detail.tarball) throw fail('PACKUMENT_INTEGRITY_MISSING', `${pkg}@${version} packument 缺 dist.tarball`, 500, 'target')
   return detail.tarball
 }
 
@@ -450,7 +451,7 @@ async function npmLatestInner(
   registry?: string,
   deps?: NpmLatestDeps,
 ): Promise<NpmLatest> {
-  if (!PKG_RE.test(pkg)) throw new Error(`无效 npm 包名: ${pkg}`)
+  if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
   const leg = async (base: string, ms: number): Promise<NpmLatest> => {
     const data = await fetcher<{
@@ -458,7 +459,7 @@ async function npmLatestInner(
       dist?: { integrity?: unknown; tarball?: unknown }
     }>(`${registryBase(base)}/${encodeURIComponent(pkg)}/latest`, { timeoutMs: ms, signal })
     const version = typeof data.version === 'string' ? data.version : ''
-    if (!version) throw new Error(`npm 未返回版本: ${pkg}`)
+    if (!version) throw fail('PACKUMENT_VERSION_NOT_FOUND', `npm 未返回版本: ${pkg}`, 500, 'target')
     return {
       version,
       integrity: typeof data.dist?.integrity === 'string' ? data.dist.integrity : undefined,
@@ -542,11 +543,11 @@ export async function npmPackument(
   registry?: string,
   deps?: Pick<NpmVersionDeps, 'fetchJsonLimited'>,
 ): Promise<{ versions: string[] }> {
-  if (!PKG_RE.test(pkg)) throw new Error(`无效 npm 包名: ${pkg}`)
+  if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
   const explicit = registry?.trim()
   if (!explicit) {
     const views = await packumentDocViews(pkg, timeoutMs, signal, deps?.fetchJsonLimited ? { fetchJsonLimited: deps.fetchJsonLimited } : undefined)
-    if (!views) throw new Error(`packument 不可用: ${pkg}`)
+    if (!views) throw fail('HTTP_UPSTREAM_FAILED', `packument 不可用: ${pkg}`, 500, 'target')
     return { versions: views.versions }
   }
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
@@ -574,7 +575,7 @@ export async function npmPackumentReadme(
   registry?: string,
   deps?: Pick<NpmVersionDeps, 'fetchJsonLimited'>,
 ): Promise<{ readme: string; repo: string }> {
-  if (!PKG_RE.test(pkg)) throw new Error(`无效 npm 包名: ${pkg}`)
+  if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
   const explicit = registry?.trim()
   const base = explicit ? registryBase(explicit) : registryBase(await activeNpmRegistry())

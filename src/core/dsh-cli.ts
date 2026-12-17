@@ -15,6 +15,7 @@ import { createProgressTracker, type ProgressPhase, type ProgressTracker } from 
 import { applyPreciseBuilds, readPendingBuilds } from './build-approval.js'
 import { governExcludeBlock, parseNpmSpec, registerExclusion } from './exclude-governance.js'
 import { listInstalledPlugins } from './installed.js'
+import { fail } from './api-fail.js'
 
 const DUAL_CODE_RE = /ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION|ERR_PNPM_NO_MATURE_MATCHING_VERSION/
 
@@ -724,7 +725,7 @@ export async function runDshPlugin(
   // 自定义 profile（如 --profile aqua）与官方 web 名同权；目录权威由 deps.profileDir 传入。
   if (!isDshProfileName(profile)) throw new Error(`拒绝不安全的 profile 名: ${profile}`)
   const target = pluginArgs[pluginArgs.length - 1] ?? ''
-  if (!isSafePluginTarget(target)) throw new Error(`拒绝不安全的安装目标: ${target}`)
+  if (!isSafePluginTarget(target)) throw fail('PACKUMENT_BAD_NAME', `拒绝不安全的安装目标: ${target}`)
   const argv = (deps.dshArgv ?? dshArgv)()
   // ADR-0030 收口（对齐 dsh-market runDshPlugin 的 isCmdSafeProfileName）：cmd.exe 兜底
   // 路径上名字含 %/&/^ 等会被展开或作元字符——结构化拒绝并指引（Node 直启不受限）。
@@ -909,7 +910,7 @@ export async function removeDshPlugin(
   pkg: string,
   deps: { runDshPlugin?: PluginRunner; profileDir?: string; signal?: AbortSignal; profile?: string } = {},
 ): Promise<string> {
-  if (!isSafePluginTarget(pkg)) throw new Error(`无效插件包名: ${pkg}`)
+  if (!isSafePluginTarget(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效插件包名: ${pkg}`)
   const run = deps.runDshPlugin ?? runDshPlugin
   return run(
     deps.profile ?? WEB_PROFILE,

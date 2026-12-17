@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createApiDispatcher, TrustDelegationUnavailableError, createDelegatedTrustCheck } from '../lib/core/host-api.js'
+import { HttpError } from '../lib/core/httpx.js'
 import { createRegistryController } from '../lib/core/registry-controller.js'
 import { startLoopbackRegistry } from './loopback-registry.mjs'
 import { TransactionError } from '../lib/core/profile-transaction.js'
@@ -312,13 +313,30 @@ describe('host-api：协议防护', () => {
     const removed = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market', primaryOnly: true } })
     assert.equal(removed.status, 400)
     assert.equal(removed.body.errorCode, 'API_METHOD_REMOVED', 'primaryOnly 已删除臂 → API_METHOD_REMOVED')
-    // 闭集外不造码：405/MarketQueryError 透传等站点 errorCode 缺席（客户端字节级回退原文）
+    // #104 Batch 1b（ADR-0042 边缘②）：400 域参数违例（MarketQueryError 透传等）与 405 →
+    // API_INVALID_PARAM 一码吃同域；401 认证失败仍不派生（维持 1a 判例）
     const get = await callApi(dispatcher, { method: 'GET', headers: JSON_HEADERS, body: { method: 'ping' } })
     assert.equal(get.status, 405)
-    assert.equal('errorCode' in get.body, false, '405 只接受 POST 本批不派生')
+    assert.equal(get.body.errorCode, 'API_INVALID_PARAM', '405 只接受 POST → API_INVALID_PARAM（Batch 1b 边缘②）')
     const badSource = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market', source: 'nope' } })
     assert.equal(badSource.status, 400)
-    assert.equal('errorCode' in badSource.body, false, 'MarketQueryError 透传臂本批不派生')
+    assert.equal(badSource.body.errorCode, 'API_INVALID_PARAM', 'MarketQueryError 透传臂 → API_INVALID_PARAM（Batch 1b 边缘②）')
+  })
+})
+
+describe('ADR-0042 Batch 1b：域站 errorCode 投影（HttpError 臂 / 422 臂码透传）', () => {
+  it('HttpError 直达 errorStatus → 500 + failureClass target + errorCode HTTP_UPSTREAM_FAILED（httpx 14 站构造点零改动）', async () => {
+    const { dispatcher } = setup({
+      // web profile 经 delegate 臂打到 desktopUpgrade 桩——最小可达路径，域语义零涉入
+      routeWebMutation: async () => ({ route: 'delegate' }),
+      desktopUpgrade: async () => { throw new HttpError(502, 'HTTP 502') },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-a' } })
+    assert.equal(res.status, 500)
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.error, 'HTTP 502', 'detail 保留原文')
+    assert.equal(res.body.errorCode, 'HTTP_UPSTREAM_FAILED')
+    assert.equal(res.body.failureClass, 'target', '与既有 500 兜底臂同形（超集只增 errorCode）')
   })
 })
 
@@ -624,10 +642,12 @@ describe('host-api：method 响应', () => {
     assert.equal(bad.status, 422)
     assert.equal(bad.body.ok, false)
     assert.ok(Array.isArray(bad.body.errors) && bad.body.errors.length > 0)
+    assert.equal(bad.body.errorCode, 'REGISTRY_URL_INVALID', '#104 Batch 1b：地址形态站点码经 RegistryConfigError 422 臂透传')
 
     const dead = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry-config-apply', registryUrl: 'http://127.0.0.1:1/x.json' } })
     assert.equal(dead.status, 422)
     assert.ok(dead.body.errors.length > 0)
+    assert.equal('errorCode' in dead.body, false, '装载失败型 422（链内转 errors 字符串）无码——只有地址形态站点透传')
   })
 
   it('registry-config-apply 缺 registryUrl → 400', async () => {

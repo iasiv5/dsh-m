@@ -44,6 +44,10 @@ import { ProfileUnsupportedError, assertWriteAllowed, type ActiveProfile } from 
 import { DesktopOpsError, desktopInstallFromRegistry, desktopToggle, desktopUninstall, desktopUpgradeFromRegistry, desktopSelfUpgradeViaTarball } from './profile-ops.js'
 import { routeWebMutation } from './exec-route.js'
 import { UpgradePathUnsupportedError } from './upgrade-target.js'
+import { HttpError } from './httpx.js'
+// #104 Batch 1b（ADR-0042）：装配器本体迁叶模块 api-fail.ts（域站零环导入），原样再导出保 1a 导出面
+import { ApiFailError, fail } from './api-fail.js'
+export { ApiFailError, fail }
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 /**
@@ -97,27 +101,6 @@ export function createDelegatedTrustCheck(ctx: {
       throw new TrustDelegationUnavailableError()
     }
   }
-}
-
-/**
- * #104 Batch 1a（ADR-0042 决策 1）：协议失败装配器——轻量 Error 携 SCREAMING_UPPER errorCode +
- * status，errorStatus 单臂识别投影 { ok, error, errorCode }。既有 BadJsonError / BodyTooLargeError /
- * UnsupportedMediaTypeError 三类随刀退役（全仓无其他引用）；413/415 的 error 文案逐字移到装配点，
- * wire 文案不变，payload 新增 errorCode 键。
- */
-export class ApiFailError extends Error {
-  readonly errorCode: string
-  readonly status: number
-  constructor(errorCode: string, message: string, status = 400) {
-    super(message)
-    this.errorCode = errorCode
-    this.status = status
-  }
-}
-
-/** 协议失败装配点统一入口（status 缺省 400——域内站点绝大多数为参数校验 400）。 */
-export function fail(errorCode: string, message: string, status = 400): ApiFailError {
-  return new ApiFailError(errorCode, message, status)
 }
 
 class ApiProtocolError extends Error {
@@ -313,12 +296,12 @@ function sendJson(res: ServerResponse, status: number, value: unknown): void {
 }
 
 /**
- * #104 Batch 1a（ADR-0042 决策 1/2）：结构化族 errorCode 组装层映射——既有 kebab `code` 取值逐字
+ * #104 Batch 1a/1b（ADR-0042 决策 1/2）：结构化族 errorCode 组装层映射——既有 kebab `code` 取值逐字
  * 保留透传，SCREAMING_UPPER errorCode 由本表在 errorStatus 臂内派生，错误类构造点零改动。
  * upgrade-unsupported 在 DesktopOpsError 臂映射 UPGRADE_UNSUPPORTED；web 梯 UpgradePathUnsupportedError
  * 臂固定 UPGRADE_PATH_UNSUPPORTED（同码两语义分臂表达）。build-approval-needed 现无错误信封生产点
- * （needsBuildApproval 走结构化成功载荷），表项为前向兼容位；no-exec-capability（ADR-0034）本批不入表
- * （Batch 1b 候选 DESKTOP_NO_EXEC_CAPABILITY），该码暂无 errorCode、客户端回退原文。
+ * （needsBuildApproval 走结构化成功载荷），表项为前向兼容位。Batch 1b 收编第九码：
+ * no-exec-capability（ADR-0034 执行能力门）→ DESKTOP_NO_EXEC_CAPABILITY。
  */
 const LEGACY_CODE_ERROR_CODES: Record<string, string> = {
   'trust-delegation-unavailable': 'TRUST_DELEGATION_UNAVAILABLE',
@@ -336,17 +319,26 @@ const LEGACY_CODE_ERROR_CODES: Record<string, string> = {
   'build-approval-needed': 'DESKTOP_BUILD_APPROVAL_NEEDED',
   'release-age-wait': 'DESKTOP_RELEASE_AGE_WAIT',
   'upgrade-unsupported': 'UPGRADE_UNSUPPORTED',
+  'no-exec-capability': 'DESKTOP_NO_EXEC_CAPABILITY',
 }
 
 function errorStatus(err: unknown): { status: number; payload: Record<string, unknown> } {
-  if (err instanceof ApiFailError) return { status: err.status, payload: { ok: false, error: err.message, errorCode: err.errorCode } }
+  // #104 Batch 1b：failureClass 在场（域站迁入）则保留——投影 = 旧 500 兜底形态 + errorCode 的超集
+  if (err instanceof ApiFailError) return { status: err.status, payload: { ok: false, error: err.message, errorCode: err.errorCode, ...(err.failureClass ? { failureClass: err.failureClass } : {}) } }
   if (err instanceof RegistryConfigError) {
-    return { status: 422, payload: { ok: false, error: err.message, errors: err.errors } }
+    // #104 Batch 1b：地址形态 fail() 站点的码（REGISTRY_URL_INVALID）经 RegistryConfigError 重包装透传
+    return { status: 422, payload: { ok: false, error: err.message, errors: err.errors, ...(err.errorCode ? { errorCode: err.errorCode } : {}) } }
   }
   if (err instanceof ApiProtocolError) {
     // #104 Batch 1a：errorCode 组装层派生——kebab code 查表；无 code 且 403 = 宿主信任真拒绝
     // （401 认证失败不派生，避免「未登录」被误标为「不可信来源」；errorCode 缺席时客户端回退原文零变化）
-    const errorCode = err.code !== undefined ? LEGACY_CODE_ERROR_CODES[err.code] : err.status === 403 ? 'TRUST_REJECTED' : undefined
+    // #104 Batch 1b（ADR-0042 边缘②）：400 域参数违例（非法 sort/probeMode/ids/npm、MarketQueryError
+    // 透传）与 405 → API_INVALID_PARAM 一码吃同域。
+    const errorCode = err.code !== undefined
+      ? LEGACY_CODE_ERROR_CODES[err.code]
+      : err.status === 403
+        ? 'TRUST_REJECTED'
+        : (err.status === 400 || err.status === 405) ? 'API_INVALID_PARAM' : undefined
     return { status: err.status, payload: { ok: false, error: err.message, ...(err.code ? { code: err.code } : {}), ...(errorCode ? { errorCode } : {}) } }
   }
   if (err instanceof ProfileUnsupportedError) {
@@ -361,7 +353,7 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
     // 基建回退码（no-manager/remove-failed/verify-failed/rollback-failed 等）与其余未知 code → systemic
     const failureClass = (err.code === 'upgrade-unsupported' || err.code === 'release-age-wait' || err.code === 'install-refused') ? 'target' : 'systemic'
     // #35：upgrade-unsupported 携带结构化 reason 时透出（与 web 臂同构）；其余码字段缺席、信封零变化。
-    // #104 Batch 1a：errorCode 由 LEGACY_CODE_ERROR_CODES 派生（表外码如 no-exec-capability 缺席＝回退原文）
+    // #104 Batch 1a：errorCode 由 LEGACY_CODE_ERROR_CODES 派生（Batch 1b 起全九码入表）
     const errorCode = LEGACY_CODE_ERROR_CODES[err.code]
     return { status: 409, payload: { ok: false, error: err.message, code: err.code, failureClass, ...(errorCode ? { errorCode } : {}), ...(err.reason !== undefined ? { reason: err.reason } : {}) } }
   }
@@ -418,6 +410,11 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
         },
       },
     }
+  }
+  if (err instanceof HttpError) {
+    // #104 Batch 1b（ADR-0042）：上游 HTTP 失败族统一 HTTP_UPSTREAM_FAILED——HttpError 构造点零改动
+    //（httpx 14 站），detail 保留原文；信封与既有 500 兜底臂同形（500 + failureClass target）+ errorCode。
+    return { status: 500, payload: { ok: false, error: err.message, errorCode: 'HTTP_UPSTREAM_FAILED', failureClass: 'target' } }
   }
   // ADR-0026（评审 F1）：缺省 target——单包网络错（npmLatest/githubLatestTag 裸 Error）、
   // integrity 缺失等一切未具名错误属目标级（B4：跳过继续，不整批停止）。
@@ -821,7 +818,11 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             } catch (fallbackErr) {
               const localMsg = localErr instanceof Error ? localErr.message : String(localErr)
               const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
-              throw new Error(`${localMsg}（npm README 兜底失败: ${fallbackMsg}）`, { cause: localErr })
+              const combined = `${localMsg}（npm README 兜底失败: ${fallbackMsg}）`
+              // #104 Batch 1b：本地腿携码（如 PACKUMENT_BAD_NAME）时随组合文案透传——兜底失败不抹码；
+              // 信封维持既有 500 + failureClass target 形态，仅增 errorCode。
+              if (localErr instanceof ApiFailError) throw fail(localErr.errorCode, combined, 500, 'target')
+              throw new Error(combined, { cause: localErr })
             }
           }
           payload = { ...result }

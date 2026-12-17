@@ -12,6 +12,7 @@ import { gunzipSync } from 'node:zlib'
 import { fetchBytesLimited } from './httpx.js'
 import { npmVersion } from './versions.js'
 import { parseTarEntries } from './ustar.js'
+import { fail } from './api-fail.js'
 
 export type ActivationClassification = 'client-only' | 'restart-required' | 'unknown'
 
@@ -62,9 +63,9 @@ function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 function parsePackageJson(buf: Buffer | undefined): Record<string, unknown> {
-  if (!buf) throw new Error('tar 缺少 package.json')
+  if (!buf) throw fail('MANIFEST_INVALID', 'tar 缺少 package.json', 500, 'target')
   const parsed = JSON.parse(buf.toString('utf8')) as unknown
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('package.json 不是对象')
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw fail('MANIFEST_INVALID', 'package.json 不是对象', 500, 'target')
   return parsed as Record<string, unknown>
 }
 

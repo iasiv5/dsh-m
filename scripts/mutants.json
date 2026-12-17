@@ -320,6 +320,16 @@
       "expect": "非中文词典零汉字",
       "build": false,
       "why": "ADR-0041：英文词典漏翻汉字"
+    },
+    {
+      "id": "invalid-param-derivation-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": ": (err.status === 400 || err.status === 405) ? 'API_INVALID_PARAM' : undefined",
+      "replacement": ": undefined",
+      "suite": ["tests/host-api.test.mjs"],
+      "expect": "405 只接受 POST",
+      "build": true,
+      "why": "#104 Batch 1b（ADR-0042 边缘②）：无码 ApiProtocolError 的 400/405 → API_INVALID_PARAM 派生被删后，缺席改判为在场的断言必须变红"
     }
   ]
 }
