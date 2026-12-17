@@ -26,3 +26,7 @@
 - **断言面**：desktop 六条指引字面快照（冻结面）；`custom-profile-transaction.test.mjs` 落点不变量（runner 工厂/事务路径绝不允许出现 webProfileDir()）钉死接线回退；源结构锚计数（host-api 13 / tools 11）。
 - **回退面**：无数据迁移、无环境残留——revert + 版本号递增即回 0.11.15 语义（自定义名重新 409、文案回旧六条）。
 - **测试**：全量 `npm test`（基线 1937 + 本轮新增）与 `npm run typecheck` 双绿；锚有效性经隔离副本单点变异验证（改坏接线 → 锚红 → 恢复 → 绿）。
+
+## 修订注记（2026-12-17，ADR-0042）
+
+本 ADR 决策 4「六条拒绝指引文案逐字冻结」与 Consequences「desktop 六条指引字面快照（冻结面）」的口径自 #104（[ADR-0042](./0042-host-copy-error-codes-localization.md)）起**解冻**：guidance 改走「英文化 + 随错误码词典化」的分批改造（宿主回传文案本地化战役，doctor/guidance 细节归 Batch 2），字面快照断言随批次重钉。本 ADR 其余决策（安全名判定、目录权威、desktop 侧能力表行为、写路径全量接线）不受影响。

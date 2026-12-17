@@ -34,6 +34,9 @@ async function api(method, params, signal) {
     const frameworkReason = plainFramework ? raw.trim() : "";
     const err = new Error(data.error || frameworkReason || `API ${res.status}`);
     err.status = res.status;
+    // #104 Batch 1a（ADR-0042）：结构化 errorCode 透传（SCREAMING_UPPER，组装层派生/fail 装配）。
+    // 缺席不挂键——未命中词典时消费点字节级回退原文渲染。
+    if (data && typeof data === "object" && typeof data.errorCode === "string") err.errorCode = data.errorCode;
     if (data && typeof data === "object" && data.issue) err.issue = data.issue; // IncompatibleError 结构化载体
     // 0.9.6：能力表结构化拒绝（ProfileUnsupportedError 409）全字段透传——GUI 据此把
     // 「官方入口指引」渲染成中性 info 横幅，而非红色「升级失败」（Windows 实机反馈）
@@ -58,12 +61,13 @@ function fmtDate(iso) {
 }
 
 function useAsync(fn, deps) {
-  const [state, setState] = useState({ loading: true, data: null, error: null });
+  const [state, setState] = useState({ loading: true, data: null, error: null, errorCode: null });
   const run = useCallback((force) => {
-    setState((s) => ({ ...s, loading: true, error: null }));
+    setState((s) => ({ ...s, loading: true, error: null, errorCode: null }));
     return fn(force)
-      .then((data) => setState({ loading: false, data, error: null }))
-      .catch((err) => setState({ loading: false, data: null, error: String((err && err.message) || err) }));
+      .then((data) => setState({ loading: false, data, error: null, errorCode: null }))
+      // #104 Batch 1a：errorCode 随行透出（列表加载臂 code 优先查 errcode.<CODE>，未命中回退 failed.*）
+      .catch((err) => setState({ loading: false, data: null, error: String((err && err.message) || err), errorCode: (err && err.errorCode) || null }));
   }, deps);
   useEffect(() => {
     run(false);
@@ -83,6 +87,8 @@ function useMarketData(zone = "community") {
   const [data, setData] = useState(boot.data);
   const [loading, setLoading] = useState(!boot.has);
   const [error, setError] = useState(null);
+  // #104 Batch 1a：加载失败的结构化 errorCode（平行 state；code 优先查 errcode.<CODE> 消费在 market-tab）
+  const [errorCode, setErrorCode] = useState(null);
   const genRef = useRef(0);
   const abortRef = useRef(null);
   const queryRef = useRef(query);
@@ -98,6 +104,7 @@ function useMarketData(zone = "community") {
     if (!background || !dataRef.current) {
       setLoading(true);
       setError(null);
+      setErrorCode(null);
     }
     const params = {
       query: nextQuery.query || undefined,
@@ -138,6 +145,7 @@ function useMarketData(zone = "community") {
         if (genRef.current !== gen || ac.signal.aborted) return;
         if (background && dataRef.current) return;   // 第二段失败静默保留（Q11②）
         setError(String((e && e.message) || e));
+        setErrorCode((e && e.errorCode) || null);
         setLoading(false);
       });
   }, []);
@@ -157,7 +165,7 @@ function useMarketData(zone = "community") {
     return () => abortRef.current?.abort();
   }, [fetchPage]);
 
-  return { query, data, loading, error, reload, updateQuery };
+  return { query, data, loading, error, errorCode, reload, updateQuery };
 }
 
 

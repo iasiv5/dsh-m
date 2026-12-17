@@ -13,7 +13,7 @@ const ZONE_TABS = [
 const h = React.createElement;
 const { useState, useEffect, useLayoutEffect, useRef } = React;
 import { api } from "./hooks.js";
-import { lookup, contentLang, communityLabels } from "./i18n.js";
+import { lookup, errorCodeText, contentLang, communityLabels } from "./i18n.js";
 import { DEFAULT_PAGE_SIZE, MARKET_PAGE_SIZES, pageItems, marketNotice, scrollBodyTop, preferredPagerBehavior, filterScrollKey, isHostTrustRejection, isHostTrustDelegationUnavailable } from "./market-state.js";
 import { backdropCloseHandlers } from "./backdrop.js";
 import { createOutsideCloseGuard } from "./filter-outside-close.js";
@@ -33,7 +33,7 @@ const oc = createOpOutcome(lookup);
 function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, onOpenOps, bodyRef, installedIcons }) {
   const [zone, setZone] = useState("community");
   const market = zone === "favorites" ? null : markets[zone];
-  const { data, loading, error, reload, query, updateQuery } = market || {};
+  const { data, loading, error, errorCode, reload, query, updateQuery } = market || {};
   // 0.9.25 跨区搜索态派生：query 非空即搜索（两区通用「搜索=全局、浏览=分区」；收藏区 market=null 时恒 false）
   const searching = Boolean(query && query.query);
   const [detailId, setDetailId] = useState(null);
@@ -507,14 +507,14 @@ function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, o
         ? h(
             "div",
             { className: "dshm-err" },
-            lookup("failed.load", { err: error }), " ",
+            errorCodeText(lookup, errorCode, error, "failed.load", { err: error }), " ",
             // 0.9.45 U9：错误就地恢复出口（此前只能关开面板或绕道设置页）
             h("button", { className: "dshm-btn sm", onClick: () => reload(false) }, lookup("market.retry")),
             // issue #86：宿主信任检查 403 两分支就地分流指引（真拒绝＝修访问配置；委派不可用＝修宿主版本），
-            // 服务端 wire 格式不变（ADR-0005），判据在 market-state.js 按文案子串分流
-            isHostTrustRejection(error)
+            // #104 Batch 1a 起判结构化 errorCode（market-state.js），errorCode 缺席两判据恒 false
+            isHostTrustRejection(errorCode)
               ? h("div", { className: "dshm-hint" }, lookup("err.trust.rejected"))
-              : isHostTrustDelegationUnavailable(error)
+              : isHostTrustDelegationUnavailable(errorCode)
                 ? h("div", { className: "dshm-hint" }, lookup("err.trust.unavailable"))
                 : null,
           )

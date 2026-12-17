@@ -84,6 +84,27 @@ describe('client api()：错误原因保留，代理页不外露（S6 / S-4）',
     })
   })
 
+  it('JSON 拒绝带 errorCode（#104 Batch 1a）→ err.errorCode 透传（既有专用通道不感知）', async () => {
+    const body = JSON.stringify({ ok: false, error: '缺少 pkg', errorCode: 'API_MISSING_PARAM' })
+    globalThis.fetch = respondWith(400, body, { 'Content-Type': 'application/json' })
+    await assert.rejects(() => api('installed'), (err) => {
+      assert.equal(err.message, '缺少 pkg')
+      assert.equal(err.errorCode, 'API_MISSING_PARAM')
+      assert.equal('guard' in err, false, '无守卫字段时不挂专用通道')
+      return true
+    })
+  })
+
+  it('JSON 拒绝无 errorCode → err 不挂 errorCode 键（未命中词典时消费点字节级回退的前提）', async () => {
+    const body = JSON.stringify({ ok: false, error: 'boom' })
+    globalThis.fetch = respondWith(500, body, { 'Content-Type': 'application/json' })
+    await assert.rejects(() => api('ping'), (err) => {
+      assert.equal(err.message, 'boom')
+      assert.equal('errorCode' in err, false)
+      return true
+    })
+  })
+
   it('JSON 数组错误体 → 不当作框架原文，退化为 API 500（S-4）', async () => {
     globalThis.fetch = respondWith(500, '[1,2]', { 'Content-Type': 'application/json' })
     await assert.rejects(() => api('ping'), (err) => {

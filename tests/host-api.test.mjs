@@ -211,14 +211,18 @@ describe('host-api：协议防护', () => {
 
   it('缺 Content-Type / 非 JSON → 415', async () => {
     const { dispatcher } = setup()
-    assert.equal((await callApi(dispatcher, { headers: { origin: ORIGIN, host: '127.0.0.1:3080' }, body: { method: 'ping' } })).status, 415)
+    const noCt = await callApi(dispatcher, { headers: { origin: ORIGIN, host: '127.0.0.1:3080' }, body: { method: 'ping' } })
+    assert.equal(noCt.status, 415)
+    assert.equal(noCt.body.errorCode, 'API_UNSUPPORTED_MEDIA', '#104 Batch 1a：415 臂 errorCode 投影')
     assert.equal((await callApi(dispatcher, { headers: { ...JSON_HEADERS, 'content-type': 'text/plain' }, body: { method: 'ping' } })).status, 415)
   })
 
   it('malformed JSON / 空 body / null / 数组顶层 / 缺 method → 400', async () => {
     const { dispatcher } = setup()
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, raw: '{broken' })).status, 400)
-    assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS })).status, 400)
+    const empty = await callApi(dispatcher, { headers: JSON_HEADERS })
+    assert.equal(empty.status, 400)
+    assert.equal(empty.body.errorCode, 'API_BAD_JSON', '#104 Batch 1a：BadJson 装配器 errorCode 投影')
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, raw: 'null' })).status, 400)
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, raw: '[1,2]' })).status, 400)
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, body: {} })).status, 400)
@@ -229,6 +233,8 @@ describe('host-api：协议防护', () => {
     const big = { method: 'ping', pad: 'x'.repeat(1024 * 1024 + 10) }
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: big })
     assert.equal(res.status, 413)
+    assert.equal(res.body.error, '请求体过大', '413 文案随 fail 装配点逐字保留')
+    assert.equal(res.body.errorCode, 'API_BODY_TOO_LARGE', '#104 Batch 1a：413 臂 errorCode 投影')
   })
 
   it('trust 委派 pass-through：无 Origin 请求按注入语义放行（Desktop 桥剥 Origin 后可达）', async () => {
@@ -256,6 +262,7 @@ describe('host-api：协议防护', () => {
     // 文案内容以字面量钉死（评审 R-2）：import 常量自身断言属恒真形态，措辞回退锚不住
     assert.equal(res.body.error, '请求未通过宿主信任检查（宿主信任检查服务不可用，已按 fail-closed 全拒）')
     assert.equal(res.body.code, 'trust-delegation-unavailable')
+    assert.equal(res.body.errorCode, 'TRUST_DELEGATION_UNAVAILABLE', '#104 Batch 1a：kebab code 保留 + SCREAMING errorCode 派生')
   })
 
   it('trust 委派普通异常仍不区分：TypeError → 旧文案，无 code 键（负向护栏）', async () => {
@@ -266,6 +273,7 @@ describe('host-api：协议防护', () => {
     assert.equal(res.status, 403)
     assert.equal(res.body.error, '请求未通过宿主信任检查（不可信 Host/Origin 或跨站）')
     assert.equal('code' in res.body, false, '普通检查异常不得携带委派 code')
+    assert.equal(res.body.errorCode, 'TRUST_REJECTED', '#104 Batch 1a：无 code 且 403 → TRUST_REJECTED 派生')
   })
 
   it('trust 委派真拒绝不变：403 旧文案 + 无 code 键（不变性护栏）', async () => {
@@ -276,12 +284,41 @@ describe('host-api：协议防护', () => {
     assert.equal(res.status, 403)
     assert.equal(res.body.error, '请求未通过宿主信任检查（不可信 Host/Origin 或跨站）')
     assert.equal('code' in res.body, false, '真拒绝不得携带委派 code')
+    assert.equal(res.body.errorCode, 'TRUST_REJECTED', '#104 Batch 1a：真拒绝 403 → TRUST_REJECTED 派生')
   })
 
   it('未知 method → 404', async () => {
     const { dispatcher } = setup()
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'nope' } })
     assert.equal(res.status, 404)
+    assert.equal(res.body.errorCode, 'API_UNKNOWN_METHOD', '#104 Batch 1a：switch 默认臂 errorCode 投影')
+  })
+
+  it('「缺少 *」13 类站点一条 API_MISSING_PARAM 吃全（#104 Batch 1a：协议层实测 11 处，代表性抽查 4 法）', async () => {
+    const { dispatcher } = setup()
+    for (const [body, msg] of [
+      [{ method: 'install' }, '缺少 id'],
+      [{ method: 'uninstall' }, '缺少 pkg'],
+      [{ method: 'set-enabled', enabled: true }, '缺少 pkg'],
+      [{ method: 'registry-config-apply' }, '缺少 registryUrl'],
+    ]) {
+      const res = await callApi(dispatcher, { headers: JSON_HEADERS, body })
+      assert.equal(res.status, 400)
+      assert.equal(res.body.error, msg, `payload=${JSON.stringify(body)}`)
+      assert.equal(res.body.errorCode, 'API_MISSING_PARAM', `payload=${JSON.stringify(body)}`)
+    }
+    const enabled = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'p' } })
+    assert.equal(enabled.body.errorCode, 'API_MISSING_PARAM', '类型错「缺少 enabled（必须为 boolean）」同码')
+    const removed = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market', primaryOnly: true } })
+    assert.equal(removed.status, 400)
+    assert.equal(removed.body.errorCode, 'API_METHOD_REMOVED', 'primaryOnly 已删除臂 → API_METHOD_REMOVED')
+    // 闭集外不造码：405/MarketQueryError 透传等站点 errorCode 缺席（客户端字节级回退原文）
+    const get = await callApi(dispatcher, { method: 'GET', headers: JSON_HEADERS, body: { method: 'ping' } })
+    assert.equal(get.status, 405)
+    assert.equal('errorCode' in get.body, false, '405 只接受 POST 本批不派生')
+    const badSource = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market', source: 'nope' } })
+    assert.equal(badSource.status, 400)
+    assert.equal('errorCode' in badSource.body, false, 'MarketQueryError 透传臂本批不派生')
   })
 })
 
@@ -912,6 +949,34 @@ describe('host-api：TransactionError → detail 白名单投影（Task 10）', 
     assert.equal('output' in res.body.detail, false)
     assert.match(res.body.error, /已回滚到安装前状态/)
     assert.ok(!res.raw.includes('raw pnpm output'), '原始 runner 输出不外泄')
+    assert.equal(res.body.errorCode, 'TX_FAILED', '#104 Batch 1a：事务臂 errorCode 派生（rolled-back 非复验失败 → TX_FAILED）')
+  })
+
+  it('manual-repair 且还原复验未过 → errorCode TX_RESTORE_VERIFY_MISMATCH（#104 Batch 1a 专用码；其余事务形态 TX_FAILED）', async () => {
+    const manual = {
+      kind: 'install-npm',
+      status: 'manual-repair',
+      ok: false,
+      failure: { code: 'ROLLBACK_FAILED', note: '还原后重读比对不一致' },
+      healActions: [],
+      output: '',
+      snapshotRestoreVerified: false,
+      profileConverged: false,
+    }
+    const { dispatcher } = setup({
+      installFromRegistry: async () => {
+        throw new TransactionError(manual)
+      },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
+    assert.equal(res.status, 500)
+    assert.equal(res.body.errorCode, 'TX_RESTORE_VERIFY_MISMATCH')
+    assert.equal(res.body.detail.status, 'manual-repair')
+    // 对照组：manual-repair 但复验通过（true）→ 仍 TX_FAILED
+    const manualOk = { ...manual, snapshotRestoreVerified: true }
+    const { dispatcher: d2 } = setup({ installFromRegistry: async () => { throw new TransactionError(manualOk) } })
+    const res2 = await callApi(d2, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
+    assert.equal(res2.body.errorCode, 'TX_FAILED', 'manual-repair + 复验通过 → 泛码 TX_FAILED')
   })
 })
 
@@ -987,6 +1052,7 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'dsh-m', enabled: false } })
     assert.equal(res.status, 403)
     assert.equal(res.body.code, 'protected')
+    assert.equal(res.body.errorCode, 'TOGGLE_PROTECTED', '#104 Batch 1a：四 kebab 码逐字保留 + errorCode 派生')
 
     const { dispatcher: d2 } = setupToggle({
       toggleImpl: async () => { throw new ToggleError('not-installed', 'web profile 未安装该插件: ghost') },
@@ -994,6 +1060,23 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
     const res2 = await callApi(d2, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'ghost', enabled: true } })
     assert.equal(res2.status, 404)
     assert.equal(res2.body.code, 'not-installed')
+    assert.equal(res2.body.errorCode, 'TOGGLE_NOT_INSTALLED', '#104 Batch 1a：errorCode 派生')
+  })
+
+  it('set-enabled：unaddressable/unknown-plugin → 409 + code + errorCode 派生（#104 Batch 1a 表驱动）', async () => {
+    const { ToggleError } = await import('../lib/core/toggle.js')
+    for (const [kebab, screaming] of [
+      ['unaddressable', 'TOGGLE_UNADDRESSABLE'],
+      ['unknown-plugin', 'TOGGLE_UNKNOWN_PLUGIN'],
+    ]) {
+      const { dispatcher } = setupToggle({
+        toggleImpl: async () => { throw new ToggleError(kebab, `（测试注入）${kebab}`) },
+      })
+      const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'p', enabled: true } })
+      assert.equal(res.status, 409)
+      assert.equal(res.body.code, kebab)
+      assert.equal(res.body.errorCode, screaming, `kebab=${kebab}`)
+    }
   })
 
   it('set-enabled：缺参/类型错 → 400', async () => {
@@ -1031,6 +1114,7 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'p' } })
     assert.equal(res.status, 409)
     assert.deepEqual(res.body.issue, issue)
+    assert.equal(res.body.errorCode, 'INSTALL_INCOMPATIBLE', '#104 Batch 1a：兼容拦截臂 errorCode 派生（issue 结构化字段不感知）')
   })
 })
 
@@ -1061,6 +1145,7 @@ describe('host-api：install 装后守卫拦截 → 409 + toWire 投影', () => 
     assert.equal(res.body.needsRestart, true)
     assert.equal(res.body.restartSafe, false, 'GUI 一键重启只读 restartSafe（M2 Task 3 决策）')
     assert.equal('repairBasis' in res.body, false, 'repairBasis undefined 时键不存在（键缺席语义）')
+    assert.equal(res.body.errorCode, 'INSTALL_GUARD_BLOCKED', '#104 Batch 1a：守卫臂 errorCode 派生（toWire 六字段不感知）')
   })
 })
 
@@ -1523,4 +1608,3 @@ describe('createDelegatedTrustCheck：惰性委派工厂（缺席/抛错 → Tru
     assert.equal(check({ headers: {} }, { id: 'p' }), undefined, '带字段的对象 peer 视为已准入')
   })
 })
-

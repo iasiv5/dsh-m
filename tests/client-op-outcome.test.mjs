@@ -200,6 +200,28 @@ describe('op-outcome · mutationFailed（superseded/guard/plain × verb 五枚�
   })
 })
 
+describe('op-outcome · mutationFailed errorCode 优先（#104 Batch 1a，ADR-0042）', () => {
+  /** 未命中 stub：errcode.* 词条缺席（词典返回裸键名 = translateWith 回退链尽头形态），failed.* 照常命中。 */
+  const lkNoErrcode = (k, p) => (k.startsWith('errcode.') ? k : (p ? `${k}{${Object.entries(p).map(([a, b]) => a + '=' + b).join(',')}}` : k))
+  const ocNoErrcode = createOpOutcome(lkNoErrcode)
+  const errWithCode = (code) => Object.assign(new Error('宿主原文细节'), { errorCode: code })
+
+  it('① errorCode 在场且词条命中：errcode.<CODE> 模板 + {detail} 嵌宿主原文', () => {
+    assert.deepEqual(oc.mutationFailed(errWithCode('TX_FAILED'), { verb: 'install', target: 'p' }),
+      { kind: 'err', text: 'errcode.TX_FAILED{detail=宿主原文细节}' })
+  })
+
+  it('② errorCode 在场但词条缺席（未知/跨代码）：回退 failed.<verb>{err=原文}——与旧渲染逐字节一致', () => {
+    assert.deepEqual(ocNoErrcode.mutationFailed(errWithCode('FUTURE_CODE'), { verb: 'upgrade', target: 't' }),
+      { kind: 'err', text: 'failed.upgrade{err=宿主原文细节}' })
+  })
+
+  it('③ guard 在场时 errorCode 不参与（guard 分支先行，专用通道零变化）', () => {
+    assert.deepEqual(oc.mutationFailed(Object.assign(errWithCode('INSTALL_GUARD_BLOCKED'), { guard: { compensation: { status: 'compensated', note: 'n' }, restartSafe: false } }), { verb: 'install', target: 'p' }),
+      { kind: 'err', text: 'guard.blocked | guard.compstatus: compensatedpunct.paren.lnpunct.paren.r | guard.noforce | guard.restartunsafe' })
+  })
+})
+
 describe('op-outcome · buildBlockedText（issue #41 未遂文案：共享键 + 动词键）', () => {
   it('① verb 参数逐字进共享键（upgrade）', () => {
     assert.equal(oc.buildBlockedText({ pkg: 'plug-a' }, 'notify.verb.upgrade'),

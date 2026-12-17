@@ -18,6 +18,18 @@ function lookup(key, params) {
   return translateWith(DICTS, currentLocale(), key, params);
 }
 
+/**
+ * #104 Batch 1a（ADR-0042）errorCode 优先文案：`errcode.<CODE>` 模板（{detail} 占位嵌宿主原文）
+ * 在词典在场时优先渲染；键缺席（未知/跨代 code，回退链尽头裸键名形态）即回退泛键现行为——
+ * 未命中路径与既有渲染逐字节一致。errorCode 缺席（旧宿主/非 API 错误）直接走泛键。
+ */
+function errorCodeText(lookup, errorCode, detail, fallbackKey, fallbackParams) {
+  if (!errorCode) return lookup(fallbackKey, fallbackParams);
+  const key = `errcode.${errorCode}`;
+  const localized = lookup(key, { detail: detail == null ? "" : String(detail) });
+  return localized === key ? lookup(fallbackKey, fallbackParams) : localized;
+}
+
 /** 内容语言（GLOSSARY「内容语言」）：界面语言为中文取中文内容，其余一律取英文内容。 */
 function contentLang() {
   return currentLocale() === "zh" ? "zh" : "en";
@@ -32,4 +44,4 @@ function communityLabels(data) {
   return { ...zh, ...en };
 }
 
-export { interpolate, translateWith, lookup, contentLang, communityLabels };
+export { interpolate, translateWith, lookup, errorCodeText, contentLang, communityLabels };

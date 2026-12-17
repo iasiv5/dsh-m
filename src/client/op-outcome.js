@@ -6,6 +6,7 @@
  * Node tests 直接覆盖（0.9.94）。
  */
 import { upgradeNotify } from './operations.js'
+import { errorCodeText } from './i18n.js'
 
 /** 纯失败兜底 key：verb → i18n 键（五枚，仅 key 不同）。 */
 const PLAIN_FAIL_KEY = {
@@ -67,12 +68,13 @@ export function createOpOutcome(lookup) {
 
   /** 变更失败描述：superseded → ok；duplicateOp → warn（2026-11-25 连点多任务修复：泵
    *  enqueue 同目标在途去重的良性拒绝，中性提示而非红错）；guard → err（guardBlockedText）；
-   *  其余 → err failed.<verb>。副作用（notify/setInstallNote）留守调用点。 */
+   *  其余 → err failed.<verb>，errorCode 在场且 errcode.<CODE> 词条在场时优先（#104 Batch 1a，
+   *  {detail} 嵌宿主原文；未命中字节级回退本行）。副作用（notify/setInstallNote）留守调用点。 */
   const mutationFailed = (e, { verb, target }) => {
     if (e && e.opSuperseded) return { kind: 'ok', text: lookup('op.superseded.note', { target }) }
     if (e && e.duplicateOp) return { kind: 'warn', text: lookup('op.duplicate.note', { target }) }
     if (e && e.guard) return { kind: 'err', text: guardBlockedText(e.guard) }
-    return { kind: 'err', text: lookup(PLAIN_FAIL_KEY[verb], { err: (e && e.message) || e }) }
+    return { kind: 'err', text: errorCodeText(lookup, e && e.errorCode, (e && e.message) || e, PLAIN_FAIL_KEY[verb], { err: (e && e.message) || e }) }
   }
 
   return { guardBlockedText, buildsSuffix, upgradeOkText, degradedOutcome, buildBlockedText, mutationFailed }

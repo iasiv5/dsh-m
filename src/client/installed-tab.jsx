@@ -6,7 +6,7 @@ import React from "react";
 const h = React.createElement;
 const { useState } = React;
 import { api } from "./hooks.js";
-import { lookup } from "./i18n.js";
+import { lookup, errorCodeText } from "./i18n.js";
 import { installedViewModel, sortDisabledLast } from "./installed-view.js";
 import { toggleViewModel, toggleNoticeKeys } from "./toggle-view.js";
 import { applyInstalledUpdates, batchUpgradeOrder, summarizeBatch, skippedUnsupportedNotice } from "./installed-updates.js";
@@ -21,7 +21,7 @@ import { createOpOutcome } from "./op-outcome.js";
 const oc = createOpOutcome(lookup);
 
 function InstalledTab({ notify, installed, updates, onMutation, ops }) {
-  const { loading, data, error, reload } = installed;
+  const { loading, data, error, errorCode, reload } = installed;
   const updateRows = updates && updates.data && Array.isArray(updates.data.updates) ? updates.data.updates : [];
   const [openPkg, setOpenPkg] = useState(null);
   const [readmePkg, setReadmePkg] = useState(null);
@@ -108,7 +108,7 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
   };
 
   if (loading && !data) return h("div", { className: "dshm-empty" }, lookup("installed.loading"), Spin());
-  if (error) return h("div", { className: "dshm-err" }, lookup("failed.read", { err: error }));
+  if (error) return h("div", { className: "dshm-err" }, errorCodeText(lookup, errorCode, error, "failed.read", { err: error }));
   // 两段加载（ADR-0008）：items 指向 merged 视图；updates 未到时即第一段原样（卡片暂无更新提示，常态安静）
   const items = applyInstalledUpdates((data && data.items) || [], updateRows);
   // ADR-0033：停用行沉底（纯展示排序，集合不变——batch 仍取原 items，顺序无关）

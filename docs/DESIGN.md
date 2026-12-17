@@ -196,7 +196,7 @@ npm 安装 / GitHub 安装 / 升级 / 自升级 / 卸载是**同一个事务模�
 - CLI bin `dshm`：同名同义命令集（`dshm list|search|install|uninstall|outdated|upgrade|restart`），固定 `cli` namespace。`registry`/`search`/`outdated` 在清单不可用时打印配置/实际生效地址并 **exit 1**；`list` 仍列出已装，市场标签标为「未知」；本地终端可显示完整路径。
 - 0.13.x 起（issue #106）：agent 工具与 CLI 的**产出文案英文缺省**——工具描述/schema 文本、结果渲染行、给 agent 的 guidance、错误输出行与 usage/help 全部为英文；中文仅保留在源码注释里，core 层透传消息与 GUI i18n 词典不在其列。
 - 体检（Doctor，0.9.29；desktop 支持与 CLI 例外开口 0.9.31 / [ADR-0011](./adr/0011-doctor-desktop-profile.md)）：`/dshm` method `doctor` + CLI `dshm doctor [--json] [--profile web|desktop]`（**不新增第 9 个 agent 工具**——工具描述是宿主 agent 常驻上下文，行为面代价大于收益）。纯 FS 只读（无进程/无网络/无写入，清单不可用照常工作），三项检查（农场测活/残留物清点/账实一致）+ 三级严重度 + unknown≠broken + 双市场信息级；runtimeVersion 仅 `readLauncherPackageVersion` 纯 FS 通路（CLI 下降级 unknown，禁 spawn 回退）。决策全记载见 [ADR-0010](./adr/0010-doctor-read-only-diagnostics.md)。
-- 本地 API：`POST /dshm` 单路由 method 分发；除 `ping` 外全部要求 JSON Content-Type + 宿主信任检查（0.9.0 起委派官方 `requestRejection`；0.12.28 起 alpha 线经框架准入 peer，见 ADR-0005）；typed 错误映射 400/403/404/405/413/415/422/500；`registry-config-apply` 校验失败 422；清单不可用的 `registry`/`market` 仍返回 200 + 结构化状态。
+- 本地 API：`POST /dshm` 单路由 method 分发；除 `ping` 外全部要求 JSON Content-Type + 宿主信任检查（0.9.0 起委派官方 `requestRejection`；0.12.28 起 alpha 线经框架准入 peer，见 ADR-0005）；typed 错误映射 400/403/404/405/413/415/422/500；#104（ADR-0042）起错误信封增可选 `errorCode`（SCREAMING_UPPER，`fail()` 装配/组装层映射派生；既有 kebab `code` 取值逐字保留，`error` 恒为原文——旧客户端零破坏）；`registry-config-apply` 校验失败 422；清单不可用的 `registry`/`market` 仍返回 200 + 结构化状态。
 - 实现顺序：**GUI 先行，CLI 收尾**（核心逻辑同一层，CLI 是薄封装）。
 
 ## 6. 仓库与发版

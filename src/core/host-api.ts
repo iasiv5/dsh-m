@@ -99,9 +99,26 @@ export function createDelegatedTrustCheck(ctx: {
   }
 }
 
-export class BadJsonError extends Error {}
-export class BodyTooLargeError extends Error {}
-export class UnsupportedMediaTypeError extends Error {}
+/**
+ * #104 Batch 1a（ADR-0042 决策 1）：协议失败装配器——轻量 Error 携 SCREAMING_UPPER errorCode +
+ * status，errorStatus 单臂识别投影 { ok, error, errorCode }。既有 BadJsonError / BodyTooLargeError /
+ * UnsupportedMediaTypeError 三类随刀退役（全仓无其他引用）；413/415 的 error 文案逐字移到装配点，
+ * wire 文案不变，payload 新增 errorCode 键。
+ */
+export class ApiFailError extends Error {
+  readonly errorCode: string
+  readonly status: number
+  constructor(errorCode: string, message: string, status = 400) {
+    super(message)
+    this.errorCode = errorCode
+    this.status = status
+  }
+}
+
+/** 协议失败装配点统一入口（status 缺省 400——域内站点绝大多数为参数校验 400）。 */
+export function fail(errorCode: string, message: string, status = 400): ApiFailError {
+  return new ApiFailError(errorCode, message, status)
+}
 
 class ApiProtocolError extends Error {
   readonly status: number
@@ -199,7 +216,7 @@ function readBody(req: IncomingMessage, maxBytes = BODY_MAX_BYTES): Promise<Buff
       if (size > maxBytes) {
         settled = true
         req.resume() // drain：停止收集但不盲目 destroy socket
-        reject(new BodyTooLargeError())
+        reject(fail('API_BODY_TOO_LARGE', '请求体过大', 413))
         return
       }
       chunks.push(chunk)
@@ -241,22 +258,22 @@ async function parseRequest(req: IncomingMessage, rejectRequest: RequestTrustChe
   }
   const contentType = String(req.headers['content-type'] ?? '').trim()
   if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(contentType)) {
-    throw new UnsupportedMediaTypeError()
+    throw fail('API_UNSUPPORTED_MEDIA', 'Content-Type 必须是 application/json', 415)
   }
   const raw = await readBody(req)
   let parsed: unknown
-  if (raw.length === 0) throw new BadJsonError('请求体不能为空')
+  if (raw.length === 0) throw fail('API_BAD_JSON', '请求体不能为空')
   try {
     parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw))
   } catch {
-    throw new BadJsonError('请求体不是合法 JSON')
+    throw fail('API_BAD_JSON', '请求体不是合法 JSON')
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new BadJsonError('请求体顶层必须是对象')
+    throw fail('API_BAD_JSON', '请求体顶层必须是对象')
   }
   const body = parsed as Record<string, unknown>
   const method = typeof body.method === 'string' ? body.method.trim() : ''
-  if (!method) throw new BadJsonError('缺少 method')
+  if (!method) throw fail('API_MISSING_PARAM', '缺少 method')
   return { method, body }
 }
 
@@ -295,17 +312,48 @@ function sendJson(res: ServerResponse, status: number, value: unknown): void {
   res.end(body)
 }
 
+/**
+ * #104 Batch 1a（ADR-0042 决策 1/2）：结构化族 errorCode 组装层映射——既有 kebab `code` 取值逐字
+ * 保留透传，SCREAMING_UPPER errorCode 由本表在 errorStatus 臂内派生，错误类构造点零改动。
+ * upgrade-unsupported 在 DesktopOpsError 臂映射 UPGRADE_UNSUPPORTED；web 梯 UpgradePathUnsupportedError
+ * 臂固定 UPGRADE_PATH_UNSUPPORTED（同码两语义分臂表达）。build-approval-needed 现无错误信封生产点
+ * （needsBuildApproval 走结构化成功载荷），表项为前向兼容位；no-exec-capability（ADR-0034）本批不入表
+ * （Batch 1b 候选 DESKTOP_NO_EXEC_CAPABILITY），该码暂无 errorCode、客户端回退原文。
+ */
+const LEGACY_CODE_ERROR_CODES: Record<string, string> = {
+  'trust-delegation-unavailable': 'TRUST_DELEGATION_UNAVAILABLE',
+  'unsupported-on-profile': 'PROFILE_UNSUPPORTED',
+  protected: 'TOGGLE_PROTECTED',
+  'not-installed': 'TOGGLE_NOT_INSTALLED',
+  unaddressable: 'TOGGLE_UNADDRESSABLE',
+  'unknown-plugin': 'TOGGLE_UNKNOWN_PLUGIN',
+  'no-manager': 'DESKTOP_NO_MANAGER',
+  'install-refused': 'DESKTOP_INSTALL_REFUSED',
+  'enable-failed': 'DESKTOP_ENABLE_FAILED',
+  'verify-failed': 'DESKTOP_VERIFY_FAILED',
+  'remove-failed': 'DESKTOP_REMOVE_FAILED',
+  'rollback-failed': 'DESKTOP_ROLLBACK_FAILED',
+  'build-approval-needed': 'DESKTOP_BUILD_APPROVAL_NEEDED',
+  'release-age-wait': 'DESKTOP_RELEASE_AGE_WAIT',
+  'upgrade-unsupported': 'UPGRADE_UNSUPPORTED',
+}
+
 function errorStatus(err: unknown): { status: number; payload: Record<string, unknown> } {
-  if (err instanceof BadJsonError) return { status: 400, payload: { ok: false, error: err.message } }
-  if (err instanceof BodyTooLargeError) return { status: 413, payload: { ok: false, error: '请求体过大' } }
-  if (err instanceof UnsupportedMediaTypeError) return { status: 415, payload: { ok: false, error: 'Content-Type 必须是 application/json' } }
+  if (err instanceof ApiFailError) return { status: err.status, payload: { ok: false, error: err.message, errorCode: err.errorCode } }
   if (err instanceof RegistryConfigError) {
     return { status: 422, payload: { ok: false, error: err.message, errors: err.errors } }
   }
-  if (err instanceof ApiProtocolError) return { status: err.status, payload: { ok: false, error: err.message, ...(err.code ? { code: err.code } : {}) } }
+  if (err instanceof ApiProtocolError) {
+    // #104 Batch 1a：errorCode 组装层派生——kebab code 查表；无 code 且 403 = 宿主信任真拒绝
+    // （401 认证失败不派生，避免「未登录」被误标为「不可信来源」；errorCode 缺席时客户端回退原文零变化）
+    const errorCode = err.code !== undefined ? LEGACY_CODE_ERROR_CODES[err.code] : err.status === 403 ? 'TRUST_REJECTED' : undefined
+    return { status: err.status, payload: { ok: false, error: err.message, ...(err.code ? { code: err.code } : {}), ...(errorCode ? { errorCode } : {}) } }
+  }
   if (err instanceof ProfileUnsupportedError) {
     // 0.9.0：Desktop/未知 profile 的能力表拒绝——结构化 code + 官方入口指引
-    return { status: 409, payload: { ok: false, error: err.message, code: err.code, action: err.action, profile: err.profile, guidance: err.guidance } }
+    // #104 Batch 1a：errorCode 派生（code unsupported-on-profile 逐字保留）
+    const errorCode = LEGACY_CODE_ERROR_CODES[err.code]
+    return { status: 409, payload: { ok: false, error: err.message, code: err.code, ...(errorCode ? { errorCode } : {}), action: err.action, profile: err.profile, guidance: err.guidance } }
   }
   if (err instanceof DesktopOpsError) {
     // 0.9.0：Desktop adapter 失败（no-manager/install-refused/enable-failed/verify-failed）
@@ -313,17 +361,21 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
     // 基建回退码（no-manager/remove-failed/verify-failed/rollback-failed 等）与其余未知 code → systemic
     const failureClass = (err.code === 'upgrade-unsupported' || err.code === 'release-age-wait' || err.code === 'install-refused') ? 'target' : 'systemic'
     // #35：upgrade-unsupported 携带结构化 reason 时透出（与 web 臂同构）；其余码字段缺席、信封零变化。
-    return { status: 409, payload: { ok: false, error: err.message, code: err.code, failureClass, ...(err.reason !== undefined ? { reason: err.reason } : {}) } }
+    // #104 Batch 1a：errorCode 由 LEGACY_CODE_ERROR_CODES 派生（表外码如 no-exec-capability 缺席＝回退原文）
+    const errorCode = LEGACY_CODE_ERROR_CODES[err.code]
+    return { status: 409, payload: { ok: false, error: err.message, code: err.code, failureClass, ...(errorCode ? { errorCode } : {}), ...(err.reason !== undefined ? { reason: err.reason } : {}) } }
   }
   if (err instanceof UpgradePathUnsupportedError) {
     // #35：web 梯 unsupported 信封升级——从 default 500 兜底臂升为 409 结构化信封，与 desktop
     // 的 upgrade-unsupported 同构（error/code/failureClass/reason 四字段对齐）；成因码闭集见
     // upgrade-target.ts。failureClass:'target' 维持批量跳过继续语义（ADR-0026 decision 4 不回退）。
-    return { status: 409, payload: { ok: false, error: err.message, code: 'upgrade-unsupported', failureClass: 'target', reason: { code: err.reason.code, detail: err.reason.detail } } }
+    return { status: 409, payload: { ok: false, error: err.message, code: 'upgrade-unsupported', errorCode: 'UPGRADE_PATH_UNSUPPORTED', failureClass: 'target', reason: { code: err.reason.code, detail: err.reason.detail } } }
   }
   if (err instanceof ToggleError) {
     const status = err.code === 'protected' ? 403 : err.code === 'not-installed' ? 404 : 409
-    return { status, payload: { ok: false, error: err.message, code: err.code } }
+    // #104 Batch 1a：errorCode 派生（四 kebab 码逐字保留）
+    const errorCode = LEGACY_CODE_ERROR_CODES[err.code]
+    return { status, payload: { ok: false, error: err.message, code: err.code, ...(errorCode ? { errorCode } : {}) } }
   }
   if (err instanceof InstallGuardError) {
     // 装后守卫拦截（M2 Task 3）：结构化投影含 needsRestart/restartSafe/kind——GUI 一键重启只读 restartSafe；
@@ -335,6 +387,7 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
         ok: false,
         error: err.message,
         failureClass: 'systemic',
+        errorCode: 'INSTALL_GUARD_BLOCKED',
         ...err.toWire(),
       },
     }
@@ -342,7 +395,7 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
   if (err instanceof IncompatibleError) {
     // 结构化 issue：GUI 据此弹「仍要安装」确认（forceIncompatible 重试）
     // ADR-0026：peer 不兼容属单包目标级 → target
-    return { status: 409, payload: { ok: false, error: err.message, issue: err.issue, failureClass: 'target' } }
+    return { status: 409, payload: { ok: false, error: err.message, issue: err.issue, errorCode: 'INSTALL_INCOMPATIBLE', failureClass: 'target' } }
   }
   if (err instanceof TransactionError) {
     // detail 白名单投影：结构化事实，不含 raw output（GUI 只读 error，零改动）
@@ -354,6 +407,7 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
         ok: false,
         error: err.message,
         failureClass: 'systemic',
+        errorCode: r.status === 'manual-repair' && r.snapshotRestoreVerified === false ? 'TX_RESTORE_VERIFY_MISMATCH' : 'TX_FAILED',
         detail: {
           status: r.status,
           kind: r.kind,
@@ -583,7 +637,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'primary-screenshots': {
           const id = strArg(body, 'id')
-          if (!id) throw new ApiProtocolError(400, '缺少 id')
+          if (!id) throw fail('API_MISSING_PARAM', '缺少 id')
           await ctx.controller.ensureReady({ signal })
           const snap = await ctx.controller.snapshot({ signal })
           // 只信 active Primary Registry 的精确 id → github 映射；请求体中的 github/url 一律忽略。
@@ -628,7 +682,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           }
           // source 分区 + sort（0.7.0 Task 7）：非法值 400（不静默吞）；primaryOnly 已删除——显式拒绝而非静默忽略（审计 #8）
           if (body.primaryOnly !== undefined) {
-            throw new ApiProtocolError(400, '参数 primaryOnly 已删除：改用 source（primary/community/all）')
+            throw fail('API_METHOD_REMOVED', '参数 primaryOnly 已删除：改用 source（primary/community/all）')
           }
           let sort: { field: 'downloads' | 'stars' | 'added'; dir: 'asc' | 'desc' } | undefined
           if (body.sort !== undefined && body.sort !== null) {
@@ -751,7 +805,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'readme': {
           const target = strArg(body, 'pkg')
-          if (!target) throw new ApiProtocolError(400, '缺少 pkg')
+          if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
           // 0.9.0 双 profile：README 优先只读当前 profile 的 node_modules；
           // 0.9.45 U10b 修复：市场/收藏详情 Modal 的 README 折叠页对「未安装」条目也会发起读取
           // （装前决策场景）——本地未装时回源 npm 兜底（0.9.50 起为 /latest + packument 两腿阶梯）；
@@ -780,7 +834,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'install': {
           const id = strArg(body, 'id')
-          if (!id) throw new ApiProtocolError(400, '缺少 id')
+          if (!id) throw fail('API_MISSING_PARAM', '缺少 id')
           // ADR-0034（issue #65）：web 执行能力门——desktop kind 零探测直走委派臂；web 残局委派/结构化拒绝（进事务前）
           const route = profile.kind === 'web'
             ? await d.routeWebMutation({ getService: d.getService as never, ensureService: d.ensureService as never, op: 'install' })
@@ -827,7 +881,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'uninstall': {
           const target = strArg(body, 'pkg')
-          if (!target) throw new ApiProtocolError(400, '缺少 pkg')
+          if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
           assertWriteAllowed(profile, 'uninstall')
           // ADR-0034（issue #65）：web 执行能力门（desktop kind 零探测直走委派臂）
           const route = profile.kind === 'web'
@@ -846,8 +900,8 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'set-enabled': {
           const target = strArg(body, 'pkg')
-          if (!target) throw new ApiProtocolError(400, '缺少 pkg')
-          if (typeof body.enabled !== 'boolean') throw new ApiProtocolError(400, '缺少 enabled（必须为 boolean）')
+          if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
+          if (typeof body.enabled !== 'boolean') throw fail('API_MISSING_PARAM', '缺少 enabled（必须为 boolean）')
           // 0.9.0：desktop → 官方管理器委派（服务缺席结构化拒绝，禁 fallback 文件写）
           if (profile.kind !== 'web') {
             assertWriteAllowed(profile, 'set-enabled')
@@ -861,7 +915,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'upgrade': {
           const target = strArg(body, 'pkg')
-          if (!target) throw new ApiProtocolError(400, '缺少 pkg')
+          if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
           assertWriteAllowed(profile, 'upgrade')
           // ADR-0034（issue #65）：web 执行能力门（desktop kind 零探测直走委派臂）
           const route = profile.kind === 'web'
@@ -918,7 +972,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'external-operations-remove': {
           // 0.9.82 修订 R2-3：外部 failed 行单条 ✕ 的服务端出口；鉴权同 list/clear（零新增特例）
-          if (typeof body.id !== 'string' || body.id === '') throw new ApiProtocolError(400, '缺少 id')
+          if (typeof body.id !== 'string' || body.id === '') throw fail('API_MISSING_PARAM', '缺少 id')
           await d.removeExternalOperation(body.id)
           payload = {}
           break
@@ -949,7 +1003,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
         }
 
         case 'registry-config-apply': {
-          if (typeof body.registryUrl !== 'string') throw new ApiProtocolError(400, '缺少 registryUrl')
+          if (typeof body.registryUrl !== 'string') throw fail('API_MISSING_PARAM', '缺少 registryUrl')
           const snap = await ctx.controller.apply(body.registryUrl, { signal })
           payload = { applied: true, ...snapshotPayload(snap, cfg()) }
           break
@@ -957,7 +1011,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
 
         case 'set-community': {
           // 0.8.0 设置页社区开关：live 生效（内存）+ store 持久化；无需主清单重载
-          if (typeof body.enabled !== 'boolean') throw new ApiProtocolError(400, '缺少 enabled（必须为 boolean）')
+          if (typeof body.enabled !== 'boolean') throw fail('API_MISSING_PARAM', '缺少 enabled（必须为 boolean）')
           const snap = await ctx.controller.setCommunity(body.enabled)
           payload = { applied: true, ...snapshotPayload(snap, cfg()) }
           break
@@ -988,7 +1042,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
         }
 
         default:
-          throw new ApiProtocolError(404, `未知 method: ${method}`)
+          throw fail('API_UNKNOWN_METHOD', `未知 method: ${method}`, 404)
       }
       sendJson(res, 200, { ok: true, ...payload })
     } catch (err) {

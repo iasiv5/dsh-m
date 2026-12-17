@@ -262,6 +262,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'restart', pkg: 'pkg-x' } })
     assert.equal(res.status, 409)
     assert.equal(res.body.code, 'unsupported-on-profile')
+    assert.equal(res.body.errorCode, 'PROFILE_UNSUPPORTED', '#104 Batch 1a：kebab code 保留 + errorCode 派生')
     assert.equal(res.body.action, 'restart')
     assert.equal(res.body.profile, 'desktop')
     assert.ok(String(res.body.guidance).length > 0, '应携带官方入口指引')
@@ -445,27 +446,32 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
   it('② InstallGuardError（装后守卫拦截）→ systemic', async () => {
     const r = await upgradeFailure(guardErr())
     assert.equal(r.body.failureClass, 'systemic')
+    assert.equal(r.body.errorCode, 'INSTALL_GUARD_BLOCKED', '#104 Batch 1a：守卫臂 errorCode 派生')
   })
 
   it('③ TransactionError（事务半残）→ systemic', async () => {
     const r = await upgradeFailure(txErr())
     assert.equal(r.body.failureClass, 'systemic')
+    assert.equal(r.body.errorCode, 'TX_FAILED', '#104 Batch 1a：rejected 形态 → 泛码 TX_FAILED')
   })
 
   it('④ DesktopOpsError(release-age-wait) → target（等待期属单包目标级）', async () => {
     const r = await upgradeFailure(new DesktopOpsError('release-age-wait', '目标版本仍在等待期内'))
     assert.equal(r.body.failureClass, 'target')
+    assert.equal(r.body.errorCode, 'DESKTOP_RELEASE_AGE_WAIT', '#104 Batch 1a：desktop 码表派生')
   })
 
   it('⑤ DesktopOpsError(no-manager) → systemic（基建回退码白名单）', async () => {
     const r = await upgradeFailure(new DesktopOpsError('no-manager', '官方 pluginManager 服务不可用'))
     assert.equal(r.body.failureClass, 'systemic')
+    assert.equal(r.body.errorCode, 'DESKTOP_NO_MANAGER', '#104 Batch 1a：desktop 码表派生')
   })
 
   it('⑥ UpgradePathUnsupportedError → 409 + code:upgrade-unsupported + reason 透出（#35 web 信封升级，对齐 desktop 形态）', async () => {
     const r = await upgradeFailure(new UpgradePathUnsupportedError('p', { code: 'local-spec', detail: '本地开发安装（file:../p）不从线上更新' }))
     assert.equal(r.status, 409)
     assert.equal(r.body.code, 'upgrade-unsupported')
+    assert.equal(r.body.errorCode, 'UPGRADE_PATH_UNSUPPORTED', '#104 Batch 1a：web 梯专用码（同码两语义分臂）')
     assert.equal(r.body.failureClass, 'target', '批量语义不变（ADR-0026 decision 4：跳过继续）')
     assert.deepEqual(r.body.reason, { code: 'local-spec', detail: '本地开发安装（file:../p）不从线上更新' })
     assert.equal(r.body.error, '「p」无法自动升级：本地开发安装（file:../p）不从线上更新')
@@ -489,11 +495,35 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
     const r = await upgradeFailure(new DesktopOpsError('upgrade-unsupported', '「p」无法自动升级：d', undefined, { code: 'local-spec', detail: 'd' }))
     assert.equal(r.status, 409)
     assert.equal(r.body.code, 'upgrade-unsupported')
+    assert.equal(r.body.errorCode, 'UPGRADE_UNSUPPORTED', '#104 Batch 1a：desktop 臂同码派生专用码（与 web 梯 UPGRADE_PATH_UNSUPPORTED 分臂）')
     assert.equal(r.body.failureClass, 'target')
     assert.deepEqual(r.body.reason, { code: 'local-spec', detail: 'd' })
     const r2 = await upgradeFailure(new DesktopOpsError('release-age-wait', '目标版本仍在等待期内'))
     assert.equal(r2.status, 409)
     assert.equal(r2.body.reason, undefined, '既有信封零变化：无 reason 构造 → 字段缺席（既有用例③④⑤ 不受扰）')
+  })
+
+  it('⑥-d desktop 码表全量驱动（#104 Batch 1a）：8 kebab → DESKTOP_*/UPGRADE_UNSUPPORTED；no-exec-capability 表外 → errorCode 缺席', async () => {
+    for (const [kebab, screaming] of [
+      ['no-manager', 'DESKTOP_NO_MANAGER'],
+      ['install-refused', 'DESKTOP_INSTALL_REFUSED'],
+      ['enable-failed', 'DESKTOP_ENABLE_FAILED'],
+      ['verify-failed', 'DESKTOP_VERIFY_FAILED'],
+      ['remove-failed', 'DESKTOP_REMOVE_FAILED'],
+      ['rollback-failed', 'DESKTOP_ROLLBACK_FAILED'],
+      ['build-approval-needed', 'DESKTOP_BUILD_APPROVAL_NEEDED'],
+      ['release-age-wait', 'DESKTOP_RELEASE_AGE_WAIT'],
+      ['upgrade-unsupported', 'UPGRADE_UNSUPPORTED'],
+    ]) {
+      const r = await upgradeFailure(new DesktopOpsError(kebab, `（测试注入）${kebab}`))
+      assert.equal(r.status, 409, `code=${kebab}`)
+      assert.equal(r.body.code, kebab, `code=${kebab} kebab 原值逐字保留`)
+      assert.equal(r.body.errorCode, screaming, `code=${kebab} 派生`)
+    }
+    const outside = await upgradeFailure(new DesktopOpsError('no-exec-capability', '环境不可执行子进程（表外码）'))
+    assert.equal(outside.status, 409)
+    assert.equal(outside.body.code, 'no-exec-capability')
+    assert.equal('errorCode' in outside.body, false, '表外码（ADR-0034，Batch 1b 候选）本批不派生——客户端回退原文')
   })
 
   it('⑦ 源结构锚：hooks.js api() 透传 failureClass（赋值表达式出现次数语义）', async () => {

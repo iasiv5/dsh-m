@@ -382,16 +382,18 @@ export function preferredPagerBehavior() {
   return 'smooth'
 }
 
-// ---------- issue #86：宿主信任检查 403 的客户端分流 ----------
-// 服务端两分支共用「请求未通过宿主信任检查（…）」前缀文案（ADR-0005：wire 格式逐字不变，
-// 0.12.27 只对委派 fail-closed 加了专用 code，真拒绝分支无结构化键）。客户端只能按文案子串
-// 分流：判据锚在 /dshm dispatcher 的两条 throw（core/host-api.ts），改文案须同步本函数与测试。
-/** 宿主真拒绝：不可信 Host/Origin/跨站——修访问配置。 */
-export function isHostTrustRejection(errorText) {
-  return typeof errorText === 'string' && errorText.includes('不可信 Host/Origin')
+// ---------- issue #86：宿主信任检查 403 的客户端分流（#104 Batch 1a 起判结构化 errorCode）----------
+// 服务端两分支由 /dshm 组装层派生 errorCode（ADR-0042）：真拒绝 = TRUST_REJECTED、
+// 委派 fail-closed = TRUST_DELEGATION_UNAVAILABLE（判据锚在 core/host-api.ts errorStatus 映射，
+// tests/issue86-trust-triage.test.mjs 钉三层）。中文子串匹配随本刀退役——信任 403 与面板同进程
+// 出品（dsh-m host-api 自 serve 客户端 bundle），无跨代际子串兼容需求。errorCode 缺席
+// （旧形态/非信任错误）两判据恒 false，市场页回退裸错误 + 重试的既有形态。
+/** 宿主真拒绝：不可信 Host/Origin/跨站——修访问配置。入参 = hooks.api() 透传的 err.errorCode。 */
+export function isHostTrustRejection(errorCode) {
+  return errorCode === 'TRUST_REJECTED'
 }
 
 /** 委派 fail-closed：宿主信任检查服务不可用——修宿主版本，不是访问配置。 */
-export function isHostTrustDelegationUnavailable(errorText) {
-  return typeof errorText === 'string' && errorText.includes('宿主信任检查服务不可用')
+export function isHostTrustDelegationUnavailable(errorCode) {
+  return errorCode === 'TRUST_DELEGATION_UNAVAILABLE'
 }

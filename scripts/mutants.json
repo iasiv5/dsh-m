@@ -22,6 +22,16 @@
       "why": "准入分支不再校验 peer 形态，假值 peer 变为放行（fail-closed 失效）"
     },
     {
+      "id": "trust-rejection-code-swap",
+      "file": "src/client/market-state.js",
+      "needle": "return errorCode === 'TRUST_REJECTED'",
+      "replacement": "return errorCode === 'TRUST_DELEGATION_UNAVAILABLE'",
+      "suite": ["tests/issue86-trust-triage.test.mjs"],
+      "expect": "真拒绝码判 rejected",
+      "build": false,
+      "why": "#104 Batch 1a：信任分流改判 errorCode 后，判据被改错（两码互换）会把真拒绝引到「修宿主版本」指引——issue86 判据矩阵（互斥断言）必须变红"
+    },
+    {
       "id": "release-test-gate-removed",
       "file": "scripts/release.mjs",
       "needle": "execSync('npm test', { cwd: root, stdio: 'inherit' })",

@@ -424,6 +424,14 @@ _Avoid_: 默认中文、兜底中文（旧行为，已退役）
 由宿主进程产生、经面板展示给用户的文字：安装/升级等操作的错误信息、指引、配置项说明。面板只把它包进本地化的句式里，其本身不属于界面语言的对齐范围。
 _Avoid_: 界面文案（它是外来文字，面板不翻译它）、错误文案（泛称）
 
+**错误码（Error Code）**:
+宿主在错误信封里给失败原因贴的稳定标识，两族并行：既有结构化错误类透传的 kebab 串形 `code`（unsupported-on-profile、toggle/desktop 各域闭集，取值逐字冻结），与 #104/ADR-0042 起组装层派生的 SCREAMING_UPPER `errorCode`（TRUST_REJECTED、DESKTOP_NO_MANAGER 等，映射表/fail 装配器派生的闭集位）。`error` 字段恒为人类可读原文，`code`/`errorCode` 是机器可断言的分类键，三者各司其职、互不替代。
+_Avoid_: status（HTTP 状态码，粗分类）、failureClass（批量 target/systemic 三态分流键，不是原因码）
+
+**宿主回传文案本地化（Host Copy Localization）**:
+让宿主产出的用户可见文字随界面语言呈现的机制（#104/ADR-0042）：宿主给错误信封带结构化 `errorCode`，客户端按 `errcode.<CODE>` 键查八语词典模板（`{detail}` 占位嵌宿主原文），词典未命中即回退宿主原文的既有渲染——原文本身不翻译，由词典模板承接本地化。
+_Avoid_: 宿主侧按语言出文案（宿主拿不到生效语种）、翻译 error 字段（原文恒原样透传）
+
 **内容语言（Content Language）**:
 收录条目的描述与分类标签等收录数据的语言：数据只有中、英两份。界面语言为中文时取中文内容，其余界面语言一律取英文内容。
 _Avoid_: 界面语言（收录数据不随八语翻译）、描述语言
