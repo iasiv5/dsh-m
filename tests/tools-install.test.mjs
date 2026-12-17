@@ -68,11 +68,11 @@ describe('M2 Task 3：dshm_install / dshm_upgrade 守卫拦截', () => {
     const out = await install.execute({ id: 'pkg-a' })
     const text = install.output.render({}, out)[0].text
     assert.ok(!text.includes('✅'), '不得渲染成功标记')
-    assert.ok(text.includes('守卫拦截'))
+    assert.ok(text.includes('post-install guard'))
     assert.ok(text.includes('manual-repair'))
-    assert.ok(text.includes('修复依据'))
-    assert.ok(text.includes('修复后再重启'), 'restartSafe=false → 不建议立即重启')
-    assert.ok(!text.includes('可以重启'))
+    assert.ok(text.includes('Repair basis:'))
+    assert.ok(text.includes('Repair first, then restart'), 'restartSafe=false → 不建议立即重启')
+    assert.ok(!text.includes('can be restarted'))
     // presentResult 经 defineTool 包装（直调契约不同），标题断言改由结构化字段 + render 覆盖：
     // render 文本已断言「守卫拦截」且不含成功标记；kind/compensation 字段可供卡片标题渲染。
     assert.equal(out.kind, 'manual_required')
@@ -207,11 +207,11 @@ describe('issue #41：desktop needsBuildApproval 未遂——诚实渲染 + appr
     const out = await tool.execute({ pkg: 'plug-a' })
     assert.equal(out.needsBuildApproval, true)
     const text = tool.output.render({}, out)[0].text
-    assert.match(text, /^⛔ 升级未完成：需要批准构建脚本/)
+    assert.match(text, /^⛔ Upgrade incomplete: build script approval required/)
     assert.match(text, /- plug-a@1\.2\.3/)
-    assert.match(text, /approvedBuilds 重试本工具/)
+    assert.match(text, /retry this tool/)
     assert.doesNotMatch(text, /^✅/)
-    assert.ok(!text.includes('需要重启生效') && !text.includes('询问是否 dshm_restart'), '未遂不得带成功臂重启尾巴（尾巴句式：需要重启生效/询问是否 dshm_restart）')
+    assert.ok(!text.includes('required to take effect') && !text.includes('ask whether to dshm_restart'), '未遂不得带成功臂重启尾巴（尾巴句式：required to take effect / ask whether to dshm_restart）')
   })
 
   it('⑤ dshm_install.execute 未遂 → render ⛔ 安装未完成，无 ✅ 无重启尾巴', async () => {
@@ -220,11 +220,11 @@ describe('issue #41：desktop needsBuildApproval 未遂——诚实渲染 + appr
     const out = await tool.execute({ id: 'plug-a' })
     assert.equal(out.needsBuildApproval, true)
     const text = tool.output.render({}, out)[0].text
-    assert.match(text, /^⛔ 安装未完成：需要批准构建脚本/)
-    assert.match(text, /未安装任何新版本/)
-    assert.match(text, /approvedBuilds 重试本工具/)
+    assert.match(text, /^⛔ Install incomplete: build script approval required/)
+    assert.match(text, /No new version was installed/)
+    assert.match(text, /retry this tool/)
     assert.doesNotMatch(text, /^✅/)
-    assert.ok(!text.includes('需要重启生效') && !text.includes('询问是否 dshm_restart'), '未遂不得带成功臂重启尾巴（尾巴句式：需要重启生效/询问是否 dshm_restart）')
+    assert.ok(!text.includes('required to take effect') && !text.includes('ask whether to dshm_restart'), '未遂不得带成功臂重启尾巴（尾巴句式：required to take effect / ask whether to dshm_restart）')
   })
 
   it('⑥ schema：两工具均有 approvedBuilds 数组入参', async () => {

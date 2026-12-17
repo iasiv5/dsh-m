@@ -868,7 +868,7 @@ describe('dshm_search：安装标注单快照契约（Tier B + fail-closed）', 
       latestComplete: true,
       latestTimedOut: false,
     })
-    await assert.rejects(() => search.execute({ query: 'sentinel' }), /安装标注不可用/)
+    await assert.rejects(() => search.execute({ query: 'sentinel' }), /install annotations unavailable/)
   })
 
   it('fail-closed 文案带 profile 名（desktop 不误报 web，issue #46 建议③）', async () => {
@@ -878,7 +878,7 @@ describe('dshm_search：安装标注单快照契约（Tier B + fail-closed）', 
     registerTools(ctx, cfg, { listMarket: async () => ({ items: [{ ...sentinel, installed: false, installedPkg: undefined, installedVersion: undefined }], total: 1, offset: 0, limit: 5, categoryCounts: { ...emptyCounts, tools: 1 }, registryState: readyState, installedComplete: false, latestComplete: true, latestTimedOut: false }) }, { name: 'desktop', kind: 'desktop', dir: 'C:\\dshm-fake-desktop-profile', source: 'fallback' })
     const search = registered.find((t) => t.name === 'dshm_search')
     assert.ok(search, 'dshm_search 已注册')
-    await assert.rejects(() => search.execute({ query: 'sentinel' }), /读取 desktop profile 安装状态失败/)
+    await assert.rejects(() => search.execute({ query: 'sentinel' }), /Failed to read installed state of desktop profile/)
   })
 
   it('空结果的安装状态不完整时保持空结果（不误伤 unavailable/超时路径）', async () => {
@@ -932,7 +932,7 @@ describe('dshm_search：安装标注单快照契约（Tier B + fail-closed）', 
       })
       const search = registered.find((t) => t.name === 'dshm_search')
       assert.ok(search, 'dshm_search 已注册')
-      await assert.rejects(() => search.execute({ query: 'p' }), /安装标注不可用/)
+      await assert.rejects(() => search.execute({ query: 'p' }), /install annotations unavailable/)
     } finally {
       rmSync(badProfile, { recursive: true, force: true })
     }
@@ -1069,7 +1069,7 @@ describe('dshm CLI：cli namespace 与 unavailable 退出码', () => {
       { err: (l) => lines.push(l) },
     )
     assert.equal(code, 1)
-    assert.ok(lines.join('\n').includes('不可用'))
+    assert.ok(lines.join('\n').includes('unavailable'))
   })
 
   it('registry：unavailable → exit 1 并输出配置/实际生效地址', async () => {
@@ -1099,7 +1099,7 @@ describe('dshm CLI：cli namespace 与 unavailable 退出码', () => {
       { out: (l) => lines.push(l) },
     )
     assert.equal(code, 0)
-    assert.ok(lines.join('\n').includes('不可用'))
+    assert.ok(lines.join('\n').includes('unavailable'))
     assert.ok(lines.join('\n').includes('P1'))
   })
 
@@ -1120,8 +1120,8 @@ describe('dshm CLI：cli namespace 与 unavailable 退出码', () => {
     assert.equal(code, 0)
     const rows = outs.filter((l) => l.startsWith('• '))
     assert.equal(rows.length, 1, outs.join('\n'))
-    assert.ok(rows[0].includes('未知'), rows[0])
-    assert.ok(!rows[0].includes('非市场'), rows[0])
+    assert.ok(rows[0].includes('unknown'), rows[0])
+    assert.ok(!rows[0].includes('non-market'), rows[0])
   })
 
   it('outdated：registry unavailable → exit 1', async () => {
@@ -1619,12 +1619,12 @@ describe('M1 Task 7：agent 工具契约', () => {
     assert.equal(out.items[1].latestErrorCode, 'budget-exhausted')
     assert.equal(out.items[1].update, 'incomplete')
     const rendered = list.output.render({}, out)
-    assert.ok(rendered[0].text.includes('检查未完成（1）'), rendered[0].text)
-    assert.ok(rendered[0].text.includes('因 GitHub 预算未完成'), rendered[0].text)
-    assert.ok(!rendered[0].text.includes('全部'), rendered[0].text)
+    assert.ok(rendered[0].text.includes('Check incomplete (1)'), rendered[0].text)
+    assert.ok(rendered[0].text.includes('GitHub probe budget exhausted'), rendered[0].text)
+    assert.ok(!rendered[0].text.includes('All '), rendered[0].text)
     const title = list.presentResult({}, { isError: false, meta: out }).title
-    assert.ok(title.includes('未完成 1'), `标题应含未完成数：${title}`)
-    assert.ok(!title.includes('全部最新'), `标题不得写「全部最新」：${title}`)
+    assert.ok(title.includes('incomplete 1'), `标题应含未完成数：${title}`)
+    assert.ok(!title.includes('up to date'), `标题不得写「全部最新」：${title}`)
   })
 
   it('ADR-0026：dshm_list 携带 upgradePath，unsupported 项标注本地链接；可升级的不可自动升级项附「——不参与自动升级」（dshm_outdated 已并入，ADR-0039）', async () => {
@@ -1648,7 +1648,7 @@ describe('M1 Task 7：agent 工具契约', () => {
     const listText = list.output.render({}, out)[0].text
     assert.ok(listText.includes('本地链接安装'), `renderList 应标注 unsupported 项：${listText}`)
     const upLine = listText.split('\n').find((l) => l.startsWith('· ') && l.includes('(p-local)'))
-    assert.ok(upLine && upLine.includes('本地链接安装——不参与自动升级'), `可升级区应标注不参与自动升级：${listText}`)
+    assert.ok(upLine && upLine.includes('本地链接安装 — excluded from auto upgrade'), `可升级区应标注不参与自动升级：${listText}`)
   })
 
   it('ADR-0026/#35：unsupported 成因按码标注——github-spec 场景不再误标本地链接（行级断言，ADR-0039 并入）', async () => {
@@ -1667,7 +1667,7 @@ describe('M1 Task 7：agent 工具契约', () => {
     const text = list.output.render({}, out)[0].text
     const upLine = text.split('\n').find((l) => l.startsWith('· ') && l.includes('(p-gh)'))
     assert.ok(upLine, `可升级区应含 p-gh 行：${text}`)
-    assert.ok(upLine.includes('github spec 无法解析——不参与自动升级'), `github 项行级成因标注：${upLine}`)
+    assert.ok(upLine.includes('github spec 无法解析 — excluded from auto upgrade'), `github 项行级成因标注：${upLine}`)
     assert.ok(!upLine.includes('本地链接安装'), `github 项不得误标本地链接：${upLine}`)
     const rowLine = text.split('\n').find((l) => /^\d+\. /.test(l) && l.includes('(p-gh)'))
     assert.ok(rowLine && rowLine.includes('github spec 无法解析') && !rowLine.includes('本地链接安装'), `清单行级成因标注：${rowLine}`)
@@ -1719,7 +1719,7 @@ describe('M1 Task 7：CLI 双源判定与 latestError 呈现', () => {
       }),
     }, { out: (l) => lines.push(l), err: (l) => errs.push(l) })
     assert.equal(code1, 0)
-    assert.ok(errs.some((l) => l.includes('社区清单条目')))
+    assert.ok(errs.some((l) => l.includes('community catalog entries')))
     assert.ok(lines.some((l) => l.includes('o--x')))
 
     const code2 = await run(['search'], {
@@ -1760,7 +1760,7 @@ describe('M1 Task 7：CLI 双源判定与 latestError 呈现', () => {
       }),
     }, { out: (l) => lines.push(l), err: (l) => errs.push(l) })
     assert.equal(code1, 0)
-    assert.ok(errs.some((l) => l.includes('收录清单不可用')))
+    assert.ok(errs.some((l) => l.includes('registry unavailable')))
 
     const code2 = await run(['outdated'], {
       listInstalledWithMeta: async () => ({
@@ -1770,7 +1770,7 @@ describe('M1 Task 7：CLI 双源判定与 latestError 呈现', () => {
       }),
     }, { out: (l) => lines.push(l), err: (l) => errs.push(l) })
     assert.equal(code2, 0)
-    assert.ok(errs.some((l) => l.includes('缓存快照')))
+    assert.ok(errs.some((l) => l.includes('cached snapshot')))
 
     const code3 = await run(['outdated'], {
       listInstalledWithMeta: async () => ({
@@ -1797,9 +1797,9 @@ describe('M1 Task 7：CLI 双源判定与 latestError 呈现', () => {
     }, { out: (l) => lines.push(l), err: () => {} })
     assert.equal(code, 0)
     const text = lines.join('\n')
-    assert.ok(!text.includes('均已是最新版本'), '未完成时禁止「全部最新」结论')
-    assert.ok(text.includes('1 项检查未完成'))
-    assert.ok(text.includes('检查超时'))
+    assert.ok(!text.includes('plugins are up to date'), '未完成时禁止「全部最新」结论')
+    assert.ok(text.includes('1 check(s) incomplete'))
+    assert.ok(text.includes('check timed out'))
   })
 })
 

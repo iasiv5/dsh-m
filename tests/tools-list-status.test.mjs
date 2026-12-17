@@ -63,8 +63,8 @@ describe('ADR-0039：agent 工具清单与描述', () => {
   it('dshm_list 描述覆盖「已最新」与「未检查」的区分', async () => {
     const { tool } = await loadTools({ items: [] })
     const list = tool('dshm_list')
-    assert.ok(list.description.includes('未检查'), list.description)
-    assert.ok(list.description.includes('已最新'), list.description)
+    assert.ok(list.description.includes('not checked'), list.description)
+    assert.ok(list.description.includes('up to date'), list.description)
   })
 
   it('dshm_list 保留 registry summary 投影', async () => {
@@ -79,7 +79,7 @@ describe('ADR-0039：市场归属三态', () => {
     const { out, text } = await listOf({ items: [item('p-a', { registryId: 'p-a' }), item('p-b')] })
     assert.equal(out.items[0].market, 'market')
     assert.equal(out.items[1].market, 'non-market')
-    assert.ok(text.includes('市场 1 · 非市场 1 · 未知 0'), text)
+    assert.ok(text.includes('market 1 · non-market 1 · unknown 0'), text)
   })
 
   it('注册表不可用：全部为 unknown，清单行不标「非市场」，首行声明收录清单不可用', async () => {
@@ -87,8 +87,8 @@ describe('ADR-0039：市场归属三态', () => {
     assert.deepEqual(out.items.map((it) => it.market), ['unknown', 'unknown'])
     const rows = text.split('\n').filter((l) => /^\d+\. /.test(l))
     assert.equal(rows.length, 2, text)
-    assert.ok(rows.every((l) => !l.includes('非市场')), rows.join('\n'))
-    assert.ok(text.includes('收录清单不可用'), text)
+    assert.ok(rows.every((l) => !l.includes('non-market')), rows.join('\n'))
+    assert.ok(text.includes('Registry unavailable'), text)
   })
 })
 
@@ -132,8 +132,8 @@ describe('ADR-0039：更新状态', () => {
     const { out, text } = await listOf({ items: [item('off', { outdated: true, latestVersion: '2.0.0', userDisabled: true })] })
     assert.equal(out.items[0].userDisabled, true)
     assert.equal(out.items[0].update, 'upgradable')
-    assert.ok(text.includes('可升级（1）'), text)
-    assert.ok(text.includes('意图停用'), text)
+    assert.ok(text.includes('Upgradable (1)'), text)
+    assert.ok(text.includes('user-disabled'), text)
   })
 
   it('unsupported 成因：可升级的不可自动升级项附「——不参与自动升级」，成因按码区分', async () => {
@@ -145,8 +145,8 @@ describe('ADR-0039：更新状态', () => {
     })
     const upLines = text.split('\n').filter((l) => l.startsWith('· '))
     const lineOf = (pkg) => upLines.find((l) => l.includes(`(${pkg})`)) ?? ''
-    assert.ok(lineOf('p-local').includes('本地链接安装——不参与自动升级'), text)
-    assert.ok(lineOf('p-gh').includes('github spec 无法解析——不参与自动升级'), text)
+    assert.ok(lineOf('p-local').includes('本地链接安装 — excluded from auto upgrade'), text)
+    assert.ok(lineOf('p-gh').includes('github spec 无法解析 — excluded from auto upgrade'), text)
     assert.ok(!lineOf('p-gh').includes('本地链接安装'), text)
   })
 })
@@ -154,37 +154,37 @@ describe('ADR-0039：更新状态', () => {
 describe('ADR-0039：文字契约（不说谎、不双层、比例化指引）', () => {
   it('全部已检查且全部最新：才允许出现「全部…已是最新」', async () => {
     const { text } = await listOf({ items: [item('a', { latestVersion: '1.0.0' }), item('b', { latestVersion: '1.0.0' })] })
-    assert.ok(text.includes('全部 2 个插件已检查，均已是最新版本。'), text)
-    assert.ok(!text.includes('未检查（'), text)
-    assert.ok(!text.includes('可升级（'), text)
+    assert.ok(text.includes('All 2 plugins checked; all are up to date.'), text)
+    assert.ok(!text.includes('Not checked ('), text)
+    assert.ok(!text.includes('Upgradable ('), text)
   })
 
   it('有未检查项时，任何位置都不出现「全部…最新」', async () => {
     const { text } = await listOf({ items: [item('a', { latestVersion: '1.0.0' }), localItem('loc')] })
-    assert.ok(!text.includes('全部'), text)
-    assert.ok(text.includes('未检查（1）'), text)
+    assert.ok(!text.includes('All '), text)
+    assert.ok(text.includes('Not checked (1)'), text)
   })
 
   it('注册表不可用：文字不出现「全部」「均已是最新版本」，且不重复整份清单', async () => {
     const { text } = await listOf({ items: [item('p-npm'), localItem('p-link')], registryState: unavailableState })
-    assert.ok(!text.includes('全部'), text)
-    assert.ok(!text.includes('均已是最新版本'), text)
-    assert.ok(!text.includes('未检查（'), text)
+    assert.ok(!text.includes('All '), text)
+    assert.ok(!text.includes('all are up to date'), text)
+    assert.ok(!text.includes('Not checked ('), text)
   })
 
   it('检查未完成：输出原因短文案，不输出原始 latestError 文本', async () => {
     const { text } = await listOf({
       items: [item('bud', { latestErrorCode: 'budget-exhausted', latestError: 'GitHub 更新检查预算已用尽' })],
     })
-    assert.ok(text.includes('检查未完成（1）'), text)
-    assert.ok(text.includes('因 GitHub 预算未完成'), text)
+    assert.ok(text.includes('Check incomplete (1)'), text)
+    assert.ok(text.includes('GitHub probe budget exhausted'), text)
     assert.ok(!text.includes('GitHub 更新检查预算已用尽'), text)
   })
 
   it('指引语：不再要求「最多回一句短话」，改为比例化概括', async () => {
     const { text } = await listOf({ items: [item('a', { latestVersion: '1.0.0' })] })
-    assert.ok(!text.includes('最多回一句短话'), text)
-    assert.ok(text.includes('3 行以内'), text)
+    assert.ok(!text.includes('one short sentence'), text)
+    assert.ok(text.includes('at most 3 lines'), text)
   })
 })
 
@@ -198,18 +198,18 @@ describe('ADR-0039：标题投影', () => {
         item('lt', { latestVersion: '1.0.0' }),
       ],
     })
-    assert.equal(title, '已装 · 4 个 · 可升级 1 · 未检查 1 · 未完成 1')
+    assert.equal(title, 'Installed · 4 · upgradable 1 · not checked 1 · incomplete 1')
   })
 
   it('全部已最新：标题只写已装数量，不写「全部最新」', async () => {
     const { title } = await listOf({ items: [item('a', { latestVersion: '1.0.0' }), item('b', { latestVersion: '1.0.0' })] })
-    assert.equal(title, '已装 · 2 个')
+    assert.equal(title, 'Installed · 2')
   })
 
   it('注册表不可用：标题追加未检查计数，不写「全部最新」', async () => {
     const { title } = await listOf({ items: [item('a'), item('b')], registryState: unavailableState })
-    assert.ok(title.includes('未检查 2'), title)
-    assert.ok(!title.includes('全部最新'), title)
+    assert.ok(title.includes('not checked 2'), title)
+    assert.ok(!title.includes('up to date'), title)
   })
 })
 
@@ -224,26 +224,26 @@ describe('ADR-0039 spec D13：检查时刻透出', () => {
     const { text } = await listOf({
       items: [item('up', { outdated: true, latestVersion: '2.0.0', probedAt: STAMPS[1] }), item('lt', { latestVersion: '1.0.0', probedAt: STAMPS[0] })],
     })
-    const line = text.split('\n').find((l) => l.startsWith('更新：'))
+    const line = text.split('\n').find((l) => l.startsWith('Updates:'))
     assert.ok(line, text)
-    assert.ok(line.includes(` · 检查结果截至 ${expectHHMM(STAMPS[0])}`), line)
+    assert.ok(line.includes(` · check results as of ${expectHHMM(STAMPS[0])}`), line)
   })
 
   it('截至段：全部最新句带「（截至 HH:MM）」', async () => {
     const { text } = await listOf({
       items: [item('a', { latestVersion: '1.0.0', probedAt: STAMPS[0] }), item('b', { latestVersion: '1.0.0', probedAt: STAMPS[1] })],
     })
-    assert.ok(text.includes(`全部 2 个插件已检查（截至 ${expectHHMM(STAMPS[0])}），均已是最新版本。`), text)
+    assert.ok(text.includes(`All 2 plugins checked (as of ${expectHHMM(STAMPS[0])}); all are up to date.`), text)
   })
 
   it('截至段：无任何 probedAt 时两处均不出现（负向锚，现状即绿）', async () => {
     const { text } = await listOf({ items: [item('a', { latestVersion: '1.0.0' }), item('b', { latestVersion: '1.0.0' })] })
-    assert.ok(!text.includes('截至'), text)
+    assert.ok(!text.includes('as of'), text)
   })
 
   it('截至段：注册表不可用不出现（负向锚，现状即绿）', async () => {
     const { text } = await listOf({ items: [item('p-npm', { probedAt: STAMPS[0] }), localItem('p-link', { probedAt: STAMPS[1] })], registryState: unavailableState })
-    assert.ok(!text.includes('截至'), text)
+    assert.ok(!text.includes('as of'), text)
   })
 
   it('execute 透传 probedAt：有值透传、无值为 null', async () => {

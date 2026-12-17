@@ -12,28 +12,28 @@ const base = { pkg: 'x', version: '2.0.0', fromVersion: '1.0.0', buildApprovals:
 describe('renderUpgrade × 生效判定三态（0.9.22）', () => {
   it('client-only → 明示刷新生效且禁止询问 dshm_restart', () => {
     const text = renderUpgrade({ ...base, activation: 'client-only' })
-    assert.match(text, /✅ x 已升级（v1\.0\.0 → v2\.0\.0）/)
-    assert.match(text, /纯客户端更新：刷新页面即可生效，无需重启/)
-    assert.match(text, /不要询问 dshm_restart/)
+    assert.match(text, /✅ x upgraded \(v1\.0\.0 → v2\.0\.0\)/)
+    assert.match(text, /Client-only update: a page refresh applies it, no restart needed/)
+    assert.match(text, /do not offer dshm_restart/)
   })
 
   it('unknown → 保守建议重启并询问', () => {
     const text = renderUpgrade({ ...base, activation: 'unknown' })
-    assert.match(text, /生效判定未完成（网络或解析失败）：为确保生效建议重启/)
-    assert.match(text, /询问是否 dshm_restart/)
+    assert.match(text, /Activation check incomplete \(network or parse failure\): a restart is recommended/)
+    assert.match(text, /ask whether to dshm_restart/)
   })
 
   it('restart-required 与字段缺席 → 现状文案', () => {
     for (const activation of ['restart-required', undefined]) {
       const text = renderUpgrade({ ...base, activation })
-      assert.match(text, /需要重启生效——询问是否 dshm_restart/)
+      assert.match(text, /required to take effect — ask whether to dshm_restart/)
     }
   })
 
   it('guard 分支回归：不受 activation 影响', () => {
     const text = renderUpgrade({ pkg: 'x', guard: true, message: 'm', compensation: { status: 'rolled-back', note: 'n' }, restartSafe: false })
-    assert.match(text, /⛔ 升级被装后守卫拦截/)
-    assert.match(text, /不得说「已升级成功」/)
+    assert.match(text, /⛔ Upgrade blocked by the post-install guard/)
+    assert.match(text, /never say it "upgraded successfully"/)
     assert.doesNotMatch(text, /^✅/)
   })
 })
@@ -43,28 +43,28 @@ describe('renderUpgrade × needsBuildApproval 未遂（issue #41）', () => {
 
   it('① 未遂 → ⛔ 升级未完成（名单/处理路径/目标版本），无 ✅ 无重启尾巴', () => {
     const text = renderUpgrade(blocked)
-    assert.match(text, /^⛔ 升级未完成：需要批准构建脚本/)
-    assert.match(text, /待批准：/)
+    assert.match(text, /^⛔ Upgrade incomplete: build script approval required/)
+    assert.match(text, /Pending approval:/)
     assert.match(text, /- plug-a@1\.2\.3/)
     assert.match(text, /- esbuild-dep/)
-    assert.match(text, /目标版本：plug-a@1\.2\.3（未安装）/)
-    assert.match(text, /approvedBuilds 重试本工具/)
-    assert.match(text, /官方 Settings → Plugins/)
-    assert.match(text, /当前版本未变更/)
+    assert.match(text, /Target version: plug-a@1\.2\.3 \(not installed\)/)
+    assert.match(text, /retry this tool/)
+    assert.match(text, /official Settings → Plugins/)
+    assert.match(text, /Current version unchanged/)
     assert.doesNotMatch(text, /^✅/)
-    assert.ok(!text.includes('需要重启生效') && !text.includes('询问是否 dshm_restart'), '未遂不得带成功臂重启尾巴（尾巴句式：需要重启生效/询问是否 dshm_restart）')
+    assert.ok(!text.includes('required to take effect') && !text.includes('ask whether to dshm_restart'), '未遂不得带成功臂重启尾巴（尾巴句式：required to take effect / ask whether to dshm_restart）')
   })
 
   it('② ok:false 兜底 → ⛔ 操作未完成，永不渲染成功', () => {
     const text = renderUpgrade({ ok: false, message: '未知形态' })
-    assert.match(text, /⛔ 操作未完成/)
-    assert.match(text, /不要对用户宣称成功/)
+    assert.match(text, /⛔ Operation incomplete/)
+    assert.match(text, /Never claim success to the user/)
     assert.doesNotMatch(text, /^✅/)
   })
 
   it('③ 臂序回归：guard 优先于未遂，双标志并存走守卫文案', () => {
     const text = renderUpgrade({ ok: false, guard: true, needsBuildApproval: true, message: 'm', compensation: { status: 'rolled-back', note: 'n' } })
-    assert.match(text, /守卫拦截/)
-    assert.ok(!text.includes('需要批准构建脚本'), '双标志并存不得落入未遂臂')
+    assert.match(text, /post-install guard/)
+    assert.ok(!text.includes('build script approval required'), '双标志并存不得落入未遂臂')
   })
 })

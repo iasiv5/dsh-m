@@ -582,7 +582,7 @@ describe('dshm doctor --profile desktop', () => {
     const bad = runCli(['doctor', '--profile', '../evil'], home)
     assert.equal(bad.status, 1)
     assert.ok(bad.stderr.includes('../evil'), '拒绝文案点名收到的值')
-    assert.ok(bad.stderr.includes('不可用作目录段'), '拒绝文案锚（ADR-0030）')
+    assert.ok(bad.stderr.includes('cannot be used as a directory segment'), '拒绝文案锚（ADR-0030；0.13.x 起英文缺省）')
     const ok = runCli(['doctor', '--profile', 'foo'], home)
     assert.equal(ok.status, 0)
     assert.ok(ok.stdout.includes('[foo]'), '安全自定义名 → doctor 扫 profiles/foo')
@@ -616,8 +616,8 @@ describe('dshm doctor --profile desktop', () => {
       writeFileSync(join(web, 'package.json'), JSON.stringify({ dependencies: {} }))
       const r = runCli(['doctor', '--profile', 'desktop'], noDeskHome)
       assert.equal(r.status, 0)
-      assert.ok(r.stdout.includes('目标 profile 目录不存在'))
-      assert.ok(!r.stdout.includes('请加 --profile desktop'), '显式 desktop 时不应再建议加 desktop')
+      assert.ok(r.stdout.includes('Target profile directory does not exist'))
+      assert.ok(!r.stdout.includes('add --profile desktop'), '显式 desktop 时不应再建议加 desktop')
     } finally {
       rmSync(noDeskHome, { recursive: true, force: true })
     }

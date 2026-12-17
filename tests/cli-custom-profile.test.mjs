@@ -89,7 +89,7 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
   it('--profile ../evil install → 拒绝（名字不可用作目录段）', async () => {
     const { code, errText } = await runCapture(['install', '--id', 'p', '--profile', '../evil'], {})
     assert.equal(code, 1)
-    assert.ok(errText.includes('不可用作目录段') || errText.includes('不支持'), '拒绝文案锚')
+    assert.ok(errText.includes('cannot be used as a directory segment'), '拒绝文案锚（0.13.x 起 CLI 产出英文缺省）')
   })
 
   it('无 flag install → web 零漂移（profileName web / dir webProfileDir()）', async () => {
@@ -170,8 +170,8 @@ describe('dshm restart --yes 上次重启终态行（issue #51 / ADR-0032）', (
       },
     })
     assert.equal(r.code, 0)
-    assert.ok(r.text.includes('⏮ 上次重启终态：成功（46.3s）'), r.text)
-    assert.ok(r.text.includes('✅ 已请求重启（via helper）'), r.text)
+    assert.ok(r.text.includes('⏮ Last restart outcome: succeeded (46.3s)'), r.text)
+    assert.ok(r.text.includes('✅ Restart requested (via helper)'), r.text)
     assert.deepEqual(channelCalls, [{ port: null, opts: { channel: 'cli' } }])
     // F1 修复：CLI 读终态时惰性折叠外部通道 journal（外部通道操作记录可见性）
     const journal = JSON.parse(readFileSync(process.env.DSHM_EXTERNAL_JOURNAL_FILE, 'utf8'))
@@ -186,7 +186,7 @@ describe('dshm restart --yes 上次重启终态行（issue #51 / ADR-0032）', (
     })
     assert.equal(r.code, 0)
     assert.ok(!r.text.includes('⏮'), r.text)
-    assert.ok(r.text.includes('✅ 已请求重启（via helper）。服务恢复后刷新页面即可。'), r.text)
+    assert.ok(r.text.includes('✅ Restart requested (via helper). Refresh the page once the service is back.'), r.text)
   })
 })
 
@@ -204,10 +204,10 @@ describe('CLI 构建审批未遂分支与 --approved-builds（安全修订 sfind
       installFromRegistry: async () => approvalPendingResult,
     })
     assert.equal(code, 1)
-    assert.match(errText, /构建脚本待批准/)
+    assert.match(errText, /pending approval/)
     assert.match(errText, /node-pty/)
     assert.match(errText, /--approved-builds/)
-    assert.ok(!text.includes('✅ 已安装'), '未遂绝不冒充成功')
+    assert.ok(!text.includes('✅ installed'), '未遂绝不冒充成功')
   })
 
   it('install --approved-builds a,b → opts.approvedBuilds 原样透传（逗号分隔，去空白）', async () => {
@@ -234,8 +234,8 @@ describe('CLI 构建审批未遂分支与 --approved-builds（安全修订 sfind
       upgradePlugin: async () => approvalPendingResult,
     })
     assert.equal(blocked.code, 1)
-    assert.match(blocked.errText, /构建脚本待批准/)
-    assert.ok(!blocked.text.includes('✅ 已升级'), '未遂绝不冒充成功')
+    assert.match(blocked.errText, /pending approval/)
+    assert.ok(!blocked.text.includes('✅ upgraded'), '未遂绝不冒充成功')
 
     const echoed = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--approved-builds', 'node-pty', '--profile', 'aqua'], {
       upgradePlugin: async (pkg, cfg, opts) => { captured.push(opts); return upgradeResult },

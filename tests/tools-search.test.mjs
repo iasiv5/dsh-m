@@ -115,15 +115,15 @@ describe('dshm_search 新契约（0.7.0 Task 5）', () => {
     const paged = await search.execute({ limit: 2 })
     assert.equal(paged.nextOffset, 1, 'total 5 > 已显示 1 → 下一批从 offset=1 起（offset+shown）')
     const text = renderTextOf(search, paged)
-    assert.ok(text.includes('[社区]'), '社区条目带 [社区] 标记')
+    assert.ok(text.includes('[community]'), '社区条目带 [community] 标记')
     assert.ok(text.includes('主题与外观'), '分类显示中文标签')
-    const tail = text.trim().split('\n').filter((l) => l.includes('共 ')).pop()
+    const tail = text.trim().split('\n').filter((l) => l.includes('total')).pop()
     assert.ok(tail.includes('offset='), `翻页尾行含 offset 提示: ${tail}`)
     // 末页：nextOffset=null → 已到末尾
     const last = await search.execute({ limit: 99 })
     assert.equal(last.nextOffset, null)
     const text2 = renderTextOf(search, last)
-    assert.ok(text2.includes('已到末尾'))
+    assert.ok(text2.includes('end of list'))
   })
 })
 
@@ -133,7 +133,7 @@ describe('audience/decoupled 标注（自研元数据 v1.1）', () => {
     const out = await search.execute({ query: 'x' })
     assert.equal(out.items[0].audience, 'internal')
     const text = renderTextOf(search, out)
-    assert.ok(text.includes('[作者自用]'), 'internal 条目行带作者自用标')
+    assert.ok(text.includes('[author-use]'), 'internal 条目行带 [author-use] 标')
   })
 
   it('decoupled 条目（audience 缺省）：投影携带 decoupled=true，行不含作者自用标', async () => {
@@ -142,7 +142,7 @@ describe('audience/decoupled 标注（自研元数据 v1.1）', () => {
     assert.equal(out.items[0].decoupled, true)
     assert.equal(out.items[0].audience, undefined)
     const text = renderTextOf(search, out)
-    assert.ok(!text.includes('[作者自用]'), 'audience 缺省不加作者自用标')
+    assert.ok(!text.includes('[author-use]'), 'audience 缺省不加 [author-use] 标')
   })
 })
 
@@ -156,8 +156,8 @@ describe('注册表状态行（retro 2026-11-01 第 7 项）', () => {
   it('renderSearch 含「注册表（内部）」行：来源、条数、抓取时间', async () => {
     const search = await loadSearch(() => ({ ...resultOf([primaryItem()]), registryState: stateOf() }))
     const out = await search.execute({ query: 'x' })
-    assert.equal(out.registryNote, 'default-raw · 30 条 · 抓取于 2026-11-01T04:16:34.372Z')
-    assert.match(renderTextOf(search, out), /注册表（内部）：default-raw · 30 条 · 抓取于 2026-11-01T04:16:34\.372Z/)
+    assert.equal(out.registryNote, 'default-raw · 30 entries · fetched at 2026-11-01T04:16:34.372Z')
+    assert.match(renderTextOf(search, out), /Registry \(internal\): default-raw · 30 entries · fetched at 2026-11-01T04:16:34\.372Z/)
   })
 
   it('过期缓存、非 ready 状态与错误数均有标注', async () => {
@@ -166,7 +166,7 @@ describe('注册表状态行（retro 2026-11-01 第 7 项）', () => {
       registryState: stateOf({ source: 'default-jsdelivr', stale: true, status: 'degraded', errors: ['x', 'y'] }),
     }))
     const out = await search.execute({ query: 'x' })
-    assert.equal(out.registryNote, 'default-jsdelivr · 30 条 · 抓取于 2026-11-01T04:16:34.372Z · 过期缓存 · 状态 degraded · 错误 2 条')
+    assert.equal(out.registryNote, 'default-jsdelivr · 30 entries · fetched at 2026-11-01T04:16:34.372Z · stale cache · status degraded · 2 errors')
   })
 })
 
@@ -177,19 +177,19 @@ describe('renderSearch 发布时间（ADR-0031，issue #45）', () => {
     const search = await loadSearch(() => resultOf([primaryItem()]))
     const out = resultOf([{ ...primaryItem(), publishedAt: daysAgoIso(8) }])
     const text = renderTextOf(search, out)
-    assert.match(text, / · 发布 \d{4}-\d{2}-\d{2}（8 天前）/, '行尾带发布段')
+    assert.match(text, / · published \d{4}-\d{2}-\d{2} \(8 days ago\)/, '行尾带发布段')
   })
 
   it('② 当天发布：显示「今天」', async () => {
     const search = await loadSearch(() => resultOf([primaryItem()]))
     const text = renderTextOf(search, resultOf([{ ...primaryItem(), publishedAt: daysAgoIso(0) }]))
-    assert.match(text, /发布 \d{4}-\d{2}-\d{2}（今天）/)
+    assert.match(text, /published \d{4}-\d{2}-\d{2} \(today\)/)
   })
 
   it('③ 无 publishedAt：输出不含「发布」段（缺席不冒充）', async () => {
     const search = await loadSearch(() => resultOf([primaryItem()]))
     const text = renderTextOf(search, resultOf([primaryItem()]))
-    assert.ok(!text.includes('发布'), '夹具文案无发布字样，缺席即整词不出现')
+    assert.ok(!text.includes('published'), '夹具文案无发布字样，缺席即整词不出现')
   })
 
   it('④ execute opts 恒开（B5 核心验收面）：withPublishedAt=true 且 withLatest=false', async () => {

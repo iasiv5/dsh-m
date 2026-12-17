@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const BASELINE_TEXT = '已请求重启 DSH web（via helper）。服务恢复后 DSH Web 会在后台自动重连。对用户最多一句短话。'
+const BASELINE_TEXT = 'Restart of DSH web requested (via helper). DSH Web reconnects in the background after the service comes back. Reply to the user with at most one short sentence.'
 
 async function registerRestartWith(behavior) {
   const { registerTools } = await import('../lib/tools.js')
@@ -61,8 +61,8 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     const out = await tool.execute({})
     assert.equal(out.lastRestart.ok, true)
     const lines = tool.output.render(null, out)
-    assert.ok(lines[0].text.startsWith('已请求重启 DSH web（via helper）。'), lines[0].text)
-    assert.ok(lines[0].text.includes('上次重启终态：成功（46.3s）'), lines[0].text)
+    assert.ok(lines[0].text.startsWith('Restart of DSH web requested (via helper).'), lines[0].text)
+    assert.ok(lines[0].text.includes('Last restart outcome: succeeded (46.3s)'), lines[0].text)
   })
 
   it('② 状态文件缺失 → 输出与今日逐字节一致（无尾行、无 lastRestart 键）', async () => {
@@ -79,7 +79,7 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     const tool = await registerRestartWith(() => ({ pid: 1, helperPid: undefined, via: 'helper' }))
     const out = await tool.execute({})
     const lines = tool.output.render(null, out)
-    assert.ok(lines[0].text.includes('上次重启终态：失败（port 3081 still held by another process）'), lines[0].text)
+    assert.ok(lines[0].text.includes('Last restart outcome: failed (port 3081 still held by another process)'), lines[0].text)
   })
 
   it('④ assumed 成功 → 尾行降级为 成功（假定，无端口可探）不显耗时（R2-2）', async () => {
@@ -88,7 +88,7 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     const tool = await registerRestartWith(() => ({ pid: 1, helperPid: undefined, via: 'helper' }))
     const out = await tool.execute({})
     const lines = tool.output.render(null, out)
-    assert.ok(lines[0].text.includes('上次重启终态：成功（假定，无端口可探）'), lines[0].text)
+    assert.ok(lines[0].text.includes('Last restart outcome: succeeded (assumed, no port to probe)'), lines[0].text)
     assert.ok(!lines[0].text.includes('10.0s'), 'assumed 不显耗时')
   })
 

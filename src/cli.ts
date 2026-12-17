@@ -103,20 +103,20 @@ function cliConfig(): RegistryConfig {
 function latestErrorCodeReason(code: string | null | undefined): string {
   switch (code) {
     case 'budget-exhausted':
-      return '因 GitHub 预算未完成'
+      return 'GitHub probe budget exhausted'
     case 'rate-limited':
-      return 'GitHub 限流'
+      return 'GitHub rate-limited'
     case 'timeout':
-      return '检查超时'
+      return 'check timed out'
     default:
-      return '网络错误'
+      return 'network error'
   }
 }
 
 function needFlag(flags: Record<string, string | boolean>, name: string): string {
   const v = flags[name]
   if (typeof v !== 'string' || !v.trim()) {
-    throw new Error(`缺少 --${name} 参数`)
+    throw new Error(`Missing required flag --${name}`)
   }
   return v.trim()
 }
@@ -127,80 +127,80 @@ function outBuildsNote(
   out: (line: string) => void,
 ): void {
   if (res.fallbackAllBuilds === true) {
-    out('⚠️  该插件执行了构建脚本（名单不可读，已全量兜底放行）。')
+    out('⚠️  This plugin ran build scripts (approval list unreadable; fallback-approved all builds).')
     return
   }
   const names = res.buildApprovals ?? []
-  if (names.length > 0) out(`⚠️  该插件执行了构建脚本，已精确放行：${names.join('、')}。`)
+  if (names.length > 0) out(`⚠️  This plugin ran build scripts; precisely approved: ${names.join(', ')}.`)
 }
 
 function requireYes(flags: Record<string, string | boolean>, action: string): void {
   if (flags.yes !== true) {
-    throw new Error(`拒绝执行：${action} 是变更操作，必须带 --yes 显式确认。`)
+    throw new Error(`Refusing: ${action} is a mutating operation; pass --yes to confirm explicitly.`)
   }
 }
 
 function sourceLabel(s: string): string {
-  return { npm: 'npm', github: 'github', link: '本地 link', file: '本地 file', unknown: '未知' }[s] || s
+  return { npm: 'npm', github: 'github', link: 'local link', file: 'local file', unknown: 'unknown' }[s] || s
 }
 
 /** registry 来源的用户友好名称（CLI 本地终端可见）。 */
 function registrySourceLabel(s: string): string {
   return {
-    'default-raw': 'GitHub 原始文件（@main）',
-    'default-jsdelivr': 'GitHub 镜像（备用）',
-    'default-cache': '默认清单缓存',
-    bundled: '包内快照（兜底）',
-    'custom-url': '自定义 URL 源',
-    'custom-file': '本地文件源',
-    'custom-cache': '自定义源（缓存）',
-    'custom-unavailable': '自定义源（不可用）',
+    'default-raw': 'GitHub raw file (@main)',
+    'default-jsdelivr': 'GitHub mirror (fallback)',
+    'default-cache': 'default registry cache',
+    bundled: 'bundled snapshot (fallback)',
+    'custom-url': 'custom URL source',
+    'custom-file': 'local file source',
+    'custom-cache': 'custom source (cache)',
+    'custom-unavailable': 'custom source (unavailable)',
   }[s] || s
 }
 
 function addressLines(state: { configuredAddress: string; activeAddress: string | null }): string[] {
   return [
-    `配置地址：${state.configuredAddress === '' ? '（默认官方清单）' : state.configuredAddress}`,
-    `实际生效：${state.activeAddress ?? '—'}`,
+    `Configured address: ${state.configuredAddress === '' ? '(default official registry)' : state.configuredAddress}`,
+    `Active address: ${state.activeAddress ?? '—'}`,
   ]
 }
 
 function unavailableLines(state: { configuredAddress: string; activeAddress: string | null; errors: string[] }): string[] {
   return [
-    '收录清单当前不可用：',
+    'Registry currently unavailable:',
     ...addressLines(state),
-    state.errors.length ? `错误：${state.errors.join('；')}` : '',
+    state.errors.length ? `Errors: ${state.errors.join('; ')}` : '',
   ].filter(Boolean)
 }
 
-const HELP = `dshm — DSH Marketplace（DSH 插件市场：精选策展 + 社区目录双清单）
+const HELP = `dshm — DSH Marketplace (DSH plugin marketplace: curated picks + community dual catalog)
 
-用法：dshm <命令> [参数]
+Usage: dshm <command> [args]
 
-只读命令：
-  dshm search [关键词] [--query 关键词] [--category essentials|cui-picks|self-dev|tencent-lighthouse|watchlist|<社区slug>] [--source primary|community|all] [--limit N] [--offset N] [--profile <名>]
-                                        （首个位置参数等价 --query，--query 缺值时也回退它，多余位置参数忽略；source 分区：community=社区目录 6000+ 条 / primary=精选策展 / all=默认；limit 默认 10；offset 翻页）
-  dshm list [--profile <名>]          列出目标 profile 已装插件（含市场标注/可升级）
-  dshm outdated [--profile <名>]      检查已装插件的最新版本
-  dshm registry                      查看收录清单来源与条目
-  dshm doctor [--json] [--profile web|desktop]  profile 体检（只读：农场测活 / 残留物清点 / 账实一致；error 级发现 exit 1；--profile desktop 为 doctor 专属例外）
+Read-only commands:
+  dshm search [keyword] [--query keyword] [--category essentials|cui-picks|self-dev|tencent-lighthouse|watchlist|<community-slug>] [--source primary|community|all] [--limit N] [--offset N] [--profile <name>]
+                                        (the first positional is equivalent to --query and is also the fallback when --query has no value; extra positionals are ignored; source zones: community=community catalog 6,000+ entries / primary=curated picks / all=default; limit defaults to 10; offset paginates)
+  dshm list [--profile <name>]          List installed plugins of the target profile (with market badges / upgradable)
+  dshm outdated [--profile <name>]      Check installed plugins for newer versions
+  dshm registry                        Show registry source and entries
+  dshm doctor [--json] [--profile web|desktop]  Profile health check (read-only: farm liveness / residue inventory / account-vs-actual; error-level findings exit 1; --profile desktop is a doctor-only exception)
 
-变更命令（除 install 外必须 --yes）：
-  dshm install --id <收录id> [--version 1.2.3] [--force] [--approved-builds <包名,包名>]   （无需 --yes；--force：确认兼容风险后跳过预检拦截；--approved-builds：构建审批未遂后回显名单重试）
-  dshm upgrade --pkg <包名> --yes [--force] [--approved-builds <包名,包名>]
-  dshm uninstall --pkg <包名> --yes
-  dshm toggle --pkg <包名> --on|--off --yes   （切换运行状态；文件级编辑，重启生效）
+Mutating commands (all except install require --yes):
+  dshm install --id <registry-id> [--version 1.2.3] [--force] [--approved-builds <pkg,pkg>]   (no --yes needed; --force: skip the precheck block after confirming the compat risk; --approved-builds: retry echoing the list after a build-approval abort)
+  dshm upgrade --pkg <pkg> --yes [--force] [--approved-builds <pkg,pkg>]
+  dshm uninstall --pkg <pkg> --yes
+  dshm toggle --pkg <pkg> --on|--off --yes   (toggle enabled state; file-level edit, effective after restart)
   dshm restart --yes
-  注意：变更互斥仅在进程内生效——变更执行期间不要同时从 GUI / Agent 工具发起另一次变更。
+  Note: mutating-command mutual exclusion is in-process only — do not start another mutation from the GUI / agent tools while one is running.
 
-profile 目标（0.9.0；ADR-0030）：缺省 web；--profile <安全自定义名> 与 web 名同权，
-  读写直达 profiles/<名>；--profile desktop 仅 doctor 可用（只读体检，ADR-0011）——
-  Desktop profile 的插件管理走官方 Desktop 插件管理页。
+Profile targeting (0.9.0; ADR-0030): default is web; --profile <safe custom name> is on equal footing with the web name,
+  reading/writing profiles/<name> directly; --profile desktop is available to doctor only (read-only check, ADR-0011) —
+  Desktop profile plugin management goes through the official Desktop plugin page.
 
-环境变量：DSHM_REGISTRY_URL（registry 源覆盖）、DSHM_TIMEOUT_MS、DSHM_CACHE_TTL_MIN、DSHM_CACHE_DIR、
-  DSHM_COMMUNITY_CATALOG=0（退出社区清单）、DSHM_COMMUNITY_CATALOG_PIN（锁定社区目录版本）、
-  DSHM_NPM_REGISTRY（npm 元数据读取源覆盖，ADR-0012；与 DSHM_REGISTRY_URL 是两回事）、
-  DSHM_MIRROR_SYNC=0（关闭 npmmirror 按需同步自愈）
+Environment variables: DSHM_REGISTRY_URL (registry source override), DSHM_TIMEOUT_MS, DSHM_CACHE_TTL_MIN, DSHM_CACHE_DIR,
+  DSHM_COMMUNITY_CATALOG=0 (opt out of the community catalog), DSHM_COMMUNITY_CATALOG_PIN (pin the community catalog version),
+  DSHM_NPM_REGISTRY (npm metadata source override, ADR-0012; distinct from DSHM_REGISTRY_URL),
+  DSHM_MIRROR_SYNC=0 (disable the on-demand npmmirror sync self-heal)
 `
 
 export async function runCli(argv: string[], deps: CliDeps = {}, io: CliIo = {}): Promise<number> {
@@ -210,7 +210,7 @@ export async function runCli(argv: string[], deps: CliDeps = {}, io: CliIo = {})
     return await runCliDispatch(argv, deps, { out, err })
   } catch (e) {
     // 业务错误统一在这里打印并 exit 1（覆盖 install/upgrade/uninstall 等）
-    err(`错误：${e instanceof Error ? e.message : String(e)}`)
+    err(`Error: ${e instanceof Error ? e.message : String(e)}`)
     return 1
   }
 }
@@ -239,12 +239,12 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
   const doctorDesktop = cmd === 'doctor' && profileFlag === 'desktop'
   if (profileFlag !== '' && profileFlag !== WEB_PROFILE && !doctorDesktop) {
     if (!isDshProfileName(profileFlag)) {
-      err(`错误：--profile 值不可用作目录段：${profileFlag}。请改用不含路径分隔符的 profile 名（字母/数字/点/下划线/连字符等）。`)
+      err(`Error: --profile value cannot be used as a directory segment: ${profileFlag}. Use a profile name without path separators (letters, digits, dots, underscores, hyphens, etc.).`)
       return 1
     }
     if (DESKTOP_PROFILE_NAMES.includes(profileFlag.toLowerCase())) {
-      err(`错误：dshm CLI 不管理 --profile ${profileFlag}——该 profile 的插件变更由官方管理器委派，CLI 无权对其做文件事务。`)
-      err('Desktop profile 的插件管理请使用官方 Desktop 的插件管理页（Settings → Plugins）。')
+      err(`Error: dshm CLI does not manage --profile ${profileFlag} — plugin changes for that profile are delegated to the official manager; the CLI cannot perform file transactions on it.`)
+      err('Manage Desktop profile plugins in the official Desktop plugin management page (Settings → Plugins).')
       return 1
     }
   }
@@ -287,35 +287,35 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
           for (const line of unavailableLines(result.registryState)) err(line)
           return 1
         }
-        err(`提示：收录清单不可用，当前展示社区清单条目（${result.community.acceptedCount} 条）。`)
+        err(`Note: registry unavailable; showing community catalog entries (${result.community.acceptedCount}).`)
       }
-      if (result.community.status === 'stale') err('提示：社区目录为缓存快照（探测未完成，显示的不是最新数据）。')
+      if (result.community.status === 'stale') err('Note: the community catalog is a cached snapshot (probe incomplete; the data shown is not the latest).')
       if (!result.items.length) {
-        out('没有匹配的收录条目。')
+        out('No matching registry entries.')
         return 0
       }
       for (const it of result.items) {
-        const inst = it.installed ? ` [已安装 v${it.installedVersion || '?'}]` : ''
-        const zone = it.community === true ? '[社区] ' : ''
-        out(`• ${it.name} (${it.id})${zone}${it.audience === 'internal' ? '[作者自用] ' : ''}· ${categoryLabelOf(it.category)} · ${it.source}${inst}`)
+        const inst = it.installed ? ` [installed v${it.installedVersion || '?'}]` : ''
+        const zone = it.community === true ? '[community] ' : ''
+        out(`• ${it.name} (${it.id})${zone}${it.audience === 'internal' ? '[author-use] ' : ''}· ${categoryLabelOf(it.category)} · ${it.source}${inst}`)
         out(`  ${it.description}`)
         const pub = it.publishedAt ? publishedAtParts(it.publishedAt) : null
-        if (pub) out(`  最后发布 ${pub.date}（${pub.days === 0 ? '今天' : `${pub.days} 天前`}）`)
+        if (pub) out(`  last published ${pub.date} (${pub.days === 0 ? 'today' : `${pub.days} days ago`})`)
       }
       const shown = result.items.length
       const offset = intake.offset
       const nextOffset = offset + shown < result.total ? offset + shown : null
       const s = result.registryState
-      out(`\n来源：${registrySourceLabel(s.source)}${s.stale ? '（缓存）' : ''} · 更新：${s.fetchedAt ?? '—'} · 共 ${result.total} 条`)
+      out(`\nSource: ${registrySourceLabel(s.source)}${s.stale ? ' (cached)' : ''} · updated: ${s.fetchedAt ?? '—'} · ${result.total} entries total`)
       const c = result.community
       if (c.status !== 'skipped') {
-        const cLabel = c.status === 'ready' ? '就绪' : c.status === 'stale' ? '缓存快照' : c.status
-        out(`社区：${cLabel} · 收录 ${c.acceptedCount} · 版本 ${c.version ?? '—'} · 线路 ${c.route ?? '—'}`)
+        const cLabel = c.status === 'ready' ? 'ready' : c.status === 'stale' ? 'cached snapshot' : c.status
+        out(`Community: ${cLabel} · entries ${c.acceptedCount} · version ${c.version ?? '—'} · route ${c.route ?? '—'}`)
       }
       out(
         nextOffset !== null
-          ? `已显示 ${offset + 1}–${offset + shown} · 翻页：加 --offset ${nextOffset}（其余参数不变）`
-          : `已显示 ${offset + 1}–${offset + shown} · 已到末尾`,
+          ? `showing ${offset + 1}–${offset + shown} · next page: add --offset ${nextOffset} (other flags unchanged)`
+          : `showing ${offset + 1}–${offset + shown} · end of list`,
       )
       return 0
     }
@@ -326,20 +326,20 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       const result: InstalledResult = await d.listInstalledWithMeta(cfg, { namespace: 'cli', profileDir: cliProfileDir, profile: cliProfileName })
       if (result.registryState.status === 'unavailable') {
         for (const line of unavailableLines(result.registryState)) out(line)
-        out('（registry 不可用，仅列出已装插件）')
+        out('(registry unavailable; listing installed plugins only)')
       }
       if (!result.items.length) {
-        out(`${cliProfileName} profile（${result.profileDir}）还没有已装的 dsh 插件。`)
+        out(`No dsh plugins installed in ${cliProfileName} profile (${result.profileDir}) yet.`)
         return 0
       }
       for (const it of result.items) {
         const marks = [
-          (result.registryState.status === 'unavailable' ? '未知' : it.registryId ? '市场' : '非市场'),
-          it.outdated && it.latestVersion ? `可升级 → v${it.latestVersion}` : null,
-        ].filter(Boolean).join('，')
+          (result.registryState.status === 'unavailable' ? 'unknown' : it.registryId ? 'market' : 'non-market'),
+          it.outdated && it.latestVersion ? `upgradable → v${it.latestVersion}` : null,
+        ].filter(Boolean).join(', ')
         out(`• ${it.name} (${it.pkg}) v${it.version || '?'} · ${sourceLabel(it.source)}${marks ? ` · ${marks}` : ''}`)
       }
-      if (result.others) out(`\n另有 ${result.others} 个非 dsh 依赖未列出。`)
+      if (result.others) out(`\n${result.others} non-dsh dependencies not listed.`)
       return 0
     }
 
@@ -352,29 +352,29 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
           for (const line of unavailableLines(result.registryState)) err(line)
           return 1
         }
-        err('提示：收录清单不可用，更新判定仅覆盖社区收录与本地源。')
+        err('Note: registry unavailable; update checks cover only community-registered and local sources.')
       }
-      if (result.community.status === 'stale') err('提示：社区目录为缓存快照（显示的不是最新数据）。')
+      if (result.community.status === 'stale') err('Note: the community catalog is a cached snapshot (the data shown is not the latest).')
       const outdated = result.items.filter((it) => it.outdated)
       const incomplete = result.items.filter((it) => it.latestErrorCode)
       // 禁止「未完成检查」冒充「全部最新」（Task 7 ⑨）
       if (!outdated.length) {
         if (incomplete.length) {
-          out(`${result.items.length} 个插件中没有可升级项；另有 ${incomplete.length} 项检查未完成：`)
-          for (const it of incomplete) out(`  · ${it.name} (${it.pkg})——${latestErrorCodeReason(it.latestErrorCode)}`)
+          out(`No upgradable items among ${result.items.length} plugins; ${incomplete.length} check(s) incomplete:`)
+          for (const it of incomplete) out(`  · ${it.name} (${it.pkg}) — ${latestErrorCodeReason(it.latestErrorCode)}`)
           return 0
         }
-        out(`全部 ${result.items.length} 个插件均已是最新版本。`)
+        out(`All ${result.items.length} plugins are up to date.`)
         return 0
       }
       for (const it of outdated) {
-        out(`• ${it.name} (${it.pkg})：v${it.version} → ${it.latestVersion || '最新'}${it.upgradePath === 'unsupported' ? ` · ${unsupportedCauseLabel(it.upgradePathReason)}——不参与自动升级` : ''}`)
+        out(`• ${it.name} (${it.pkg}): v${it.version} → ${it.latestVersion || 'latest'}${it.upgradePath === 'unsupported' ? ` · ${unsupportedCauseLabel(it.upgradePathReason)} — excluded from auto upgrade` : ''}`)
       }
       if (incomplete.length) {
-        out(`\n另有 ${incomplete.length} 项检查未完成：`)
-        for (const it of incomplete) out(`  · ${it.name} (${it.pkg})——${latestErrorCodeReason(it.latestErrorCode)}`)
+        out(`\n${incomplete.length} check(s) incomplete:`)
+        for (const it of incomplete) out(`  · ${it.name} (${it.pkg}) — ${latestErrorCodeReason(it.latestErrorCode)}`)
       }
-      out(`\n升级：dshm upgrade --pkg <包名> --yes`)
+      out(`\nUpgrade: dshm upgrade --pkg <pkg> --yes`)
       return 0
     }
 
@@ -384,12 +384,12 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         for (const line of unavailableLines(loaded)) err(line)
         return 1
       }
-      out(`来源：${registrySourceLabel(loaded.source)} · 更新时间：${loaded.fetchedAt ?? '—'} · 条目：${loaded.count}`)
+      out(`Source: ${registrySourceLabel(loaded.source)} · updated at: ${loaded.fetchedAt ?? '—'} · entries: ${loaded.count}`)
       for (const line of addressLines(loaded)) out(line)
       for (const e of loaded.registry.plugins) {
         out(`  • ${e.id} · ${e.name} · ${e.category} · ${e.source === 'npm' ? e.npm : e.github}`)
       }
-      if (loaded.errors.length) out(`提示：${loaded.errors.join('；')}`)
+      if (loaded.errors.length) out(`Note: ${loaded.errors.join('; ')}`)
       return 0
     }
 
@@ -411,28 +411,28 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         }, { profileDir: cliProfileDir, profileName: cliProfileName })
       } catch (e) {
         if (e instanceof InstallGuardError) {
-          err('[⛔ 装后守卫拦截] ' + JSON.stringify(e.toWire()))
+          err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
           err(e.message)
-          err(e.restartSafe ? '可以重启 DSH Web：dshm restart --yes' : '修复后再重启（不要现在重启）。')
+          err(e.restartSafe ? 'DSH Web can be restarted: dshm restart --yes' : 'Repair first, then restart (do not restart now).')
           return 1
         }
         throw e
       }
       if ('needsBuildApproval' in res) {
-        err('[⛔ 构建脚本待批准]' + (res.pendingBuilds.length > 0 ? ` ${res.pendingBuilds.join('、')}` : '（pnpm 未留下待决名单）'))
+        err('[⛔ build scripts pending approval]' + (res.pendingBuilds.length > 0 ? ` ${res.pendingBuilds.join(', ')}` : ' (pnpm left no pending list)'))
         err(res.message)
-        err(res.pendingBuilds.length > 0 ? '征得用户确认后，以 --approved-builds <包名,包名> 原样回显名单重试；dsh-m 不做全量放行。' : 'dsh-m 不做全量放行；请到官方 Settings → Plugins 处理后重试。')
+        err(res.pendingBuilds.length > 0 ? 'After user confirmation, retry echoing the list verbatim with --approved-builds <pkg,pkg>; dsh-m never approves all builds.' : 'dsh-m never approves all builds; resolve it in the official Settings → Plugins and retry.')
         return 1
       }
-      out(`✅ 已安装 ${res.pkg}（${res.spec}）`)
+      out(`✅ installed ${res.pkg} (${res.spec})`)
       outBuildsNote(res, out)
-      out('需要重启 DSH Web 生效：dshm restart --yes')
+      out('Restart DSH Web to take effect: dshm restart --yes')
       return 0
     }
 
     case 'upgrade': {
       const target = needFlag(flags, 'pkg')
-      requireYes(flags, '升级')
+      requireYes(flags, 'upgrade')
       // 安全修订 sfind-5dbc…：needsBuildApproval 未遂后的重试通道（逗号分隔回显名单）
       const approvedBuilds = typeof flags['approved-builds'] === 'string'
         ? flags['approved-builds'].split(',').map((s) => s.trim()).filter((s) => s !== '')
@@ -447,22 +447,22 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         }, { profileDir: cliProfileDir, profileName: cliProfileName })
       } catch (e) {
         if (e instanceof InstallGuardError) {
-          err('[⛔ 装后守卫拦截] ' + JSON.stringify(e.toWire()))
+          err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
           err(e.message)
-          err(e.restartSafe ? '可以重启 DSH Web：dshm restart --yes' : '修复后再重启（不要现在重启）。')
+          err(e.restartSafe ? 'DSH Web can be restarted: dshm restart --yes' : 'Repair first, then restart (do not restart now).')
           return 1
         }
         throw e
       }
       if ('needsBuildApproval' in res) {
-        err('[⛔ 构建脚本待批准]' + (res.pendingBuilds.length > 0 ? ` ${res.pendingBuilds.join('、')}` : '（pnpm 未留下待决名单）'))
+        err('[⛔ build scripts pending approval]' + (res.pendingBuilds.length > 0 ? ` ${res.pendingBuilds.join(', ')}` : ' (pnpm left no pending list)'))
         err(res.message)
-        err(res.pendingBuilds.length > 0 ? '征得用户确认后，以 --approved-builds <包名,包名> 原样回显名单重试；dsh-m 不做全量放行。' : 'dsh-m 不做全量放行；请到官方 Settings → Plugins 处理后重试。')
+        err(res.pendingBuilds.length > 0 ? 'After user confirmation, retry echoing the list verbatim with --approved-builds <pkg,pkg>; dsh-m never approves all builds.' : 'dsh-m never approves all builds; resolve it in the official Settings → Plugins and retry.')
         return 1
       }
       const from = res.fromVersion ? `v${res.fromVersion} → ` : ''
-      const to = res.version ? `v${res.version}` : res.sha ? res.sha.slice(0, 7) : '最新'
-      out(`✅ 已升级 ${res.pkg}（${from}${to}）`)
+      const to = res.version ? `v${res.version}` : res.sha ? res.sha.slice(0, 7) : 'latest'
+      out(`✅ upgraded ${res.pkg} (${from}${to})`)
       outBuildsNote(res, out)
       out(upgradeEffectLine(res.activation))
       return 0
@@ -472,33 +472,33 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       const target = needFlag(flags, 'pkg')
       const onFlag = flags.on === true
       const offFlag = flags.off === true
-      if (onFlag === offFlag) throw new Error('开关命令需要恰好一个 --on 或 --off')
-      requireYes(flags, '切换插件运行状态')
+      if (onFlag === offFlag) throw new Error('toggle requires exactly one of --on or --off')
+      requireYes(flags, 'toggle plugin enabled state')
       const res = await d.togglePlugin(target, onFlag, { channel: 'cli', profileDir: cliProfileDir, profileName: cliProfileName })
-      out(`✅ 已${onFlag ? '启用' : '停用'} ${res.pkg}（profile 文件已更新）`)
-      if (res.applied === 'live') out('本次进程内已即时生效；重启后状态保持。')
-      else out('需要重启 DSH Web 生效：dshm restart --yes')
+      out(`✅ ${onFlag ? 'enabled' : 'disabled'} ${res.pkg} (profile file updated)`)
+      if (res.applied === 'live') out('Took effect immediately in this process; the state persists across restarts.')
+      else out('Restart DSH Web to take effect: dshm restart --yes')
       return 0
     }
 
     case 'uninstall': {
       const target = needFlag(flags, 'pkg')
-      requireYes(flags, '卸载')
+      requireYes(flags, 'uninstall')
       const res = await d.uninstallPlugin(target, cfg, { namespace: 'cli', channel: 'cli' }, { profileDir: cliProfileDir, profileName: cliProfileName })
-      out(`✅ 已卸载 ${res.pkg}${res.liveDisabled ? '（运行中的界面已先下线）' : ''}`)
-      if (res.leftovers.length) out(`ℹ️  疑似残留数据（未删除）：${res.leftovers.join('、')}`)
-      out('需要重启 DSH Web 生效：dshm restart --yes')
+      out(`✅ uninstalled ${res.pkg}${res.liveDisabled ? ' (running UI taken offline first)' : ''}`)
+      if (res.leftovers.length) out(`ℹ️  Suspected leftover data (not deleted): ${res.leftovers.join(', ')}`)
+      out('Restart DSH Web to take effect: dshm restart --yes')
       return 0
     }
 
     case 'restart': {
-      requireYes(flags, '重启 DSH Web')
+      requireYes(flags, 'restart DSH Web')
       const res = d.scheduleRestart(null, { channel: 'cli' })
       // #51/ADR-0032（F1 修复）：惰性折叠外部通道 journal 先于读取——读取态携带 foldedAt（幂等证据）；fail-open（B6 不反噬）。
       await foldLastRestartIntoJournal().catch(() => {})
       const last = await readLastRestart().catch(() => null)
-      if (last) out(`⏮ 上次重启终态：${last.ok ? (last.assumed ? '成功（假定，无端口可探）' : `成功（${(last.elapsedMs / 1000).toFixed(1)}s）`) : `失败（${last.reason ?? '未知原因'}）`}`)
-      out(`✅ 已请求重启（via ${res.via}）。服务恢复后刷新页面即可。`)
+      if (last) out(`⏮ Last restart outcome: ${last.ok ? (last.assumed ? 'succeeded (assumed, no port to probe)' : `succeeded (${(last.elapsedMs / 1000).toFixed(1)}s)`) : `failed (${last.reason ?? 'unknown reason'})`}`)
+      out(`✅ Restart requested (via ${res.via}). Refresh the page once the service is back.`)
       return 0
     }
 
@@ -516,16 +516,16 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         return report.summary.errors > 0 ? 1 : 0
       }
       const s = report.summary
-      out(`profile 体检 · [${profileName}] · ${report.profileDir}`)
-      out(`布局 ${report.layout} · 运行时 ${report.runtimeVersion ?? '未解析（stale 判定降级 unknown，绝不 spawn）'} · 扫描于 ${report.scannedAt}`)
+      out(`profile doctor · [${profileName}] · ${report.profileDir}`)
+      out(`Layout ${report.layout} · runtime ${report.runtimeVersion ?? 'unresolved (stale check degrades to unknown; never spawns)'} · scanned at ${report.scannedAt}`)
       out(
-        `农场 ${s.farmChecked}（悬空 ${s.farmDangling} · 指旧 ${s.farmStale}${report.runtimeVersion === null ? '（降级：未判定）' : ''}）` +
-          ` · 残留 ${s.residueCount} · 账实 ${s.accountChecked}（不一致 ${s.accountMismatched}） · errors ${s.errors} · warnings ${s.warnings}`,
+        `farm ${s.farmChecked} (dangling ${s.farmDangling} · stale-target ${s.farmStale}${report.runtimeVersion === null ? ' (degraded: not judged)' : ''})` +
+          ` · residue ${s.residueCount} · account-vs-actual ${s.accountChecked} (mismatched ${s.accountMismatched}) · errors ${s.errors} · warnings ${s.warnings}`,
       )
       const errs = report.findings.filter((f) => f.severity === 'error')
       const warns = report.findings.filter((f) => f.severity === 'warning')
       if (errs.length) {
-        out('\n❌ 错误（将阻止对应链接/包正常工作）：')
+        out('\n❌ Errors (these break the corresponding links/packages):')
         for (const f of errs) {
           out(`  • ${f.title}`)
           out(`    ${f.detail}`)
@@ -533,7 +533,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         }
       }
       if (warns.length) {
-        out('\n⚠️  警告（确认异常但不阻止启动）：')
+        out('\n⚠️  Warnings (confirmed abnormal but do not block startup):')
         for (const f of warns) {
           out(`  • ${f.title}`)
           out(`    ${f.detail}`)
@@ -542,30 +542,30 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       }
       const stale = report.farm.filter((x) => x.state === 'stale-target').slice(0, 3)
       if (stale.length) {
-        out('\n指向旧运行时 store（信息级，至多列 3 条，清单零告警）：')
+        out('\nStale pnpm-store targets (informational; at most 3 listed; zero warnings):')
         for (const x of stale) out(`  • ${x.name} → ${x.targetVersion}`)
       }
       if (s.residueCount > 0) {
         const kindCounts = new Map<string, number>()
         for (const x of report.residue) kindCounts.set(x.kind, (kindCounts.get(x.kind) ?? 0) + 1)
         out(
-          `\n残留物：${s.residueCount} 项只列不警（${[...kindCounts].map(([k, n]) => `${k} ${n}`).join(' · ')}；可见而非清理，全量见 --json）：`,
+          `\nResidue: ${s.residueCount} item(s) listed without warning (${[...kindCounts].map(([k, n]) => `${k} ${n}`).join(' · ')}; visible, not cleaned; full list via --json):`,
         )
-        for (const x of report.residue.slice(0, 3)) out(`  • [${x.kind}] ${x.path}${x.note ? `（${x.note}）` : ''}`)
+        for (const x of report.residue.slice(0, 3)) out(`  • [${x.kind}] ${x.path}${x.note ? ` (${x.note})` : ''}`)
         if (s.residueCount > 3) out('  …')
       }
       for (const u of s.unknowns) out(`ℹ️  ${u}`)
       if (!existsSync(targetDir)) {
         // 第二子句只对默认/显式 web 目标出现——显式 --profile desktop 时再建议加 desktop 自相矛盾（评审 G5.2）
-        out(`ℹ️  目标 profile 目录不存在（${targetDir}）${profileName === 'web' ? '；desktop-only 机器请加 --profile desktop' : ''}。`)
+        out(`ℹ️  Target profile directory does not exist (${targetDir})${profileName === 'web' ? '; on desktop-only machines add --profile desktop' : ''}.`)
       }
-      if (report.dualMarket) out(`ℹ️  双市场并存：${report.dualMarket.join(' + ')} 同时在装（写侧互不知晓，排查时留意）。`)
-      if (errs.length === 0) out('\n未发现 error 级问题。')
+      if (report.dualMarket) out(`ℹ️  Dual marketplace coexistence: ${report.dualMarket.join(' + ')} installed side by side (writers unaware of each other; watch for this when troubleshooting).`)
+      if (errs.length === 0) out('\nNo error-level findings.')
       return errs.length > 0 ? 1 : 0
     }
 
     default: {
-      err(`未知命令：${cmd}\n`)
+      err(`Unknown command: ${cmd}\n`)
       out(HELP)
       return 1
     }
@@ -593,7 +593,7 @@ if (invokedDirectly) {
       process.exitCode = code
     })
     .catch((err) => {
-      console.error('错误：', err instanceof Error ? err.message : String(err))
+      console.error('Error: ', err instanceof Error ? err.message : String(err))
       process.exitCode = 1
     })
 }

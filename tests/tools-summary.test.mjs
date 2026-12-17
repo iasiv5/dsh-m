@@ -43,10 +43,10 @@ describe('communityToolSummary（dshm_search/list/outdated 的 community 四键�
 
 describe('latestErrorCodeReason（⑨ 按 code 安全化原因）', () => {
   it('四类 code 各自归类，不得一律归因预算', () => {
-    assert.equal(latestErrorCodeReason('budget-exhausted'), '因 GitHub 预算未完成')
-    assert.equal(latestErrorCodeReason('rate-limited'), 'GitHub 限流')
-    assert.equal(latestErrorCodeReason('timeout'), '检查超时')
-    assert.equal(latestErrorCodeReason('network-error'), '网络错误')
-    assert.equal(latestErrorCodeReason(null), '网络错误')
+    assert.equal(latestErrorCodeReason('budget-exhausted'), 'GitHub probe budget exhausted')
+    assert.equal(latestErrorCodeReason('rate-limited'), 'GitHub rate-limited')
+    assert.equal(latestErrorCodeReason('timeout'), 'check timed out')
+    assert.equal(latestErrorCodeReason('network-error'), 'network error')
+    assert.equal(latestErrorCodeReason(null), 'network error')
   })
 })

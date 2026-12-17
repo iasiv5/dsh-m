@@ -55,13 +55,13 @@ describe('dshm search 标注（自研元数据 v1.1）', () => {
   it('audience=internal 条目行含 [作者自用]', async () => {
     const { code, text } = await runSearch(() => resultOf([item({ audience: 'internal' })]))
     assert.equal(code, 0)
-    assert.ok(text.includes('[作者自用]'), 'internal 条目行带作者自用标')
+    assert.ok(text.includes('[author-use]'), 'internal 条目行带 [author-use] 标')
   })
 
   it('audience 缺省条目行不含 [作者自用]', async () => {
     const { code, text } = await runSearch(() => resultOf([item()]))
     assert.equal(code, 0)
-    assert.ok(!text.includes('[作者自用]'), 'audience 缺省不加作者自用标')
+    assert.ok(!text.includes('[author-use]'), 'audience 缺省不加 [author-use] 标')
   })
 })
 
@@ -88,13 +88,13 @@ describe('dshm search 三端查询文法（0.9.92：market-query 单一入口，
   it('① 非法 category → stderr 报错 + exit 1（今日静默空结果——吞错修复回归钉例）', async () => {
     const { code, errText } = await runSearchCapture(['search', '--category', '非法!!'], () => resultOf([item()]))
     assert.equal(code, 1, '非法 category 必须非零退出（今日 exit 0 吞错）')
-    assert.ok(errText.includes('错误：非法分类: 非法!!'), `stderr 应含统一文法报错，实际: ${errText}`)
+    assert.ok(errText.includes('Error: 非法分类: 非法!!'), `stderr 应含统一文法报错（前缀 Error: 为 CLI 侧英文缺省），实际: ${errText}`)
   })
 
   it('② 非法 source → stderr 报错 + exit 1（现状补钉，防 rewiring 回退）', async () => {
     const { code, errText } = await runSearchCapture(['search', '--source', 'zone'], () => resultOf([item()]))
     assert.equal(code, 1)
-    assert.ok(errText.includes('错误：非法 source: zone'), `stderr 应含统一文法报错，实际: ${errText}`)
+    assert.ok(errText.includes('Error: 非法 source: zone'), `stderr 应含统一文法报错（前缀 Error: 为 CLI 侧英文缺省），实际: ${errText}`)
   })
 })
 
@@ -110,12 +110,12 @@ describe('dshm search 最后发布时间（ADR-0031，issue #45）', () => {
   it('② 条目带 publishedAt：输出「最后发布 <date>（8 天前）」行', async () => {
     const { code, text } = await runSearch(() => resultOf([item({ publishedAt: daysAgoIso(8) })]))
     assert.equal(code, 0)
-    assert.match(text, /最后发布 \d{4}-\d{2}-\d{2}（8 天前）/)
+    assert.match(text, /last published \d{4}-\d{2}-\d{2} \(8 days ago\)/)
   })
 
   it('③ 无 publishedAt：输出不含「最后发布」（缺席不冒充）', async () => {
     const { code, text } = await runSearch(() => resultOf([item()]))
     assert.equal(code, 0)
-    assert.ok(!text.includes('最后发布'))
+    assert.ok(!text.includes('last published'))
   })
 })
