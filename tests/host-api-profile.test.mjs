@@ -452,7 +452,7 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
   it('③ TransactionError（事务半残）→ systemic', async () => {
     const r = await upgradeFailure(txErr())
     assert.equal(r.body.failureClass, 'systemic')
-    assert.equal(r.body.errorCode, 'TX_FAILED', '#104 Batch 1a：rejected 形态 → 泛码 TX_FAILED')
+    assert.equal(r.body.errorCode, 'TX_ABORTED', '#104 Batch 2：failure.code（ABORTED）随行派生 TX_<code>，词典外码走客户端泛键回退；1a 泛码 TX_FAILED 仅 code 缺席时兜底')
   })
 
   it('④ DesktopOpsError(release-age-wait) → target（等待期属单包目标级）', async () => {

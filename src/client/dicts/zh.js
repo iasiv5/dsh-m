@@ -219,4 +219,16 @@ export const ZH = {
   "errcode.PATCH_YAML_INVALID": "cordis.patch.yml 格式无效（{detail}）",
   "errcode.BUILD_APPROVAL_INVALID": "pnpm-workspace.yaml 构建放行配置无效（{detail}）",
   "errcode.DESKTOP_NO_EXEC_CAPABILITY": "当前环境无法派生子进程，操作被拒绝（{detail}）",
+  "errcode.INTERNAL_ERROR": "内部错误（{detail}）",
+  "errcode.REGISTRY_CONFIG_INVALID": "registry 配置无效（{detail}）",
+  // #104 Batch 2（ADR-0042 决策 4）：DomainFailure TX 闭集随行派生 TX_<code>，词典只收高频 8 码
+  //（+ 既有 TX_FAILED/TX_RESTORE_VERIFY_MISMATCH）；其余码走客户端泛键回退，{detail} 嵌事务 legacy 原文。
+  "errcode.TX_PROFILE_MANIFEST_UNREADABLE": "变更中无法读取 profile package.json（{detail}）",
+  "errcode.TX_PROFILE_MANIFEST_INVALID": "profile package.json 内容无效（{detail}）",
+  "errcode.TX_DEP_MISSING_AFTER_ADD": "安装后 profile 依赖中找不到该包（{detail}）",
+  "errcode.TX_DEP_VERSION_MISMATCH": "安装后依赖版本与目标不一致（{detail}）",
+  "errcode.TX_LOCKFILE_MISSING": "安装后未找到 pnpm-lock.yaml，无法核对 integrity（{detail}）",
+  "errcode.TX_LOCK_INTEGRITY_MISMATCH": "lockfile integrity 与期望不一致（{detail}）",
+  "errcode.TX_POST_MUTATION_CONVERGENCE_FAILED": "变更后收敛校验未通过（{detail}）",
+  "errcode.TX_STILL_PRESENT_AFTER_REMOVE": "移除后该包仍存在于 profile 依赖中（{detail}）",
 };

@@ -30,6 +30,12 @@ export type Severity = 'error' | 'warning'
 export interface DoctorFinding {
   check: 'farm-liveness' | 'residue' | 'account-reality' | 'meta' | 'install-restorability' | 'exclude-block'
   severity: Severity
+  /**
+   * #104 Batch 2（ADR-0042 决策 6）：结构化 DOCTOR_* 码（SCREAMING_UPPER，闭集 4 码）。
+   * 纯超集键——title/detail/hint 原文恒不改字；CLI 面渲染原文零变化，面板/外部消费方
+   * 可按码做本地化词典模板（{detail} 嵌原文），未知/缺席码回退原文。
+   */
+  code?: string
   /** 发生了什么（含包名/路径等结构化事实） */
   title: string
   /** 为什么这是问题 */
@@ -78,6 +84,12 @@ export interface DoctorReport {
     accountMismatched: number
     /** unknown≠broken：聚合呈现的「看不懂/没扫到」事实（聚合计数+代表例，不逐条刷屏） */
     unknowns: string[]
+    /**
+     * #104 Batch 2（ADR-0042 决策 6）：unknowns 的平行结构化码（可选，仅在 unknowns 非空时在场；
+     * 与 unknowns 逐索引对齐、同序同长）。unknowns 原文恒不改字；消费方按 unknownCodes[i] 查
+     * DOCTOR_* 词典，缺席/未知码回退 unknowns[i] 原文。
+     */
+    unknownCodes?: string[]
   }
   farm: FarmLinkItem[]
   residue: ResidueItem[]
@@ -179,10 +191,11 @@ export async function analyzeFarm(
   profileDir: string,
   layout: 'hoisted' | 'isolated' | 'unknown',
   runtimeVersion: string | null,
-): Promise<{ farm: FarmLinkItem[]; findings: DoctorFinding[]; unknowns: string[] }> {
+): Promise<{ farm: FarmLinkItem[]; findings: DoctorFinding[]; unknowns: string[]; unknownCodes: string[] }> {
   const farm: FarmLinkItem[] = []
   const findings: DoctorFinding[] = []
   const unknowns: string[] = []
+  const unknownCodes: string[] = []
   let unresolvedVersionCount = 0
 
   // 祖先链层级收集：profileDir 起向上，含 DSH_HOME 边界（boundary 是祖先时）；越界或到根即止。
@@ -267,6 +280,7 @@ export async function analyzeFarm(
         findings.push({
           check: 'farm-liveness',
           severity: 'error',
+          code: 'DOCTOR_FARM_LINK_DANGLING',
           title: `${fullName} 符号链接悬空`,
           detail: `指向 ${resolvedTarget}，目标不存在（DSH 升级后旧 store 目录被拆的 know-how 014 形态；本链接已不能引导任何加载）`,
           hint: '重装该包（dshm upgrade / install），或按 know-how 014 的 heal 流程重指向新 store；体检不代执行',
@@ -277,11 +291,13 @@ export async function analyzeFarm(
 
   if (runtimeVersion === null) {
     unknowns.push('运行时版本未解析（纯 FS 通路不可得，绝不 spawn）——stale 判定整体降级为 unknown')
+    unknownCodes.push('DOCTOR_RUNTIME_VERSION_UNRESOLVED')
   }
   if (unresolvedVersionCount > 0) {
     unknowns.push(`${unresolvedVersionCount} 条链接目标版本无法解析（目录名无版本段且目标 package.json 不可读），详见 farm 清单`)
+    unknownCodes.push('DOCTOR_TARGET_VERSION_UNRESOLVED')
   }
-  return { farm, findings, unknowns }
+  return { farm, findings, unknowns, unknownCodes }
 }
 
 /** readlink 包装：失败返回 null（不抛）。 */
@@ -318,9 +334,10 @@ const BAK_FILE_RE = /\.bak-/
 export async function listResidue(
   profileDir: string,
   layout: 'hoisted' | 'isolated' | 'unknown',
-): Promise<{ residue: ResidueItem[]; unknowns: string[] }> {
+): Promise<{ residue: ResidueItem[]; unknowns: string[]; unknownCodes: string[] }> {
   const residue: ResidueItem[] = []
   const unknowns: string[] = []
+  const unknownCodes: string[] = []
   const root = resolve(profileDir)
   const nm = join(root, 'node_modules')
 
@@ -375,8 +392,10 @@ export async function listResidue(
     }
   } else if (layout === 'hoisted') {
     unknowns.push('hoisted 布局不扫 .pnpm 店（仅含 lock.yaml 的残留 .pnpm 目录属正常并存形态，不告警）')
+    unknownCodes.push('DOCTOR_RESIDUE_SCAN_HOISTED_SKIP')
   } else {
     unknowns.push('布局未知，未扫 .pnpm 店')
+    unknownCodes.push('DOCTOR_RESIDUE_SCAN_UNKNOWN_SKIP')
   }
 
   let rootEntries: string[] = []
@@ -397,7 +416,7 @@ export async function listResidue(
     }
   }
 
-  return { residue, unknowns }
+  return { residue, unknowns, unknownCodes }
 }
 
 // ---------- 账实一致（Task 4，know-how 023 §6.2「账实分裂」的工具化） ----------
@@ -487,6 +506,7 @@ export async function checkAccount(profileDir: string): Promise<{ account: Accou
       findings.push({
         check: 'account-reality',
         severity: 'warning',
+        code: 'DOCTOR_ACCOUNT_MISMATCH',
         title: `${name} 账实分裂`,
         detail: `pin=${spec} · 实装=${installed ?? '缺失'} · lock=${lockfile ?? '—'}（know-how 023 §6.2 形态：pnpm 非零退出可拦住 pin 写入，三处记账从此各说各话）`,
         hint: '核验最近一次升级/安装事务的结果，或按 know-how 023 §6.2 处置；体检不代执行',
@@ -502,6 +522,7 @@ export async function checkAccount(profileDir: string): Promise<{ account: Accou
       findings.push({
         check: 'install-restorability',
         severity: 'warning',
+        code: 'DOCTOR_INSTALL_SOURCE_NON_REGISTRY',
         title: `${name} 非 registry 来源登记`,
         detail: `pin=${spec}（sourceKind=other）· 升级/自升级将被装后守卫 manual_required 拦截（lock 无 integrity，无法自动回退）`,
         hint: `官方通道就地改装：dsh plugin --profile ${basename(root)} add ${name}@<已装版本> --registry=https://registry.npmjs.org/（不卸载、无空窗，恢复 registry integrity）`,
@@ -535,6 +556,7 @@ async function checkExcludeBlock(root: string): Promise<DoctorFinding[]> {
     findings.push({
       check: 'exclude-block',
       severity: 'warning',
+      code: 'DOCTOR_EXCLUDE_RULES_DUPLICATED',
       title: `排除块同名重复：${name}（${rules.length} 条，后续规则恒死）`,
       detail: `pnpm 每包名只认第一条排除规则（首条规则生效，dshmarket #732 实证），同名后续规则不参与判定：${rules.join('  ⏐  ')}`,
       hint: '合并为每包一条版本并集复合（dsh-m 委派安装会自动治理合并，ADR-0009）；doctor 不代执行',
@@ -557,8 +579,14 @@ export async function runDoctor(profileDir: string, runtimeVersion: string | nul
   const residueR = await listResidue(root, layout)
   const accountR = await checkAccount(root)
 
+  // #104 Batch 2（ADR-0042 决策 6）：unknowns 与 unknownCodes 平行数组逐索引对齐（同序同长）——
+  // unshift 的「布局未知」两数组同刀前置，对齐契约由测试钉住。
   const unknowns = [...farmR.unknowns, ...residueR.unknowns]
-  if (layout === 'unknown') unknowns.unshift('布局未知——扫描范围受限（unknown≠broken，不冒充健康）')
+  const unknownCodes = [...farmR.unknownCodes, ...residueR.unknownCodes]
+  if (layout === 'unknown') {
+    unknowns.unshift('布局未知——扫描范围受限（unknown≠broken，不冒充健康）')
+    unknownCodes.unshift('DOCTOR_LAYOUT_SCAN_LIMITED')
+  }
 
   const deps = await readProfileDeps(root)
   const dualMarket =
@@ -582,6 +610,8 @@ export async function runDoctor(profileDir: string, runtimeVersion: string | nul
       accountChecked: accountR.account.length,
       accountMismatched: accountR.account.filter((a) => !a.consistent).length,
       unknowns,
+      // 可选超集键：仅在 unknowns 非空时在场（空数组不发键，wire 面最小增量）
+      ...(unknowns.length > 0 ? { unknownCodes } : {}),
     },
     farm: farmR.farm,
     residue: residueR.residue,

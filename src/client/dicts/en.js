@@ -217,4 +217,17 @@ export const EN = {
   "errcode.PATCH_YAML_INVALID": "cordis.patch.yml is malformed ({detail})",
   "errcode.BUILD_APPROVAL_INVALID": "The pnpm-workspace.yaml build-allow configuration is invalid ({detail})",
   "errcode.DESKTOP_NO_EXEC_CAPABILITY": "This environment cannot spawn subprocesses; the operation was refused ({detail})",
+  "errcode.INTERNAL_ERROR": "Internal error ({detail})",
+  "errcode.REGISTRY_CONFIG_INVALID": "Invalid registry configuration ({detail})",
+  // #104 Batch 2 (ADR-0042 decision 4): the DomainFailure TX closed set rides along as TX_<code>;
+  // only the 8 high-frequency codes get dictionary entries (+ existing TX_FAILED/TX_RESTORE_VERIFY_MISMATCH),
+  // the rest fall back to the client's generic key; {detail} carries the legacy transaction message.
+  "errcode.TX_PROFILE_MANIFEST_UNREADABLE": "The profile package.json could not be read during the transaction ({detail})",
+  "errcode.TX_PROFILE_MANIFEST_INVALID": "The profile package.json content is invalid ({detail})",
+  "errcode.TX_DEP_MISSING_AFTER_ADD": "The package was not found in profile dependencies after install ({detail})",
+  "errcode.TX_DEP_VERSION_MISMATCH": "The installed version does not match the target after install ({detail})",
+  "errcode.TX_LOCKFILE_MISSING": "pnpm-lock.yaml was not found after install; integrity cannot be verified ({detail})",
+  "errcode.TX_LOCK_INTEGRITY_MISMATCH": "Lockfile integrity does not match the expected value ({detail})",
+  "errcode.TX_POST_MUTATION_CONVERGENCE_FAILED": "Post-mutation convergence verification failed ({detail})",
+  "errcode.TX_STILL_PRESENT_AFTER_REMOVE": "The package is still present in profile dependencies after removal ({detail})",
 };

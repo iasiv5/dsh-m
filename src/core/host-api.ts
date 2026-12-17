@@ -327,7 +327,9 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
   if (err instanceof ApiFailError) return { status: err.status, payload: { ok: false, error: err.message, errorCode: err.errorCode, ...(err.failureClass ? { failureClass: err.failureClass } : {}) } }
   if (err instanceof RegistryConfigError) {
     // #104 Batch 1b：地址形态 fail() 站点的码（REGISTRY_URL_INVALID）经 RegistryConfigError 重包装透传
-    return { status: 422, payload: { ok: false, error: err.message, errors: err.errors, ...(err.errorCode ? { errorCode: err.errorCode } : {}) } }
+    // #104 Batch 2：err.errorCode 缺席（装载失败/写设置失败等非地址形态站点）→ REGISTRY_CONFIG_INVALID
+    // 缺省兜底——error/errors 原文逐字保留，errorCode 仍为纯超集键。
+    return { status: 422, payload: { ok: false, error: err.message, errors: err.errors, errorCode: err.errorCode ?? 'REGISTRY_CONFIG_INVALID' } }
   }
   if (err instanceof ApiProtocolError) {
     // #104 Batch 1a：errorCode 组装层派生——kebab code 查表；无 code 且 403 = 宿主信任真拒绝
@@ -392,14 +394,21 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
   if (err instanceof TransactionError) {
     // detail 白名单投影：结构化事实，不含 raw output（GUI 只读 error，零改动）
     // ADR-0026：事务半残污染 profile → systemic（批量短路）
+    // #104 Batch 2（ADR-0042 决策 2/8）：DomainFailure 现成 SCREAMING 闭集（TX_FAILURE_CODES 22 码）
+    // 随行派生——快照还原复验未过（manual-repair + snapshotRestoreVerified=false）仍优先专用码
+    // TX_RESTORE_VERIFY_MISMATCH（安全信号不降级）；其余 failure.code 在场派生 TX_<code>（词典只收
+    // TX 域高频 8 码，其余走客户端泛键回退，detail.failure.code 原文事实不动）；code 缺席防御性 TX_FAILED。
     const r = err.result
+    const txErrorCode = r.status === 'manual-repair' && r.snapshotRestoreVerified === false
+      ? 'TX_RESTORE_VERIFY_MISMATCH'
+      : r.failure.code ? `TX_${r.failure.code}` : 'TX_FAILED'
     return {
       status: 500,
       payload: {
         ok: false,
         error: err.message,
         failureClass: 'systemic',
-        errorCode: r.status === 'manual-repair' && r.snapshotRestoreVerified === false ? 'TX_RESTORE_VERIFY_MISMATCH' : 'TX_FAILED',
+        errorCode: txErrorCode,
         detail: {
           status: r.status,
           kind: r.kind,
@@ -419,7 +428,9 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
   // ADR-0026（评审 F1）：缺省 target——单包网络错（npmLatest/githubLatestTag 裸 Error）、
   // integrity 缺失等一切未具名错误属目标级（B4：跳过继续，不整批停止）。
   // #35：UpgradePathUnsupportedError 已升专属臂（409 + code + reason），不再经本兜底。
-  return { status: 500, payload: { ok: false, error: err instanceof Error ? err.message : String(err), failureClass: 'target' } }
+  // #104 Batch 2（ADR-0042 决策 2）：未具名错误补 INTERNAL_ERROR 泛码兜底——error 保留
+  // 原文字节不变，errorCode 为纯超集键（客户端词典内嵌原文渲染，缺席/未知码回退原文零变化）。
+  return { status: 500, payload: { ok: false, error: err instanceof Error ? err.message : String(err), errorCode: 'INTERNAL_ERROR', failureClass: 'target' } }
 }
 
 export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage, res: ServerResponse, peer?: unknown) => Promise<void> {

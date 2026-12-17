@@ -653,7 +653,9 @@ describe('host-api：method 响应', () => {
     const dead = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry-config-apply', registryUrl: 'http://127.0.0.1:1/x.json' } })
     assert.equal(dead.status, 422)
     assert.ok(dead.body.errors.length > 0)
-    assert.equal('errorCode' in dead.body, false, '装载失败型 422（链内转 errors 字符串）无码——只有地址形态站点透传')
+    // 1a 原钉「装载失败型 422 无 errorCode」已被 Batch 2 缺省兜底取代（REGISTRY_CONFIG_INVALID；ADR-0042 决策 3）：
+    // error/errors 原文形态不变，errorCode 为纯超集键。
+    assert.equal(dead.body.errorCode, 'REGISTRY_CONFIG_INVALID', '#104 Batch 2：装载失败型 422（err.errorCode 缺席）走 REGISTRY_CONFIG_INVALID 缺省兜底；error/errors 原文不动')
   })
 
   it('registry-config-apply 缺 registryUrl → 400', async () => {
@@ -856,6 +858,32 @@ describe('host-api：method 响应', () => {
     assert.equal(res.body.ok, false)
     assert.ok(!res.raw.includes('at ') || !res.raw.includes('stack'))
   })
+
+  it('未预期异常 → 500 兜底 errorCode INTERNAL_ERROR（#104 Batch 2：error 原文保留、failureClass target 不变）', async () => {
+    const { dispatcher } = setup({
+      listMarket: async () => {
+        throw new Error('boom: secret at /home/x/token')
+      },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market' } })
+    assert.equal(res.status, 500)
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.errorCode, 'INTERNAL_ERROR', '#104 Batch 2：默认 500 臂泛码兜底')
+    assert.equal(res.body.error, 'boom: secret at /home/x/token', '未知异常仍回退原文（errorCode 纯超集键）')
+    assert.equal(res.body.failureClass, 'target', '兜底臂 failureClass 语义不变')
+  })
+
+  it('非 Error 抛出值 → 500 兜底同样派生 INTERNAL_ERROR（String(err) 原文形态不变）', async () => {
+    const { dispatcher } = setup({
+      listMarket: async () => {
+        throw 'bare string failure'
+      },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market' } })
+    assert.equal(res.status, 500)
+    assert.equal(res.body.error, 'bare string failure')
+    assert.equal(res.body.errorCode, 'INTERNAL_ERROR')
+  })
 })
 
 // ---------- Task 7：self-upgrade 走事务 + 互斥锁收编 ----------
@@ -975,10 +1003,10 @@ describe('host-api：TransactionError → detail 白名单投影（Task 10）', 
     assert.equal('output' in res.body.detail, false)
     assert.match(res.body.error, /已回滚到安装前状态/)
     assert.ok(!res.raw.includes('raw pnpm output'), '原始 runner 输出不外泄')
-    assert.equal(res.body.errorCode, 'TX_FAILED', '#104 Batch 1a：事务臂 errorCode 派生（rolled-back 非复验失败 → TX_FAILED）')
+    assert.equal(res.body.errorCode, 'TX_LOCK_INTEGRITY_MISMATCH', '#104 Batch 2：failure.code 在场派生 TX_<code>（LOCK_INTEGRITY_MISMATCH 属词典高频族）；复验通过非 manual-repair 不走专用码')
   })
 
-  it('manual-repair 且还原复验未过 → errorCode TX_RESTORE_VERIFY_MISMATCH（#104 Batch 1a 专用码；其余事务形态 TX_FAILED）', async () => {
+  it('manual-repair 且还原复验未过 → errorCode TX_RESTORE_VERIFY_MISMATCH（#104 Batch 1a 专用码优先；其余 failure.code 派生 TX_<code>）', async () => {
     const manual = {
       kind: 'install-npm',
       status: 'manual-repair',
@@ -1002,7 +1030,7 @@ describe('host-api：TransactionError → detail 白名单投影（Task 10）', 
     const manualOk = { ...manual, snapshotRestoreVerified: true }
     const { dispatcher: d2 } = setup({ installFromRegistry: async () => { throw new TransactionError(manualOk) } })
     const res2 = await callApi(d2, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
-    assert.equal(res2.body.errorCode, 'TX_FAILED', 'manual-repair + 复验通过 → 泛码 TX_FAILED')
+    assert.equal(res2.body.errorCode, 'TX_ROLLBACK_FAILED', '#104 Batch 2：manual-repair + 复验通过 → failure.code 派生 TX_ROLLBACK_FAILED（词典外码，客户端走泛键回退）')
   })
 })
 

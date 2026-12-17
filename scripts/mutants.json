@@ -329,7 +329,55 @@
       "suite": ["tests/host-api.test.mjs"],
       "expect": "405 只接受 POST",
       "build": true,
-      "why": "#104 Batch 1b（ADR-0042 边缘②）：无码 ApiProtocolError 的 400/405 → API_INVALID_PARAM 派生被删后，缺席改判为在场的断言必须变红"
-    }
+    "why": "#104 Batch 1b（ADR-0042 边缘②）：无码 ApiProtocolError 的 400/405 → API_INVALID_PARAM 派生被删后，缺席改判为在场的断言必须变红"
+  },
+  {
+    "id": "tx-failure-code-derivation-dropped",
+    "file": "src/core/host-api.ts",
+    "needle": "r.failure.code ? `TX_${r.failure.code}` : 'TX_FAILED'",
+    "replacement": "'TX_FAILED'",
+    "suite": [
+      "tests/host-api.test.mjs"
+    ],
+    "expect": "rolled-back（LOCK_INTEGRITY_MISMATCH）",
+    "build": true,
+    "why": "#104 Batch 2（ADR-0042 决策 4）：DomainFailure failure.code 随行派生 TX_<code> 被删后，rolled-back 用例的 TX_LOCK_INTEGRITY_MISMATCH 断言必须变红（expect 钉 it 标题，d4ec135 教训）"
+  },
+  {
+    "id": "registry-config-default-code-dropped",
+    "file": "src/core/host-api.ts",
+    "needle": "errorCode: err.errorCode ?? 'REGISTRY_CONFIG_INVALID'",
+    "replacement": "errorCode: err.errorCode",
+    "suite": [
+      "tests/host-api.test.mjs"
+    ],
+    "expect": "无效返回 422 + errors",
+    "build": true,
+    "why": "#104 Batch 2（ADR-0042 决策 3）：装载失败型 422 的 REGISTRY_CONFIG_INVALID 缺省兜底被删后，兜底断言必须变红（expect 钉 it 标题）"
+  },
+  {
+    "id": "internal-error-fallback-dropped",
+    "file": "src/core/host-api.ts",
+    "needle": "errorCode: 'INTERNAL_ERROR', failureClass: 'target'",
+    "replacement": "errorCode: undefined, failureClass: 'target'",
+    "suite": [
+      "tests/host-api.test.mjs"
+    ],
+    "expect": "未预期异常 → 500 兜底 errorCode INTERNAL_ERROR",
+    "build": true,
+    "why": "#104 Batch 2（ADR-0042 决策 2）：默认 500 臂 INTERNAL_ERROR 泛码兜底被删后（undefined 经 JSON 序列化不发键），未知异常码兜底断言必须变红（expect 钉 it 标题）"
+  },
+  {
+    "id": "doctor-finding-code-dropped",
+    "file": "src/core/doctor.ts",
+    "needle": "code: 'DOCTOR_FARM_LINK_DANGLING',",
+    "replacement": "",
+    "suite": [
+      "tests/doctor.test.mjs"
+    ],
+    "expect": "悬空 → error finding",
+    "build": true,
+    "why": "#104 Batch 2（ADR-0042 决策 6）：doctor finding 结构化码被删后，悬空用例的码在场断言必须变红（expect 钉 it 标题，d4ec135 教训）"
+  }
   ]
 }

@@ -106,6 +106,7 @@ describe('analyzeFarm', () => {
     assert.equal(r.findings.length, 1)
     assert.equal(r.findings[0].severity, 'error')
     assert.equal(r.findings[0].check, 'farm-liveness')
+    assert.equal(r.findings[0].code, 'DOCTOR_FARM_LINK_DANGLING', '#104 Batch 2：DOCTOR_* 码为纯超集键（title/detail/hint 原文不动）')
     assert.ok(r.findings[0].title.includes('dsh-x'))
     assert.ok(r.findings[0].hint.length > 0)
   })
@@ -162,6 +163,9 @@ describe('analyzeFarm', () => {
     linkDirSync(target, join(scopeAt(home), 'dsh'))
     const r = await analyzeFarm(profile, 'hoisted', null)
     assert.equal(r.farm[0].state, 'healthy')
+    assert.equal(r.unknownCodes.length, r.unknowns.length, '#104 Batch 2：unknownCodes 与 unknowns 逐索引对齐（同序同长）')
+    assert.ok(r.unknownCodes.every((c) => /^DOCTOR_[A-Z_]+$/.test(c)), 'SCREAMING DOCTOR_* 闭集形态')
+    assert.ok(r.unknownCodes.some((c) => c === 'DOCTOR_RUNTIME_VERSION_UNRESOLVED'), 'runtime 降级 unknown 携码')
     assert.ok(r.unknowns.some((u) => u.includes('stale')))
   })
 
@@ -221,6 +225,8 @@ describe('listResidue', () => {
     assert.equal(r.residue.length, 1)
     assert.equal(r.residue[0].kind, 'tmp-dir')
     assert.ok(r.residue[0].path.includes('leftover_tmp_7_ff3'))
+    assert.equal(r.unknowns.length, 0)
+    assert.deepEqual(r.unknownCodes, [], '#104 Batch 2：listResidue 恒返回平行数组（空=零 unknown）')
   })
 
   it('hoisted：不做 .pnpm 扫描，unknowns 记中性事实（含 lock.yaml 残留并存说明）', async () => {
@@ -229,6 +235,35 @@ describe('listResidue', () => {
     const r = await listResidue(profile, 'hoisted')
     assert.equal(r.residue.length, 0)
     assert.ok(r.unknowns.some((u) => u.includes('不扫 .pnpm 店')))
+    assert.deepEqual(r.unknownCodes, ['DOCTOR_RESIDUE_SCAN_HOISTED_SKIP'], '#104 Batch 2：residue unknowns 平行码逐索引对齐')
+  })
+
+  it('#104 Batch 2：residue unknowns 平行码对齐（hoisted 跳扫 → DOCTOR_RESIDUE_SCAN_HOISTED_SKIP）', async () => {
+    writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'nodeLinker: hoisted\n') // 声明优先 → hoisted
+    mkdirSync(join(profile, 'node_modules', '.pnpm'), { recursive: true })
+    writeFileSync(join(profile, 'node_modules', '.pnpm', 'lock.yaml'), '# vestigial\n')
+    const r = await runDoctor(profile, '0.2.0-rc.2') // runtimeVersion 在场 → farm 零 unknown，unknowns 全部来自 residue 面
+    assert.equal(r.layout, 'hoisted')
+    assert.equal(r.summary.unknowns.length, r.summary.unknownCodes.length, 'unknownCodes 与 unknowns 逐索引对齐（同序同长）')
+    assert.equal(r.summary.unknownCodes[0], 'DOCTOR_RESIDUE_SCAN_HOISTED_SKIP')
+    assert.ok(r.summary.unknowns[0].includes('不扫 .pnpm 店'))
+  })
+
+  it('#104 Batch 2：布局 unknown → DOCTOR_LAYOUT_SCAN_LIMITED 同刀前置（unshift 对齐）', async () => {
+    const r = await runDoctor(profile, null) // 皆无 → layout unknown（runDoctor 聚合臂 unshift）
+    assert.equal(r.layout, 'unknown')
+    assert.equal(r.summary.unknownCodes[0], 'DOCTOR_LAYOUT_SCAN_LIMITED')
+    assert.equal(r.summary.unknownCodes.length, r.summary.unknowns.length)
+    assert.ok(r.summary.unknowns[0].includes('布局未知'))
+    assert.ok(r.summary.unknownCodes.includes('DOCTOR_RESIDUE_SCAN_UNKNOWN_SKIP'), 'residue 面跳扫码在列')
+  })
+
+  it('#104 Batch 2：零 unknown → summary 不发 unknownCodes 键（wire 面最小增量）', async () => {
+    mkdirSync(join(profile, 'node_modules', '.pnpm', 'foo@1.0.0'), { recursive: true }) // isolated 判据（含包目录）
+    const r = await runDoctor(profile, '1.0.0') // runtime 在场 → farm 零 unknown；isolated → 零跳扫说明
+    assert.equal(r.layout, 'isolated')
+    assert.equal(r.summary.unknowns.length, 0)
+    assert.equal('unknownCodes' in r.summary, false, '空数组不发键')
   })
 
   it('bak-file 的 note 含 mtime（计数+最旧时间入 note）', async () => {

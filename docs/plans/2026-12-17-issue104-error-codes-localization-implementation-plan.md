@@ -121,3 +121,20 @@ upgrade-unsupported→UPGRADE_UNSUPPORTED（DesktopOpsError 臂消费）
 ## 7. 门禁（唯一完成凭证）
 
 `bash ~/workspace/01_docs/agent-ops/tools/resource-gate.sh` → `npm run lint` → `npm run typecheck` → 全量 `npm test`（基线 2670 例 / 0 fail / 1 skipped；词典加键后用例总数可增，**0 fail 硬门**）。长命令后台执行；过滤输出 `set -o pipefail` 保留原退出码。
+
+## 8. Batch 1b 落地实录（2026-12-17，63d6e0c + d4ec135）
+
+- §6 Batch 1b 全项落地 + 边缘②（API_INVALID_PARAM）与边缘③之 no-exec-capability（DESKTOP_NO_EXEC_CAPABILITY，九码表驱动）；盘点口径差异实测修正：registry 地址形态 14（+1）、market-mutation 14（+1）、versions 4（rate-limit 归 HTTP_UPSTREAM_FAILED）、httpx 14 处实为 HttpError 结构化类（errorStatus 增臂、构造点零改动）、dsh-cli 4 处仅 2 处属 packument 域。
+- fail() 装配器迁叶模块 `src/core/api-fail.ts`（域站零反向环），host-api 原样再导出。
+- 词典八语 55 errcode 键/语；mutants +`invalid-param-derivation-dropped`。
+- **d4ec135 教训**：mutants `expect` 须钉 **it 标题**而非断言 message——failingTitles 只抽标题面；且 mutate.mjs 在 HEAD worktree 跑，未提交的测试拆分不可见（单点红验证须以提交后视角复验）。405/MarketQueryError 断言随刀拆独立 it。
+
+## 9. Batch 2 落地实录（2026-12-17，本批收官）
+
+- **doctor 码族**：DoctorFinding 增可选 `code`（纯超集键，title/detail/hint 原文恒不改字）——DOCTOR_FARM_LINK_DANGLING / DOCTOR_ACCOUNT_MISMATCH / DOCTOR_INSTALL_SOURCE_NON_REGISTRY / DOCTOR_EXCLUDE_RULES_DUPLICATED 四族站点全钉；unknowns 平行 `unknownCodes`（逐索引对齐，同序同长；DOCTOR_RUNTIME_VERSION_UNRESOLVED / DOCTOR_TARGET_VERSION_UNRESOLVED / DOCTOR_LAYOUT_SCAN_LIMITED / DOCTOR_RESIDUE_SCAN_HOISTED_SKIP / DOCTOR_RESIDUE_SCAN_UNKNOWN_SKIP 五码，unknowns 每员恒有码），wire 面仅 unknowns 非空时在场（空数组不发键）。doctor API payload 整包透传，码随行零接线。
+- **DOCTOR_* 词典条目本批不进 dicts/**：实测 src/client 零 doctor 消费面（面板不渲染 findings），加键即死键——码为 wire 面向外部消费方的超集键，词典条目推迟到消费面落地时再补（范围修正记录在案）。
+- **泛码兜底**：默认 500 臂 INTERNAL_ERROR（error 原文/failureClass target 不变）；RegistryConfigError 422 臂 err.errorCode 缺席 → REGISTRY_CONFIG_INVALID 缺省（error/errors 逐字保留）。两码进词典（客户端 op-outcome/加载臂真实消费）。
+- **DomainFailure 随行派生**：TransactionError 臂 failure.code 在场 → `TX_<code>`（快照复验未过仍优先 TX_RESTORE_VERIFY_MISMATCH 安全专用码；缺席防御性 TX_FAILED）——22 码闭集随行，词典按实施提示枚举收 TX 域高频 8 码（PROFILE_MANIFEST_UNREADABLE/INVALID、DEP_MISSING_AFTER_ADD、DEP_VERSION_MISMATCH、LOCKFILE_MISSING、LOCK_INTEGRITY_MISMATCH、POST_MUTATION_CONVERGENCE_FAILED、STILL_PRESENT_AFTER_REMOVE；「七条」系斜杠计数 slips，实为 8 码，词典增量以该枚举为上限），加既有 TX_FAILED/TX_RESTORE_VERIFY_MISMATCH，其余 14 码走客户端泛键回退。
+- **长尾哨兵 4 处裁决**：registry :663（pruneCaches 内层 catch 吞转 pruned:false → warning 串）与 npm-integrity :134（atomicWriteFile 重抛后全数被 profile-transaction R2 兜底 catch 收编为 TransactionFailure note）**均不触信封——不迁**；dsh-cli :726/:733 profile 名安全守卫实测**全消费路径不触信封**（add 阶梯 attemptAdd 吞为 RunnerOutcome 文本「永不 throw」、remove 经 makeDshRunner.remove try/catch 收编 rawOutcome、事务侧再转 failure note）——同样不迁，原文保留。
+- **测试**：doctor.test 悬空用例 + 码断言、runtime=null 用例 + 对齐契约（同序同长 + SCREAMING 形态 + 逐键抽查）、residue/布局 unknown 对齐与零 unknown 不发键用例；host-api 422 断言改判 + 默认 500 臂 INTERNAL_ERROR 双用例（Error/非 Error）+ TX 派生重钉（rolled-back → TX_LOCK_INTEGRITY_MISMATCH、manual-repair 复验通过 → TX_ROLLBACK_FAILED）；i18n 抽查 +3 键（INTERNAL_ERROR/REGISTRY_CONFIG_INVALID/TX_LOCK_INTEGRITY_MISMATCH）；mutants +`tx-failure-code-derivation-dropped` +`registry-config-default-code-dropped` +`internal-error-fallback-dropped` +`doctor-finding-code-dropped`（expect 均钉 it 标题）。
+- **范围外挂账**：desktop 面码穿透（1a 起既有）、release-age prose（release-age-wait 码已派生，prose 随 detail 通道）、上游 Config LocalizedText 提案。
