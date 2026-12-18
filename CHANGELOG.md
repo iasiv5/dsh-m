@@ -8,6 +8,14 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 
 ## 中文
 
+### 0.13.2 修复：非 web profile 下设置页社区清单「始终不可用」（issue #107）
+
+- **fix(host-api) #107**：`registry` 响应的社区摘要读路径补传 `profile: profile.name`（与 market / market-ids-exist / installed 三条读路径同款接线）。此前只传 `namespace: 'host'`，profile 落缺省 `WEB_PROFILE` → desktop / tauri / 自定义 `--profile` 名下摘要臂恒读 `cache/web/host/awesome/`，永远读不到 market 臂写入的 `cache/<profile>/host/awesome/`；web 段在该形态下恒冷启动，摘要 waiter 仅 3s、回包即 abort，弱网下另起的整份目录拉取被腰斩、web 段缓存永不落盘 → 设置页「社区目录状态获取超时」且强制刷新不自愈（快网络下表现为首次超时、约 1s 后自愈）。web 宿主 `profile.name === 'web'`，缓存路径与改前逐字节同路；0.9.87 FP3「registry 臂恒不传 profile、desktop 各建各代」取舍作废（`src/core/community.ts` JSDoc 同步注记）。
+- **chore(dev)**（区间覆盖）：`scripts/mutate.mjs` expect 注册期锚定校验——expect 须钉 suite 的 it 标题字面量行（d4ec135 教训机械化，`tests/mutate-core.test.mjs` +4）；AGENTS.md 补版本号口径与 release 前快检两行（retro R2/R3）。
+- **兼容性**：仅 `/dshm` `registry` 响应内 `community` 摘要在非 web profile 下的数据来源变化（由「web 段 / 超时占位」变为「本 profile 段缓存」，与 market 响应同源）；web profile 零变化；无 schema 变化、无新增依赖。回退面：revert 本版本提交 + 版本递增。
+- **测试**：`tests/host-api-profile.test.mjs` 新增 3 例（desktop 接线钉 / web + 自定义 web profile 接线钉 / 真实 `getCommunitySummary` 两段版本互异缓存命中钉，红绿两相零网络）；`scripts/mutants.json` 登记 `registry-summary-profile-dropped`。
+- **实测**：在打包自 `aac2f4b` 的代码状态上：(1) `npm run lint` / `npm run typecheck` 退出码 0；(2) 全量 `npm test` 2692 例 2691 pass / 0 fail / 1 skipped（2026-12-18 当轮取数；该 1 例为机器环境既有跳过；发版提交仅含 CHANGELOG 与版本三处）；(3) `node scripts/mutate.mjs` 整套 38/38 killed。**未验证**：desktop 装机面（报告者已在 Windows 实机以同一行补丁验证 `registry.community` `status: "ready"`；本机 web 宿主属 web profile，不触发该路径）。
+
 ### 0.13.1 新增：registry 双语内容语 + 宿主错误结构化码八语词典 + 模型面/CLI 文案英文缺省（issue #104/#105/#106，ADR-0042）
 
 - **feat(registry) #105**：精选条目增可选 `descriptionEn`（严格 schema 增补可选键，非空 ≤500；`tests/registry.test.mjs` 新增 3 例），34 条精选条目英文描述全部落地（同 60 当量预算；validate 增三查：缺席/超预算/非 ASCII warn）；社区判据改造——`isCommunityEntry` 改显式 `community` 戳，curated 条目携带 `community` 键按未知字段硬拒（`tests/curated-stats.test.mjs` / `tests/registry.test.mjs`）。en 内容语取英文描述、缺席回退中文（market-tab / detail-modal 的 contentLang 门与搜索英文权重为 0.13.0 预制管线，本版零新增接线即生效）。
@@ -302,6 +310,14 @@ The full release history of dsh-m, maintained bilingually: **Chinese first, Engl
 > 0.12.0 之前的条目已归档至 [CHANGELOG.archive.md](CHANGELOG.archive.md)（中文，结构与本文件相同）。
 
 ## English
+
+### 0.13.2 Fixed: community catalog "permanently unavailable" on the settings page under non-web profiles (issue #107)
+
+- **fix(host-api) #107**: the community summary inside the `registry` response now passes `profile: profile.name` (same wiring as the market / market-ids-exist / installed read paths). It previously passed only `namespace: 'host'`, so the profile fell back to `WEB_PROFILE`: under desktop / tauri / custom `--profile` names the summary arm always read `cache/web/host/awesome/` and never saw the `cache/<profile>/host/awesome/` cache written by the market arm. With that segment permanently cold, the summary had to start its own full-catalog fetch, but the summary waiter allows only 3s and the request signal is aborted as soon as the response is written — on slow networks the flight was cut off before the cache could land, so the settings card showed "community catalog status timed out" forever and force-refresh could not heal it (fast networks saw a first-call timeout that self-healed after ~1s). On the web host `profile.name === 'web'`, so the cache path is byte-identical to before; the 0.9.87 FP3 tradeoff ("the registry arm never passes profile; desktop builds its own generation") is retired (JSDoc in `src/core/community.ts` updated).
+- **chore(dev)** (range coverage): `scripts/mutate.mjs` now validates at registration time that each `expect` is anchored in an `it` title line of its suite (the d4ec135 lesson, mechanized; 4 new cases in `tests/mutate-core.test.mjs`); AGENTS.md gains two lines on version-bump policy and the pre-release quick checks (retro R2/R3).
+- **Compatibility**: only the `community` summary inside the `/dshm` `registry` response changes under non-web profiles (source moves from "web segment / timeout placeholder" to "this profile's cache", same source as the market response); zero change on the web profile; no schema changes, no new dependencies. Rollback: revert this release's commits + version bump.
+- **Tests**: 3 new cases in `tests/host-api-profile.test.mjs` (desktop wiring pin / web + custom web profile wiring pin / real `getCommunitySummary` pin that seeds two segments with different versions; zero network in both red and green phases); `registry-summary-profile-dropped` registered in `scripts/mutants.json`.
+- **Verification**: on the code state packaged from `aac2f4b`: (1) `npm run lint` / `npm run typecheck` exit 0; (2) full `npm test` 2692 cases, 2691 pass / 0 fail / 1 skipped (figures taken 2026-12-18; the single skip is a pre-existing machine-environment skip; the release commit contains only CHANGELOG and the three version fields); (3) `node scripts/mutate.mjs` full run 38/38 killed. **Not verified**: the desktop install surface (the reporter verified `registry.community` `status: "ready"` with the same one-line patch on a Windows machine; this machine's web host runs the web profile, which never hits the path).
 
 ### 0.13.1 Added: registry bilingual content language + structured host error codes with eight-locale dictionaries + English-default model-facing/CLI copy (issues #104/#105/#106, ADR-0042)
 
