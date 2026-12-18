@@ -120,7 +120,8 @@ async function main(argv) {
   const results = []
   const restore = (file) => runSync(wt, 'git', ['checkout', '--', file])
   const build = () => runSync(wt, 'npm', ['run', 'build'])
-  const suiteRun = (suite) => runSync(wt, 'node', ['--test', ...suite])
+  // 断网守卫随套件预载（retro 2026-12-18 S2）：与 `npm test` 同口径，变异副本上的红必须来自被破坏的守卫，不得来自外网
+  const suiteRun = (suite) => runSync(wt, 'node', ['--import', './tests/helpers/offline-guard.mjs', '--test', ...suite])
   let aborted = null
   try {
     // 基线：构建一次，再跑每个去重后的套件（未变异）——基线红则整轮中止

@@ -50,9 +50,9 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     }
   }
 
-  it('① 状态文件存在 → execute 透传 lastRestart，render 尾行含 上次重启终态：成功（46.3s）', async () => {
+  it('① 状态文件存在 → 尾行为「Previous restart record」并带记录日期与通道：旧台账不冒充本次结果（成功 46.3s）', async () => {
     const { writeLastRestart } = await import('../lib/core/restart-state.js')
-    await writeLastRestart({ ok: true, via: 'helper', port: 3080, requestChannel: 'host-tool', at: Date.now(), elapsedMs: 46300 })
+    await writeLastRestart({ ok: true, via: 'helper', port: 3080, requestChannel: 'host-tool', at: Date.UTC(2026, 11, 13, 15, 39, 52), elapsedMs: 46300 })
     const tool = await registerRestartWith((port, channel) => {
       assert.equal(port, null)
       assert.equal(channel, 'host-tool')
@@ -62,7 +62,8 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     assert.equal(out.lastRestart.ok, true)
     const lines = tool.output.render(null, out)
     assert.ok(lines[0].text.startsWith('Restart of DSH web requested (via helper).'), lines[0].text)
-    assert.ok(lines[0].text.includes('Last restart outcome: succeeded (46.3s)'), lines[0].text)
+    assert.ok(lines[0].text.includes('Previous restart record: succeeded (46.3s) · recorded 2026-12-13 · via helper (host-tool)'), lines[0].text)
+    assert.ok(!lines[0].text.includes('Last restart outcome'), '旧标签退役：它会让旧台账被读成本次重启的结果')
   })
 
   it('② 状态文件缺失 → 输出与今日逐字节一致（无尾行、无 lastRestart 键）', async () => {
@@ -73,23 +74,30 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     assert.equal(lines[0].text, BASELINE_TEXT)
   })
 
-  it('③ 失败态 → render 尾行含 上次重启终态：失败（原因）', async () => {
+  it('③ 失败态 → 尾行含 失败（原因）+ 记录日期 + 通道', async () => {
     const { writeLastRestart } = await import('../lib/core/restart-state.js')
-    await writeLastRestart({ ok: false, via: 'helper', port: 3080, requestChannel: 'host-tool', at: Date.now(), elapsedMs: 5210, reason: 'port 3081 still held by another process' })
+    await writeLastRestart({ ok: false, via: 'helper', port: 3080, requestChannel: 'host-tool', at: Date.UTC(2026, 11, 13, 15, 39, 52), elapsedMs: 5210, reason: 'port 3081 still held by another process' })
     const tool = await registerRestartWith(() => ({ pid: 1, helperPid: undefined, via: 'helper' }))
     const out = await tool.execute({})
     const lines = tool.output.render(null, out)
-    assert.ok(lines[0].text.includes('Last restart outcome: failed (port 3081 still held by another process)'), lines[0].text)
+    assert.ok(lines[0].text.includes('Previous restart record: failed (port 3081 still held by another process) · recorded 2026-12-13 · via helper (host-tool)'), lines[0].text)
   })
 
   it('④ assumed 成功 → 尾行降级为 成功（假定，无端口可探）不显耗时（R2-2）', async () => {
     const { writeLastRestart } = await import('../lib/core/restart-state.js')
-    await writeLastRestart({ ok: true, via: 'helper', port: null, requestChannel: 'host-tool', at: Date.now(), elapsedMs: 10000, assumed: true })
+    await writeLastRestart({ ok: true, via: 'helper', port: null, requestChannel: 'host-tool', at: Date.UTC(2026, 11, 13, 15, 39, 52), elapsedMs: 10000, assumed: true })
     const tool = await registerRestartWith(() => ({ pid: 1, helperPid: undefined, via: 'helper' }))
     const out = await tool.execute({})
     const lines = tool.output.render(null, out)
-    assert.ok(lines[0].text.includes('Last restart outcome: succeeded (assumed, no port to probe)'), lines[0].text)
+    assert.ok(lines[0].text.includes('Previous restart record: succeeded (assumed, no port to probe) · recorded 2026-12-13 · via helper (host-tool)'), lines[0].text)
     assert.ok(!lines[0].text.includes('10.0s'), 'assumed 不显耗时')
+  })
+
+  it('⑦ describeLastRestart 纯函数：at 缺失/非法 → 省略记录日期；requestChannel 缺席 → 只显 via', async () => {
+    const { describeLastRestart } = await import('../lib/core/restart-state.js')
+    const base = { ok: true, via: 'helper', port: 3080, elapsedMs: 46300 }
+    assert.equal(describeLastRestart({ ...base, at: Number.NaN }), 'Previous restart record: succeeded (46.3s) · via helper')
+    assert.equal(describeLastRestart({ ...base, at: Date.UTC(2026, 0, 2, 1, 2, 3), requestChannel: 'cli' }), 'Previous restart record: succeeded (46.3s) · recorded 2026-01-02 · via helper (cli)')
   })
 
   it('⑤ external 终态 → execute 惰性折叠 journal + foldedAt 回写（F1 修复：外部通道操作记录可见性）', async () => {

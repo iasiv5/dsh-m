@@ -57,7 +57,10 @@ function rawManifestUrl(slug: string): string {
 
 /**
  * jsDelivr 镜像形（@HEAD 与 raw /HEAD/ 同义，默认分支，实测可用）。镜像存在 CDN 缓存滞后
- * （registry default-jsdelivr 同款取舍，可用 purge.jsdelivr.net 手动清缓存），截图属低频变更元数据，可接受。
+ * （registry default-jsdelivr 同款取舍）。取舍三件套：前提——截图属低频变更元数据，缓存周期内
+ * 回旧图的影响可忽略（读码推断，未量化验证）；失效判据——条目改图后 raw 腿已达新图、镜像腿
+ * 超过一个成功缓存周期仍回旧图；影响面——仅 raw 腿抛错后的回退腿（createPrimaryScreenshotReader），
+ * 结果按 raw URL 键缓存。可用 purge.jsdelivr.net 手动清缓存。
  */
 function mirrorManifestUrl(slug: string): string {
   return `https://${MIRROR_HOST}/gh/${slug}@HEAD/${MANIFEST_FILE}`

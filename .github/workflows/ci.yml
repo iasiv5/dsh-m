@@ -32,7 +32,7 @@ jobs:
         env:
           LC_ALL: ja_JP.UTF-8
           LANG: ja_JP.UTF-8
-        run: node --test tests/client-*.test.mjs
+        run: node --import ./tests/helpers/offline-guard.mjs --test tests/client-*.test.mjs
 
       - name: Typecheck
         run: npm run typecheck

@@ -161,7 +161,7 @@ describe('dshm restart --yes 上次重启终态行（issue #51 / ADR-0032）', (
   it('① 状态文件存在 → 输出含 ⏮ 上次重启终态：成功（46.3s）', async () => {
     process.env.DSHM_LAST_RESTART_FILE = join(cacheRoot, 'last-restart.json')
     const { writeLastRestart } = await import('../lib/core/restart-state.js')
-    await writeLastRestart({ ok: true, via: 'helper', port: 3080, requestChannel: 'cli', at: Date.now(), elapsedMs: 46300 })
+    await writeLastRestart({ ok: true, via: 'helper', port: 3080, requestChannel: 'cli', at: Date.UTC(2026, 11, 13, 15, 39, 52), elapsedMs: 46300 })
     const channelCalls = []
     const r = await runCapture(['restart', '--yes'], {
       scheduleRestart: (port, opts) => {
@@ -170,7 +170,7 @@ describe('dshm restart --yes 上次重启终态行（issue #51 / ADR-0032）', (
       },
     })
     assert.equal(r.code, 0)
-    assert.ok(r.text.includes('⏮ Last restart outcome: succeeded (46.3s)'), r.text)
+    assert.ok(r.text.includes('⏮ Previous restart record: succeeded (46.3s) · recorded 2026-12-13 · via helper (cli)'), r.text)
     assert.ok(r.text.includes('✅ Restart requested (via helper)'), r.text)
     assert.deepEqual(channelCalls, [{ port: null, opts: { channel: 'cli' } }])
     // F1 修复：CLI 读终态时惰性折叠外部通道 journal（外部通道操作记录可见性）

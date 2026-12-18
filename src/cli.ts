@@ -26,7 +26,7 @@ import { parseMarketQueryInput, PRIMARY_CATEGORY_LABELS, SEARCH_CORE_DEADLINE_MS
 import { publishedAtParts } from './core/published-at.js'
 import { COMMUNITY_CATEGORY_LABELS } from './core/community.js'
 import { scheduleRestart } from './core/restart.js'
-import { readLastRestart, foldLastRestartIntoJournal } from './core/restart-state.js'
+import { readLastRestart, foldLastRestartIntoJournal, describeLastRestart } from './core/restart-state.js'
 import { upgradeEffectLine } from './core/activation.js'
 import { unsupportedCauseLabel } from './core/upgrade-target.js'
 import { pathToFileURL } from 'node:url'
@@ -497,7 +497,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       // #51/ADR-0032（F1 修复）：惰性折叠外部通道 journal 先于读取——读取态携带 foldedAt（幂等证据）；fail-open（B6 不反噬）。
       await foldLastRestartIntoJournal().catch(() => {})
       const last = await readLastRestart().catch(() => null)
-      if (last) out(`⏮ Last restart outcome: ${last.ok ? (last.assumed ? 'succeeded (assumed, no port to probe)' : `succeeded (${(last.elapsedMs / 1000).toFixed(1)}s)`) : `failed (${last.reason ?? 'unknown reason'})`}`)
+      if (last) out(`⏮ ${describeLastRestart(last)}`)
       out(`✅ Restart requested (via ${res.via}). Refresh the page once the service is back.`)
       return 0
     }

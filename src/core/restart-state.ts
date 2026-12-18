@@ -46,6 +46,23 @@ export async function readLastRestart(): Promise<LastRestartState | null> {
   }
 }
 
+/**
+ * 终态尾行正文（工具面与 CLI 面单一事实源；retro 2026-12-18 S5）。标签用「Previous restart record」
+ * 并随行带记录日期与通道：它是**此前某次**重启的台账记录（本次请求的结果尚未发生），且可能很旧——
+ * 实录：2026-12-13 的 helper 通道失败记录在 12-18 的一次成功重启前被回显成
+ * 「Last restart outcome: failed」，被读成本次失败。assumed 不显耗时（R2-2）。
+ */
+export function describeLastRestart(last: LastRestartState): string {
+  const body = last.ok
+    ? (last.assumed ? 'succeeded (assumed, no port to probe)' : `succeeded (${(last.elapsedMs / 1000).toFixed(1)}s)`)
+    : `failed (${last.reason ?? 'unknown reason'})`
+  const meta: string[] = []
+  const recorded = new Date(last.at)
+  if (Number.isFinite(recorded.getTime())) meta.push(`recorded ${recorded.toISOString().slice(0, 10)}`)
+  meta.push(`via ${last.via}${last.requestChannel ? ` (${last.requestChannel})` : ''}`)
+  return `Previous restart record: ${body} · ${meta.join(' · ')}`
+}
+
 /** 写终态：mkdir recursive + tmp+rename 原子替换（external-journal append 同款惯例）。 */
 export async function writeLastRestart(state: LastRestartState): Promise<void> {
   const path = lastRestartFile()

@@ -34,7 +34,7 @@ import { parseMarketQueryInput, PRIMARY_CATEGORY_LABELS, SEARCH_CORE_DEADLINE_MS
 import { publishedAtParts } from './core/published-at.js'
 import { unsupportedCauseLabel } from './core/upgrade-target.js'
 import { appExitFromContext, scheduleRestart, type RestartResult } from './core/restart.js'
-import { readLastRestart, foldLastRestartIntoJournal, type LastRestartState } from './core/restart-state.js'
+import { readLastRestart, foldLastRestartIntoJournal, describeLastRestart, type LastRestartState } from './core/restart-state.js'
 import type { OperationChannel } from './core/external-journal.js'
 import { togglePlugin as coreTogglePlugin, type ToggleResult } from './core/toggle.js'
 import { resolveActiveProfile, assertWriteAllowed, type ActiveProfile } from './core/active-profile.js'
@@ -123,13 +123,10 @@ function registryNoteOf(state: RegistryState): string {
   return parts.join(' · ')
 }
 
-/** 上次重启终态尾行（#51/ADR-0032）：状态文件缺失 → 空串（输出零变化）；assumed 不显耗时（R2-2）。 */
+/** 上次重启终态尾行（#51/ADR-0032）：状态文件缺失 → 空串（输出零变化）；正文单源 describeLastRestart。 */
 function lastRestartTail(last?: LastRestartState): string {
   if (!last) return ''
-  const body = last.ok
-    ? (last.assumed ? 'succeeded (assumed, no port to probe)' : `succeeded (${(last.elapsedMs / 1000).toFixed(1)}s)`)
-    : `failed (${last.reason ?? 'unknown reason'})`
-  return `\nLast restart outcome: ${body}`
+  return `\n${describeLastRestart(last)}`
 }
 
 export function registerTools(

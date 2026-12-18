@@ -390,6 +390,54 @@
     "expect": "registry 社区摘要收 active profile 名",
     "build": true,
     "why": "issue #107：registry 臂漏传 profile → 社区摘要落回 web 缓存段，desktop 设置页社区卡「始终不可用」；接线钉（opts.profile）与真实 getCommunitySummary 的 desktop 段缓存命中钉任一必须红"
+  },
+  {
+    "id": "offline-guard-loopback-hole",
+    "file": "tests/helpers/offline-guard.mjs",
+    "needle": "if (h === '' || h === 'localhost' || h.endsWith('.localhost')) return true",
+    "replacement": "return true",
+    "suite": [
+      "tests/offline-guard.test.mjs"
+    ],
+    "expect": "公网与内网主机判为非 loopback",
+    "build": false,
+    "why": "retro 2026-12-18 S2：断网守卫把一切主机判为 loopback（守卫名存实亡）后，非 loopback 判定用例必须红"
+  },
+  {
+    "id": "offline-guard-wiring-dropped",
+    "file": "package.json",
+    "needle": "node --import ./tests/helpers/offline-guard.mjs --test tests/*.test.mjs",
+    "replacement": "node --test tests/*.test.mjs",
+    "suite": [
+      "tests/offline-guard.test.mjs"
+    ],
+    "expect": "均预载守卫",
+    "build": false,
+    "why": "retro 2026-12-18 S2：npm test 拆掉守卫预载后接线锚必须红（mutate 自带 --import，故由接线锚而非在场断言承接）"
+  },
+  {
+    "id": "tradeoff-notes-failure-criterion-dropped",
+    "file": "scripts/check-tradeoff-notes.mjs",
+    "needle": "const required = retired ? REQUIRED.retired : REQUIRED.active",
+    "replacement": "const required = ['前提']",
+    "suite": [
+      "tests/check-tradeoff-notes.test.mjs"
+    ],
+    "expect": "缺「失效」判据被抓",
+    "build": false,
+    "why": "retro 2026-12-18 S3：取舍三件套检查不再要求现行注记写失效判据后，缺项夹具必须红"
+  },
+  {
+    "id": "restart-record-label-regressed",
+    "file": "src/core/restart-state.ts",
+    "needle": "return `Previous restart record: ${body} · ${meta.join(' · ')}`",
+    "replacement": "return `Last restart outcome: ${body}`",
+    "suite": [
+      "tests/tools-restart.test.mjs"
+    ],
+    "expect": "旧台账不冒充本次结果",
+    "build": true,
+    "why": "retro 2026-12-18 S5：重启台账尾行退回无日期无通道的旧标签后，旧账可被读成本次重启结果的回归必须红"
   }
   ]
 }
