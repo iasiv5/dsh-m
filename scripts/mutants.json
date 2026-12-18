@@ -84,7 +84,7 @@
     {
       "id": "agents-npm-test-drift",
       "file": "AGENTS.md",
-      "needle": "`npm test` = `npm run lint && node scripts/check-client-imports.mjs && node --test tests/*.test.mjs`",
+      "needle": "`npm test` = `npm run lint && node scripts/check-client-imports.mjs && node --import ./tests/helpers/offline-guard.mjs --test tests/*.test.mjs`",
       "replacement": "`npm test` = `node --test tests/*.test.mjs`",
       "suite": ["tests/doc-script-consistency.test.mjs"],
       "expect": "AGENTS 声明 npm test",
