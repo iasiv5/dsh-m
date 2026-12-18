@@ -378,6 +378,18 @@
     "expect": "悬空 → error finding",
     "build": true,
     "why": "#104 Batch 2（ADR-0042 决策 6）：doctor finding 结构化码被删后，悬空用例的码在场断言必须变红（expect 钉 it 标题，d4ec135 教训）"
+  },
+  {
+    "id": "registry-summary-profile-dropped",
+    "file": "src/core/host-api.ts",
+    "needle": "deadlineAt: Date.now() + 3_000,\n            namespace: 'host',\n            profile: profile.name,",
+    "replacement": "deadlineAt: Date.now() + 3_000,\n            namespace: 'host',",
+    "suite": [
+      "tests/host-api-profile.test.mjs"
+    ],
+    "expect": "registry 社区摘要收 active profile 名",
+    "build": true,
+    "why": "issue #107：registry 臂漏传 profile → 社区摘要落回 web 缓存段，desktop 设置页社区卡「始终不可用」；接线钉（opts.profile）与真实 getCommunitySummary 的 desktop 段缓存命中钉任一必须红"
   }
   ]
 }

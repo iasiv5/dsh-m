@@ -411,6 +411,115 @@ describe('host-api profile 能力表路由（Task 8）', () => {
   })
 })
 
+// ---------- issue #107：registry 社区摘要读路径的 profile 段 ----------
+// 0.9.87 FP3 起 getCommunitySummary 改道 mergedOutcome，registry 臂只传 namespace 'host'，profile 落
+// 缺省 WEB_PROFILE → desktop 下摘要臂恒读 cache/web/host/awesome/，而 market 臂写的是
+// cache/<profile>/host/awesome/。web 段在 desktop 恒冷启动；摘要 waiter 仅 3s、回包即 abort
+// （res close → signal），另起的整份目录拉取被腰斩、缓存永不落盘 → 设置页社区卡「始终不可用」、
+// 强制刷新不自愈。与 installed / market / market-ids-exist 三条读路径同款接线：profile: profile.name。
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { getCommunitySummary as realGetCommunitySummary, _resetCommunityBodyMemoForTests } from '../lib/core/community.js'
+import { _resetMergedMarketForTests } from '../lib/core/merged-market.js'
+
+describe('issue #107：registry 社区摘要读路径消费 active profile（desktop 设置页「始终不可用」回归锚）', () => {
+  const desktopProfile = { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }
+  const aquaProfile = { name: 'aqua', kind: 'web', dir: '/h/profiles/aqua', source: 'host' }
+  const disabledSummary = () => ({
+    enabled: false, status: 'disabled', version: null, checkedAt: null, fetchedAt: null,
+    route: null, acceptedCount: 0, upstreamCount: null, displaced: 0,
+    skippedDirty: 0, skippedSubpathNoNpm: 0, errors: [], warnings: [],
+  })
+  /** 记录型桩：只记 getCommunitySummary 第三参（接线断言面），不触网络。 */
+  function summaryOptsRecorder() {
+    const seen = []
+    return {
+      seen,
+      getCommunitySummary: async (_registry, _cfg, opts) => {
+        seen.push(opts)
+        return disabledSummary()
+      },
+    }
+  }
+  // 跨用例隔离（mergedOutcome L2 代存储 / readCache L1 memo 均为模块级状态）
+  beforeEach(() => {
+    _resetMergedMarketForTests()
+    _resetCommunityBodyMemoForTests()
+  })
+
+  it('desktop：registry 社区摘要收 active profile 名（opts.profile=desktop / namespace=host / force 不连坐）', async () => {
+    const rec = summaryOptsRecorder()
+    const { dispatcher } = setupTrust({
+      trust: () => undefined,
+      profile: desktopProfile,
+      overrides: { getCommunitySummary: rec.getCommunitySummary },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry', force: true } })
+    assert.equal(res.status, 200)
+    assert.equal(rec.seen.length, 1)
+    assert.equal(rec.seen[0].profile, 'desktop', '社区摘要缓存段必须按 active profile 分段（缺省即落回 web 段：issue #107）')
+    assert.equal(rec.seen[0].namespace, 'host')
+    assert.equal(rec.seen[0].force, false, '强制刷新只属精选链，不连坐社区 summary（0.9.11 契约不变）')
+    assert.equal(typeof rec.seen[0].signal?.aborted, 'boolean', '请求 signal 照常透传')
+  })
+
+  it('web 与自定义 web profile：registry 社区摘要 profile 段随 active profile 名（web 宿主与缺省 WEB_PROFILE 同路）', async () => {
+    const cases = [
+      ['缺省 web', undefined, 'web'],
+      ['自定义 web profile', aquaProfile, 'aqua'],
+    ]
+    for (const [label, profile, expected] of cases) {
+      const rec = summaryOptsRecorder()
+      const { dispatcher } = setupTrust({
+        trust: () => undefined,
+        ...(profile ? { profile } : {}),
+        overrides: { getCommunitySummary: rec.getCommunitySummary },
+      })
+      const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry' } })
+      assert.equal(res.status, 200, label)
+      assert.equal(rec.seen.length, 1, label)
+      assert.equal(rec.seen[0].profile, expected, `${label}：profile 段 = active profile 名`)
+      assert.equal(rec.seen[0].namespace, 'host', label)
+    }
+  })
+
+  it('desktop：registry 社区摘要命中 market 臂同段磁盘缓存 cache/<profile>/host/awesome（真实 getCommunitySummary，零网络）', async () => {
+    const fixture = JSON.parse(readFileSync(new URL('./fixtures/community-catalog-sample.json', import.meta.url), 'utf8'))
+    /** 预置一段社区缓存——镜像 market 臂落盘形态（meta.json + catalog-<version>.json，TTL 内）。 */
+    const seedCache = (awesome, version, route, at) => {
+      mkdirSync(awesome, { recursive: true })
+      writeFileSync(join(awesome, `catalog-${version}.json`), JSON.stringify(fixture))
+      writeFileSync(join(awesome, 'meta.json'), JSON.stringify({ version, checkedAt: at, fetchedAt: at, route }))
+      return awesome
+    }
+    // 两段各置一份、版本互异：摘要臂读到哪一段由 version 直言——红相（漏传 → web 段）同样走缓存
+    // 快路径，全程零网络（npmLatest 首腿恒走 npmjs 权威源，env 钉不住探测，故不靠「探测失败」判红）。
+    // 目录形态按 env.cacheRoot：web 恒走旧路径 <root>/host/awesome，非 web 加同名段 <root>/<profile>/host/awesome
+    const fresh = () => new Date(Date.now() - 60_000).toISOString()
+    const webAt = fresh()
+    const webAwesome = seedCache(join(cacheRoot, 'host', 'awesome'), '1.0.0', 'github', webAt)
+    const version = '2026.1217.36412'
+    const desktopAt = fresh()
+    seedCache(join(cacheRoot, 'desktop', 'host', 'awesome'), version, 'jsdelivr', desktopAt)
+    const { dispatcher } = setupTrust({
+      trust: () => undefined,
+      profile: desktopProfile,
+      overrides: { getCommunitySummary: realGetCommunitySummary },
+    })
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry' } })
+    assert.equal(res.status, 200)
+    const community = res.body.community
+    assert.equal(community.status, 'ready', `desktop 段缓存必须被摘要臂读到（实得 ${community.status}: ${JSON.stringify(community.errors)}）`)
+    assert.equal(community.version, version, '必须读到 desktop 段（cache/desktop/host/awesome）那一份；读到 web 段即 issue #107 复现')
+    assert.equal(community.route, 'jsdelivr')
+    assert.equal(community.checkedAt, desktopAt, 'checkedAt 取 desktop 段缓存 meta（本次未探测）')
+    assert.equal(community.upstreamCount, fixture.plugins.length, 'upstreamCount = 目录条目数')
+    assert.ok(community.acceptedCount > 0 && community.acceptedCount <= fixture.plugins.length, `acceptedCount=${community.acceptedCount}`)
+    assert.deepEqual(community.errors, [])
+    // web 段那份原样未动：摘要臂既没读它、也没往它写（红相绿相皆零网络零写入）
+    assert.equal(JSON.parse(readFileSync(join(webAwesome, 'meta.json'), 'utf8')).checkedAt, webAt)
+  })
+})
+
 // ---------- ADR-0026：升级失败信封 failureClass（缺省 target、systemic 显式白名单，评审 F1） ----------
 import { InstallGuardError } from '../lib/core/market-mutation.js'
 import { UpgradePathUnsupportedError } from '../lib/core/upgrade-target.js'

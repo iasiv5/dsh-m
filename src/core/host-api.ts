@@ -631,13 +631,19 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           // TTL/共享 flight；此前 force 连坐会在弱网下把社区卡打成 3s 超时的「不可用」占位
           // （Windows 实机 2026-10-01：点强制刷新 → 社区卡「获取超时」，flight 后台自愈前一直报错）。
           // 0.9.87 FP3：getCommunitySummary 改道 mergedOutcome（L2）——registry 传 snap.loaded
-          // 整体（身份键需要 configuredAddress/fetchedAt）；namespace 'host' + profile 缺省
-          // （WEB_PROFILE）与改道前缓存路径逐字节同路。
+          // 整体（身份键需要 configuredAddress/fetchedAt）；namespace 'host'。
+          // issue #107：profile 段随 active profile 名透传（与 market / market-ids-exist / installed
+          // 三条读路径同款接线）。此前缺省落 WEB_PROFILE 段，desktop 下摘要臂永远读不到 market 臂
+          // 写入的 cache/<profile>/host/awesome/，只能另起整份目录的网络拉取；而摘要 waiter 仅 3s、
+          // 回包即 abort（res close → signal），弱网下 flight 被腰斩、web 段缓存永不落盘 → 设置页
+          // 社区卡「始终不可用」且强制刷新不自愈。web 宿主 profile.name === WEB_PROFILE，缓存路径
+          // 与改道前逐字节同路。
           const community = await d.getCommunitySummary(snap.loaded, cfg(), {
             force: false,
             signal,
             deadlineAt: Date.now() + 3_000,
             namespace: 'host',
+            profile: profile.name,
           })
           payload = { plugins: snap.loaded.registry.plugins, registryState: snap.loaded, community }
           break

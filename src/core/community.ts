@@ -614,8 +614,11 @@ export interface CommunitySummaryOptions {
  * - registry 直接取本次 registry snapshot 的 LoadedRegistry（displaced 与本次响应同代，
  *   不重复加载主清单；内部禁止调用 loadRegistry——单一来源约束）；
  * - namespace/profile 显式透传：缺省 'host'/WEB_PROFILE，与改道前 fetchCommunityCatalog/
- *   awesomeDir 的隐式默认逐字节同路（缓存目录恒 web 段——**自觉取舍**：保 parity 优先于
- *   与 market 臂共享 L2 代，desktop host 下各建各代是接受的成本，勿当「漏传」修复）；
+ *   awesomeDir 的隐式默认逐字节同路（web 宿主缓存路径 parity 不变）。host-api 的 registry 臂
+ *   自 issue #107 起显式传 `profile: profile.name`——与 market 臂同段缓存、同享 L2 代；
+ *   FP3「registry 臂恒不传 profile、desktop 各建各代」的取舍就此作废：该前提下 web 段在 desktop
+ *   恒冷启动，摘要 waiter 仅 3s 且回包即 abort，另起的整份目录拉取被腰斩、缓存永不落盘
+ *   （设置页社区卡「始终不可用」，并非「多一次 build」）；
  * - 3s 是本 waiter 的等待上限（waiter-scoped race）：到点未 materialize → unavailable +
  *   「社区目录状态获取超时」errors，调用方主响应照常；共享 flight 按 30s hard cap 继续；
  * - 数据源 cache-first：fetchCommunityCatalog 的版本缓存 + TTL 保证 registry 刷新无重复网络压力。
