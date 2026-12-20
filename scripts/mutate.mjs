@@ -130,14 +130,17 @@ async function main(argv) {
 
   const results = []
   const restore = (file) => runSync(wt, 'git', ['checkout', '--', file])
-  const build = () => runSync(wt, 'npm', ['run', 'build'])
+  // Windows 兼容：npm 是 .cmd shim，spawnSync 直接执行必败（同 build.mjs 的 tsc 直跑
+  // 注记，issue #108 发版轮 win32 实录）——统一走 process.execPath + npm-cli.js。
+  const npmCli = join(root, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  const build = () => runSync(wt, process.execPath, [npmCli, 'run', 'build'])
   // 断网守卫随套件预载（retro 2026-12-18 S2）：与 `npm test` 同口径，变异副本上的红必须来自被破坏的守卫，不得来自外网
   const suiteRun = (suite) => runSync(wt, 'node', ['--import', './tests/helpers/offline-guard.mjs', '--test', ...suite])
   let aborted = null
   try {
     // 基线：构建一次，再跑每个去重后的套件（未变异）——基线红则整轮中止
     const b0 = build()
-    if (b0.status !== 0) throw new Error(`基线构建失败（exit ${b0.status}）：${(b0.stderr || b0.stdout).slice(-400)}`)
+    if (b0.status !== 0) throw new Error(`基线构建失败（exit ${b0.status}）：${(b0.stderr || b0.stdout || '(no output)').slice(-400)}`)
     const keys = new Set(mutants.map((m) => JSON.stringify(m.suite)))
     for (const key of keys) {
       const suite = JSON.parse(key)
