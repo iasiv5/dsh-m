@@ -156,7 +156,11 @@ async function main(argv) {
         const original = readFileSync(file, 'utf8')
         let rec = { id: m.id, file: m.file, status: null, note: '' }
         try {
-          const mutated = applyMutant(original, m.needle, m.replacement)
+          // CRLF 归一化后再匹配：Windows worktree 检出为 CRLF，含 \n 的 needle 会恒 0 命中
+          // （issue #108 发版轮 win32 实录：racewaiter-earlyreturn-reason-swapped /
+          // registry-summary-profile-dropped 双双 needle-error）。归一化只影响匹配与本次
+          // 写盘，restore 走 git checkout，检出 EOL 不受影响。
+          const mutated = applyMutant(original.replace(/\r\n/g, '\n'), m.needle, m.replacement)
           writeFileSync(file, mutated)
           if (m.build) {
             const b = build()
