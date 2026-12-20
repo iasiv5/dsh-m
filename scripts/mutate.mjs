@@ -115,7 +115,18 @@ async function main(argv) {
   const wt = join(tmp, 'wt')
   const add = runSync(root, 'git', ['worktree', 'add', '--detach', wt, 'HEAD'])
   if (add.status !== 0) throw new Error(`git worktree add 失败：${add.stderr}`)
-  symlinkSync(join(root, 'node_modules'), join(wt, 'node_modules'), 'dir')
+  // Windows 免特权形态：dir symlink 需开发者模式/管理员，EPERM 时回落 junction（免特权，
+  // issue #108 发版轮 win32 实录）。know-how 028 教训：junction 不能留给 git worktree
+  // remove——它会删穿 junction 指向的真身（恢复 = npm ci）。清理由此分两步：先 rmSync 只
+  // 摘链本身（Node rm 对 reparse point 只 unlink 不跟进），再 worktree remove / prune。
+  let linkMode = 'dir'
+  try {
+    symlinkSync(join(root, 'node_modules'), join(wt, 'node_modules'), 'dir')
+  } catch (err) {
+    if (err?.code !== 'EPERM') throw err
+    linkMode = 'junction'
+    symlinkSync(join(root, 'node_modules'), join(wt, 'node_modules'), 'junction')
+  }
 
   const results = []
   const restore = (file) => runSync(wt, 'git', ['checkout', '--', file])
@@ -173,6 +184,7 @@ async function main(argv) {
     }
   } finally {
     if (!keep) {
+      if (linkMode === 'junction') rmSync(join(wt, 'node_modules'), { recursive: true, force: true })
       runSync(root, 'git', ['worktree', 'remove', '--force', wt])
       runSync(root, 'git', ['worktree', 'prune'])
       rmSync(tmp, { recursive: true, force: true })
