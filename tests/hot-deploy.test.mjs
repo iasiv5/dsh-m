@@ -23,12 +23,16 @@ test("① 普通替换：内容到位、mode 保留、nlink=1、sha 双读一致
     const dest = join(dir, "dest.js");
     writeFileSync(src, "NEW");
     writeFileSync(dest, "OLD", { mode: 0o644 });
+    // mode 保留断言取「替换前 dest 的实际 mode」（atomicReplace 的不变量是 chmod 回原
+    // dest mode）：硬编码 0o644 在 win32/NTFS 上恒为 0o666（mode 语义粗粒度，只认写位），
+    // 平台中立写法两侧都测真不变量（issue #108 发版轮 win32 实录）。
+    const oldMode = statSync(dest).mode & 0o777;
     const { wasHardlinked } = atomicReplace(src, dest);
     assert.equal(wasHardlinked, false);
     assert.equal(readFileSync(dest, "utf8"), "NEW");
     assert.equal(sha256(src), sha256(dest));
     assert.equal(statSync(dest).nlink, 1);
-    assert.equal(statSync(dest).mode & 0o777, 0o644);
+    assert.equal(statSync(dest).mode & 0o777, oldMode);
   });
 });
 
@@ -63,14 +67,21 @@ test("③ sha 校验闸：src 与 dest 内容不一致即抛（防半写）", ()
   });
 });
 
-test("④ 符号链接 dest 不受 rename 影响（替换的是目录项，不是 target）", () => {
+test("④ 符号链接 dest 不受 rename 影响（替换的是目录项，不是 target）", (t) => {
   withSandbox((dir) => {
     const src = join(dir, "src.js");
     const target = join(dir, "real.js");
     const dest = join(dir, "link.js");
     writeFileSync(src, "NEW");
     writeFileSync(target, "OLD-TARGET");
-    symlinkSync(target, dest);
+    try {
+      symlinkSync(target, dest);
+    } catch (err) {
+      // 无符号链接权限的环境（Windows 未开开发者模式/非管理员）照仓内先例 skip；
+      // t.skip 不中止执行，须 return 让用例早退（cli-bin-symlink 先例）。
+      if (err?.code === "EPERM") return t.skip("当前环境无符号链接权限（Windows 未开开发者模式/非管理员）");
+      throw err;
+    }
     const { wasHardlinked } = atomicReplace(src, dest);
     // rename 覆盖的是 link.js 这个名字本身 → 变成普通文件；real.js 原样
     assert.equal(wasHardlinked, false);

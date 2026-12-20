@@ -13,10 +13,12 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const probe = (await import(join(here, '..', 'scripts', 'registry-installability.mjs'))).probeNpmInstallability
+// Windows 绝对路径必须转 file:// URL——裸 join 路径在 win32 被当作 scheme 'd:' 拒载
+// （ERR_UNSUPPORTED_ESM_URL_SCHEME，issue #108 发版轮实录）
+const probe = (await import(pathToFileURL(join(here, '..', 'scripts', 'registry-installability.mjs')).href)).probeNpmInstallability
 
 let cleanups = []
 afterEach(() => {
