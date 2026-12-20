@@ -130,10 +130,10 @@ async function main(argv) {
 
   const results = []
   const restore = (file) => runSync(wt, 'git', ['checkout', '--', file])
-  // Windows 兼容：npm 是 .cmd shim，spawnSync 直接执行必败（同 build.mjs 的 tsc 直跑
-  // 注记，issue #108 发版轮 win32 实录）——统一走 process.execPath + npm-cli.js。
-  const npmCli = join(root, 'node_modules', 'npm', 'bin', 'npm-cli.js')
-  const build = () => runSync(wt, process.execPath, [npmCli, 'run', 'build'])
+  // Windows + pnpm hoisted 装树兼容（issue #108 发版轮 win32 实录）：npm 是 .cmd shim
+  // （spawnSync 无 shell 必败）且 pnpm 装树无 node_modules/npm 可直跑——build.mjs 本就是
+  // 独立脚本（自引 esbuild/tsc），用 process.execPath 直跑，三平台一致。
+  const build = () => runSync(wt, process.execPath, [join(wt, 'scripts', 'build.mjs')])
   // 断网守卫随套件预载（retro 2026-12-18 S2）：与 `npm test` 同口径，变异副本上的红必须来自被破坏的守卫，不得来自外网
   const suiteRun = (suite) => runSync(wt, 'node', ['--import', './tests/helpers/offline-guard.mjs', '--test', ...suite])
   let aborted = null
