@@ -438,6 +438,30 @@
     "expect": "旧台账不冒充本次结果",
     "build": true,
     "why": "retro 2026-12-18 S5：重启台账尾行退回无日期无通道的旧标签后，旧账可被读成本次重启结果的回归必须红"
+  },
+  {
+    "id": "undici-dep-restored",
+    "file": "package.json",
+    "needle": "\"yaml\": \"2.9.1\"",
+    "replacement": "\"yaml\": \"2.9.1\",\n    \"undici\": \"8.14.1\"",
+    "suite": [
+      "tests/package-hygiene.test.mjs"
+    ],
+    "expect": "白名单恰为 semver+yaml",
+    "build": true,
+    "why": "issue #108：undici 回流 dependencies 即重新参与 profile 共享槽位竞争（换版 → brandCheck 宿主崩溃）——dependencies 白名单守卫必须变红"
+  },
+  {
+    "id": "httpx-bypass-bundle",
+    "file": "scripts/build.mjs",
+    "needle": "await bundleHttpxVendor()",
+    "replacement": "void 0",
+    "suite": [
+      "tests/package-hygiene.test.mjs"
+    ],
+    "expect": "零裸 undici 模块引用",
+    "build": true,
+    "why": "issue #108：build 跳过 vendor 内联后 lib/core/httpx.js 回落裸 undici 引用（共享槽位换版面重开）——构建产物守卫必须变红"
   }
   ]
 }

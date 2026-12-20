@@ -62,6 +62,42 @@ await build({
   },
 })
 
+// 2.5) host 侧 vendor：undici 内联进 lib/core/httpx.js（issue #108）。
+// profile pnpm（nodeLinker: hoisted）把插件 dependencies 提升进共享树；undici 的精确 pin
+// 会与宿主/邻居插件竞争同一根槽位，换版事务后 request.js 局部重求值重写共享 webidl 模块的
+// is.Request 断言（#state in arg，私有字段随类求值换代），存活中的旧 Request 在 abort 链
+// brandCheck 处失败 → 未捕获异常 → 宿主崩溃（issue #108：五帧栈 undici 8.13.0 逐帧对上 +
+// 等价探针复现）。undici 自 0.13.3 移出 dependencies（devDependencies 供类型与测试），
+// 构建期内联进唯一消费方 httpx 的产物——发布包零 undici 运行时依赖，不再参与任何
+// profile 槽位竞争。守卫与变异登记：tests/package-hygiene.test.mjs + mutants.json
+// （undici-dep-restored / httpx-bypass-bundle）。
+step('esbuild (vendor undici → lib/core/httpx.js)')
+await bundleHttpxVendor()
+
+async function bundleHttpxVendor() {
+  await build({
+    entryPoints: [join(root, 'lib/core/httpx.js')],
+    // 入口与产物同路径（bundle 原地内联）：esbuild 默认拒绝覆写输入文件，显式放行
+    allowOverwrite: true,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'es2022',
+    legalComments: 'none',
+    minify: false,
+    outfile: join(lib, 'core/httpx.js'),
+    banner: {
+      // esbuild ESM 产物内 CJS 互操作：undici（CJS）对 node: 内置模块的 require 会被
+      // 包成 __require 垫片，而 ESM 域内没有裸 require —— 注入 createRequire 补齐
+      // （标准姿势；无此垫片加载即抛 Dynamic require of "node:assert" is not supported）。
+      js: [
+        "import { createRequire as __cjsCreateRequire } from 'node:module'",
+        'const require = __cjsCreateRequire(import.meta.url)',
+      ].join('\n'),
+    },
+  })
+}
+
 // 3) sanity checks
 step('verify')
 for (const f of ['host.js', 'client.js', 'cli.js']) {
