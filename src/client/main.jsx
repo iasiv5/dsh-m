@@ -22,6 +22,7 @@ const { restoreRecords, opAppliesTo, readReconcileNotified, writeReconcileNotifi
 const { getSharedOpsStore, getSharedOpsPump, bindPanelOps, unbindPanelOps, planReconcileActions } = require("./panel-ops.js");
 const { createFavoritesStore } = require("./favorites.js");
 const { hasShellTakeover } = require("./shell-takeover.js");
+const { readPanelOpen, writePanelOpen } = require("./panel-open.js");
 
 // ---------- i18n（ADR-0041：词典在 src/client/dicts/，语言解析在 locale-state.js，main.jsx 仅保留装配） ----------
 const { lookup } = require("./i18n.js");
@@ -945,7 +946,19 @@ class PanelBoundary extends React.Component {
 let portalWarned = false;
 
 function MarketEntry(props) {
-  const [open, setOpen] = useState(false);
+  // 面板打开态会话级恢复（panel-open.js）：自升级/热部署后宿主换装重载 client（0.10.2/0.10.3
+  // 与 2026-12-22 scratch 宿主实测的同一机制），旧树连面板一起卸载、新 client open 初始 false
+  // ——面板消失且升级结果不可见。open 镜像进 sessionStorage：重载后自动重开；用户主动关闭
+  // 即清标记，刷新/新会话不弹开。SSR/无 sessionStorage 环境恒 false（FS_KEY 同款防御）。
+  const sessionStore = typeof window !== "undefined" && window.sessionStorage ? window.sessionStorage : null;
+  const [open, setOpenState] = useState(() => readPanelOpen(sessionStore));
+  const setOpen = useCallback(
+    (next) => {
+      setOpenState(next);
+      writePanelOpen(sessionStore, next);
+    },
+    [sessionStore],
+  );
   useEffect(() => ensureCss(), []);
   useEffect(() => {
     diagnoseShellTakeover();
