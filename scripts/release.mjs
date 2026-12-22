@@ -5,7 +5,7 @@
  *
  * 前置（人工部分）：版本三处已 bump（031）、CHANGELOG 双语顶条已写。全量门禁由本脚本代跑（typecheck + npm test，fail-closed，先于任何远端变更；retro 2026-11-30 第 1 项）。
  * 步骤：lock 三处同步（不一致时自动同步，并要求纳入发版提交）→ 干净树检查 → lint → typecheck + npm test（全量）→ push 预检（fetch + 快进判定）→ tag 重钉 HEAD（幂等）→ check-release 门禁（版本三处/双语顶条/tag=HEAD/发布物断言/实测条目 sha；DSHM_RELEASE=1 时 tag 缺失即失败）
- *       → push main（3 次退避重试）→ push tag（同）→ 打印轮询与 sync 指引（018：绿 ≠ 已上架）。
+ *       → push main（HEAD:main——主检出行为不变，基于 origin/main 的临时 worktree 亦可直跑本脚本；3 次退避重试）→ push tag（同）→ 打印轮询与 sync 指引（018：绿 ≠ 已上架）。
  * 任一步失败 exit 1（push 幂等可重跑；tag 已重钉则按门禁口径处理）。
  */
 import { readFileSync } from 'node:fs'
@@ -70,7 +70,10 @@ try {
 }
 run(`git tag -f v${version}`) // 幂等重钉：发布前多笔增量提交后 tag 始终落最终 HEAD
 run('npm run check-release', 1, { DSHM_RELEASE: '1' }) // 门禁（含 tag=HEAD）；失败直接抛，中止发布
-run('git push origin main', 3)
+// refspec 用 HEAD:main 而非裸 main：推当前 HEAD 到 origin/main，与「哪个分支被检出」无关——
+// 主检出（HEAD=main）行为不变；临时 worktree（任意分支基于 origin/main）直跑时推的是发版提交
+// （2026-12-22 0.13.4 发版实录：worktree 里裸 main 推的是主检出的旧 main，发版提交根本没上去）
+run('git push origin HEAD:main', 3)
 run(`git push origin v${version}`, 3)
 
 console.log(`\n✓ v${version} 已推送。`)

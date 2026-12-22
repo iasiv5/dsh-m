@@ -27,7 +27,7 @@ describe('release.mjs：全量门禁代跑且先于远端变更（retro 2026-11-
     const typecheck = at("execSync('npm run typecheck', ")
     const test = at("execSync('npm test', ")
     const tag = at('run(`git tag -f v')
-    const pushMain = at("run('git push origin main'")
+    const pushMain = at("run('git push origin HEAD:main'")
     assert.ok(lint >= 0 && typecheck >= 0 && test >= 0 && tag >= 0 && pushMain >= 0, '锚点均须存在')
     assert.ok(lint < typecheck, 'lint 先于 typecheck')
     assert.ok(typecheck < test, 'typecheck 先于 npm test')
