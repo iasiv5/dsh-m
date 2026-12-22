@@ -101,5 +101,8 @@
   "dependencies": {
     "semver": "7.8.6",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "@deepseek-ai/cordis": "^4.1.0"
   }
 }
