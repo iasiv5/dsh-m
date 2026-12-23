@@ -10,6 +10,7 @@
  * file:// URL 夹具用 pathToFileURL(真实临时路径) 构造，Windows 本机与 ubuntu CI 双侧可跑。
  * 运行：npm run build && node --test tests/issue72-behavior.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -153,7 +154,7 @@ describe('issue #72：委派复读与行覆盖清理按 file:// 模块路径归�
     const pkgDir = installCustomPathPkg('cc-safety-net')
     const moduleName = pathToFileURL(join(pkgDir, 'dist', 'deepseek-harness', 'index.js')).href
     const { service, calls } = mkService([{ entryId: 'include:cc-safety-net', moduleName, enabled: true, fiberPhase: 'active' }])
-    const res = await togglePlugin('cc-safety-net', false, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('cc-safety-net', false, { scope: makeScope(dir), getService: () => service })
     assert.deepEqual(calls, [['setBundleEnabled', 'cc-safety-net', false]])
     assert.equal(res.applied, 'live')
     assert.equal(res.via, 'delegate')
@@ -163,7 +164,7 @@ describe('issue #72：委派复读与行覆盖清理按 file:// 模块路径归�
     installCustomPathPkg('cc-safety-net')
     const elsewhere = pathToFileURL(join(dir, 'elsewhere', 'index.js')).href
     const { service, calls } = mkService([{ entryId: 'x', moduleName: elsewhere, enabled: false, fiberPhase: null }])
-    const res = await togglePlugin('cc-safety-net', true, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('cc-safety-net', true, { scope: makeScope(dir), getService: () => service })
     assert.equal(calls.some(([op]) => op === 'setPluginEnabled'), false, '包外行不得清理')
     assert.equal(res.applied, 'restart-required')
   })
@@ -171,7 +172,7 @@ describe('issue #72：委派复读与行覆盖清理按 file:// 模块路径归�
   it('名字型行回归：moduleName 精确等于包名 → 仍命中（零漂移）', async () => {
     installCustomPathPkg('cc-safety-net')
     const { service } = mkService([{ entryId: 'x', moduleName: 'cc-safety-net', enabled: true, fiberPhase: 'active' }])
-    const res = await togglePlugin('cc-safety-net', false, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('cc-safety-net', false, { scope: makeScope(dir), getService: () => service })
     assert.equal(res.applied, 'live')
   })
 
@@ -179,7 +180,7 @@ describe('issue #72：委派复读与行覆盖清理按 file:// 模块路径归�
     const pkgDir = installCustomPathPkg('cc-safety-net')
     const inside = pathToFileURL(join(pkgDir, 'index.js')).href
     const { service, calls } = mkService([{ entryId: 'row-1', moduleName: inside, enabled: false, fiberPhase: null }])
-    const res = await togglePlugin('cc-safety-net', true, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('cc-safety-net', true, { scope: makeScope(dir), getService: () => service })
     assert.equal(calls.some(([op, id]) => op === 'setPluginEnabled' && id === 'row-1'), true)
     assert.equal(res.applied, 'live')
   })
@@ -189,7 +190,7 @@ describe('issue #72：委派复读与行覆盖清理按 file:// 模块路径归�
     const url = pathToFileURL(join(pkgDir, 'index.js')).href
     const flipped = url.replace(/^file:\/\/\/([A-Za-z]):/, (_m, d) => `file:///${d === d.toUpperCase() ? d.toLowerCase() : d.toUpperCase()}:`)
     const { service } = mkService([{ entryId: 'x', moduleName: flipped, enabled: true, fiberPhase: 'active' }])
-    const res = await togglePlugin('cc-safety-net', false, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('cc-safety-net', false, { scope: makeScope(dir), getService: () => service })
     assert.equal(res.applied, 'live')
   })
 })
@@ -201,7 +202,7 @@ describe('issue #72：行级降级按 insert id 认领（web/CLI 形态，deskto
     const host = { loader: { entries: () => [
       { id: 'include:k:carrier-row', options: { name: './index.js' }, disabled: false, fiber: { state: 2 }, update: async () => { flipped = true } },
     ] } }
-    const res = await togglePlugin('carrier-pkg', false, { profileDir: dir, loaderHost: host, io: { readFile } })
+    const res = await togglePlugin('carrier-pkg', false, { scope: makeScope(dir), loaderHost: host, io: { readFile } })
     assert.equal(res.applied, 'live')
     assert.equal(flipped, true)
     // 行覆盖落盘在 profile 层 cordis.patch.yml（toggleRowFallback 的编辑目标），非包内补丁；
@@ -217,7 +218,7 @@ describe('issue #72：行级降级按 insert id 认领（web/CLI 形态，deskto
     const host = { loader: { entries: () => [
       { id: 'named-row', options: { name: 'named-pkg' }, disabled: false, fiber: { state: 2 }, update: async () => { flipped = true } },
     ] } }
-    const res = await togglePlugin('named-pkg', false, { profileDir: dir, loaderHost: host, io: { readFile } })
+    const res = await togglePlugin('named-pkg', false, { scope: makeScope(dir), loaderHost: host, io: { readFile } })
     assert.equal(res.applied, 'live')
     assert.equal(flipped, true)
     const patch = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
@@ -314,6 +315,7 @@ packages:
   }
 
   const baseTx = (tdir, runner, extra = {}) => ({ runner: () => runner, profileDir: tdir, retryDelaysMs: [0, 0], ...extra })
+const baseTxScope = (tdir) => makeScope(tdir)
 
   it('声明 dsh.bundle.patch 自定义路径 + 不在 bundles → 无 no-patch-layer 误报', async () => {
     const tdir = makeProfile({
@@ -334,7 +336,7 @@ packages:
     try {
       const r = await runProfileTransaction(
         { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-        baseTx(tdir, runner),
+        baseTx(tdir, runner), baseTxScope(tdir),
       )
       assert.equal(r.status, 'committed')
       assert.equal(r.bundleWarning, undefined)
@@ -362,7 +364,7 @@ packages:
     try {
       const r = await runProfileTransaction(
         { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-        baseTx(tdir, runner),
+        baseTx(tdir, runner), baseTxScope(tdir),
       )
       assert.equal(r.status, 'committed')
       assert.equal(r.bundleWarning, 'no-patch-layer')

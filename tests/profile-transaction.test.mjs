@@ -3,6 +3,7 @@
  * FIFO 互斥、畸形 request、phase-aware INTERNAL_ERROR、renderFailure 契约、原语加固。
  * 运行：npm run build && node --test tests/profile-transaction.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, mkdirSync, rmSync, mkdtempSync, existsSync } from 'node:fs'
@@ -128,7 +129,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.ok, false)
@@ -152,7 +153,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.profileConverged, true)
@@ -183,7 +184,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back', `实际 ${r.status}`)
     assert.equal(r.failure.code, 'POST_MUTATION_CONVERGENCE_FAILED')
@@ -212,7 +213,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair')
     assert.equal(r.snapshotRestoreVerified, true, '字节还原本身成功')
@@ -235,7 +236,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back', `实际 ${r.status}`)
     assert.ok(healCodes(r).includes('ROLLBACK_FALLBACK_REMOVED'))
@@ -259,7 +260,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair', 'remove ok 不等于收敛已证')
     assert.equal(r.snapshotRestoreVerified, true, '字节还原本身成功')
@@ -286,7 +287,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair', 'remove ok 但依赖仍在 ≠ 收敛')
     assert.equal(r.snapshotRestoreVerified, true)
@@ -318,7 +319,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair', `实际 ${r.status}`)
     assert.equal(r.snapshotRestoreVerified, false, '还原未验证必须如实报告')
@@ -337,7 +338,7 @@ describe('install-npm：两阶段不变量', () => {
     const { runner, calls } = mockRunner({})
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rejected')
     assert.equal(r.failure.code, 'SNAPSHOT_FAILED')
@@ -367,7 +368,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner, { warmPackument: async (pkg, signal) => { warmCalls.push({ pkg, signal }) } }),
+      baseTx(dir, runner, { warmPackument: async (pkg, signal) => { warmCalls.push({ pkg, signal }) } }), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
     assert.equal(r.version, '1.2.3')
@@ -401,7 +402,7 @@ describe('install-npm：两阶段不变量', () => {
     const startedAt = Date.now()
     const pending = runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good'), signal: ac.signal },
-      baseTx(dir, runner, { retryDelaysMs: [60_000] }),
+      baseTx(dir, runner, { retryDelaysMs: [60_000] }), makeScope(dir),
     )
     await sleep(80)
     ac.abort()
@@ -424,7 +425,7 @@ describe('install-npm：两阶段不变量', () => {
     const { runner, calls } = mockRunner({ add: [ok('nope')] })
     const ra = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good'), signal: ac.signal },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(ra.status, 'rejected')
     assert.equal(ra.failure.code, 'ABORTED')
@@ -446,7 +447,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const pending = runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good'), signal: ac2.signal },
-      baseTx(dir, runner2),
+      baseTx(dir, runner2), makeScope(dir),
     )
     await sleep(60)
     ac2.abort()
@@ -476,8 +477,8 @@ describe('install-npm：两阶段不变量', () => {
       frozen: [ok('frozen-ok')],
     })
     const [ra, rb] = await Promise.all([
-      runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') }, baseTx(dirA, shared.runner)),
-      runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-b', version: '2.0.0', integrity: sha512('good2') }, baseTx(dirB, shared.runner)),
+      runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') }, baseTx(dirA, shared.runner), makeScope(dirA)),
+      runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-b', version: '2.0.0', integrity: sha512('good2') }, baseTx(dirB, shared.runner), makeScope(dirB)),
     ])
     assert.equal(ra.status, 'rolled-back')
     assert.equal(rb.status, 'rolled-back')
@@ -522,6 +523,7 @@ describe('install-npm：两阶段不变量', () => {
     const ra = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
       { profileDir: dir, runner: () => { throw new Error('factory exploded') } },
+      makeScope(dir),
     )
     assert.equal(ra.status, 'rejected')
     assert.equal(ra.failure.code, 'INTERNAL_ERROR')
@@ -538,7 +540,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const rb = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(rb.status, 'rolled-back')
     assert.equal(rb.failure.code, 'INTERNAL_ERROR')
@@ -578,7 +580,7 @@ describe('install-npm：两阶段不变量', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
     assert.equal(healCodes(r).filter((c) => c === 'B3_LAG_RETRY').length, 1)
@@ -601,7 +603,7 @@ describe('install-npm：构建审批未遂（安全修订 sfind-5dbc…）', () 
       })
       const r = await runProfileTransaction(
         { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-        baseTx(dir, runner),
+        baseTx(dir, runner), makeScope(dir),
       )
       assert.equal(r.status, 'rolled-back')
       assert.equal(r.failure.code, 'BUILD_APPROVAL_REQUIRED')
@@ -627,7 +629,7 @@ describe('install-npm：构建审批未遂（安全修订 sfind-5dbc…）', () 
         retryDelaysMs: [0, 0],
         approvedBuilds: ['node-pty'],
       }
-      await runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') }, deps)
+      await runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') }, deps, makeScope(dir))
       assert.equal(seen.length, 1)
       assert.deepEqual(seen[0], { approvedBuilds: ['node-pty'] })
     } finally {
@@ -648,7 +650,7 @@ describe('install-npm：构建审批未遂（安全修订 sfind-5dbc…）', () 
         profileDir: dir,
         retryDelaysMs: [0, 0],
       }
-      await runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') }, deps)
+      await runProfileTransaction({ kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') }, deps, makeScope(dir))
       assert.equal(seen[0], undefined)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -1026,7 +1028,7 @@ describe('install-github 门', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-github', repo: 'owner/repo', sha: SHA, tag: 'v1.0.0' },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'GITHUB_SPEC_MISMATCH')
@@ -1049,7 +1051,7 @@ describe('install-github 门', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-github', repo: 'owner/repo', sha: SHA, tag: 'v1.2.3' },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'committed', JSON.stringify(r.healActions))
     assert.equal(r.pkg, 'owner-repo')
@@ -1068,7 +1070,7 @@ describe('install-github 门', () => {
     const { runner } = mockRunner({ add: [ok('noop-add')], frozen: [ok('frozen-ok')] })
     const r = await runProfileTransaction(
       { kind: 'install-github', repo: 'owner/repo', sha: SHA },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'GITHUB_SPEC_MISMATCH')
@@ -1085,7 +1087,7 @@ describe('install-github 门', () => {
       const { runner } = mockRunner({ add: [async () => maker[1]()], frozen: [ok('frozen-ok')] })
       const r = await runProfileTransaction(
         { kind: 'install-github', repo: 'owner/repo', sha: SHA2 },
-        baseTx(dir, runner),
+        baseTx(dir, runner), makeScope(dir),
       )
       assert.equal(r.failure.code, 'ADD_FAILED', `class=${maker[0]}`)
       assert.equal(r.status, 'rolled-back', `class=${maker[0]}`)
@@ -1105,7 +1107,7 @@ describe('install-github 门', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-github', repo: 'owner/repo', sha: SHA2 },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'BUILD_APPROVAL_REQUIRED')
@@ -1152,7 +1154,7 @@ describe('uninstall 门', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'uninstall', pkg: 'pkg-a' },
-      baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return true } }),
+      baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return true } }), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'STILL_PRESENT_AFTER_REMOVE')
@@ -1180,7 +1182,7 @@ describe('uninstall 门', () => {
           patchCalls.push([profileDir, pkg])
           return { changed: true, orphanedPatchFiles: [join(dir, 'patches', 'pkg-a.patch')] }
         },
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'committed')
     assert.equal(r.pkg, 'pkg-a')
@@ -1204,7 +1206,7 @@ describe('uninstall 门', () => {
       'pnpm-lock.yaml': lockFile(),
       'pnpm-workspace.yaml': 'packages:\n  - .\n',
     })
-    const r1 = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, depsOf(dir))
+    const r1 = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, depsOf(dir), makeScope(dir))
     assert.equal(r1.status, 'rejected')
     assert.equal(r1.failure.code, 'NOT_INSTALLED')
     // issue #43：缺省回退标签逐字节钉（web）
@@ -1217,7 +1219,7 @@ describe('uninstall 门', () => {
       'pnpm-lock.yaml': lockFile(),
       'pnpm-workspace.yaml': 'packages:\\n  - .\\n',
     })
-    const r1b = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return false }, profileName: 'aqua' }))
+    const r1b = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return false }, profileName: 'aqua' }), makeScope(dir))
     assert.equal(r1b.status, 'rejected')
     assert.equal(r1b.failure.code, 'NOT_INSTALLED')
     assert.equal(r1b.failure.note, 'aqua profile 未安装该插件: pkg-a')
@@ -1226,7 +1228,7 @@ describe('uninstall 门', () => {
     // NOT_DSH_PLUGIN
     dir = uninstallableProfile({ manifestDeps: { 'pkg-a': '1.0.0' } })
     writeFileSync(join(dir, 'node_modules', 'pkg-a', 'package.json'), JSON.stringify({ name: 'pkg-a', version: '1.0.0' }))
-    const r2 = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, depsOf(dir))
+    const r2 = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, depsOf(dir), makeScope(dir))
     assert.equal(r2.status, 'rejected')
     assert.equal(r2.failure.code, 'NOT_DSH_PLUGIN')
     rmSync(dir, { recursive: true, force: true })
@@ -1234,7 +1236,7 @@ describe('uninstall 门', () => {
     // PLUGIN_METADATA_UNREADABLE（元数据非合法 JSON）
     dir = uninstallableProfile({ manifestDeps: { 'pkg-a': '1.0.0' } })
     writeFileSync(join(dir, 'node_modules', 'pkg-a', 'package.json'), '{broken json')
-    const r3 = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, depsOf(dir))
+    const r3 = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, depsOf(dir), makeScope(dir))
     assert.equal(r3.status, 'rejected')
     assert.equal(r3.failure.code, 'PLUGIN_METADATA_UNREADABLE')
 
@@ -1255,7 +1257,7 @@ describe('uninstall 门', () => {
         }],
         frozen: [ok('frozen-ok')],
       })
-      const r = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, baseTx(dir, runner))
+      const r = await runProfileTransaction({ kind: 'uninstall', pkg: 'pkg-a' }, baseTx(dir, runner), makeScope(dir))
       if (name === 'ok') {
         assert.equal(r.status, 'committed', name)
         assert.equal(r.ok, true)
@@ -1282,7 +1284,7 @@ describe('uninstall 门', () => {
       })
       const r = await runProfileTransaction(
         { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-        baseTx(dir, runner),
+        baseTx(dir, runner), makeScope(dir),
       )
       assert.equal(r.failure.code, 'ADD_FAILED', name)
       if (name === 'ok') {
@@ -1315,7 +1317,7 @@ describe('uninstall 门', () => {
     })
     const pending = runProfileTransaction(
       { kind: 'uninstall', pkg: 'pkg-a', signal: ac.signal },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     await sleep(60)
     ac.abort()
@@ -1339,7 +1341,7 @@ describe('uninstall 门', () => {
           writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\npatchedDependencies:\n  pkg-a: patches/a.patch\n')
           throw new Error('strip crashed mid-way')
         },
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back', renderFailure(r))
     assert.equal(r.failure.code, 'INTERNAL_ERROR')
@@ -1368,7 +1370,7 @@ describe('uninstall 门', () => {
           if (flag === false) throw new Error('reenable failed')
           return true
         },
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.ok(healCodes(r).includes('LIVE_REENABLE_FAILED'))
@@ -1409,7 +1411,7 @@ describe('终审复审 R2：回滚内异常不得逃出四态联合', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair', `实际 ${r.status}`)
     assert.equal(r.failure.code, 'ADD_FAILED', '原始失败码保留')
@@ -1430,7 +1432,7 @@ describe('终审复审 R2：回滚内异常不得逃出四态联合', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair')
     assert.ok(r.failure.note.includes('rebuild crashed'))
@@ -1448,7 +1450,7 @@ describe('终审复审 R2：回滚内异常不得逃出四态联合', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'uninstall', pkg: 'pkg-a' },
-      baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return true } }),
+      baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return true } }), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair', `实际 ${r.status}`)
     assert.deepEqual(liveCalls, [['pkg-a', true], ['pkg-a', false]], '回滚异常不阻断 live 反向')
@@ -1469,7 +1471,7 @@ describe('终审复审 R2：回滚内异常不得逃出四态联合', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair')
     assert.ok(r.failure.note.includes('remove crashed'))
@@ -1493,7 +1495,7 @@ describe('终审复审 R2：回滚内异常不得逃出四态联合', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'manual-repair')
     assert.ok(r.failure.note.includes('临时文件写入/同步/关闭失败'), '聚合消息保留')
@@ -1529,7 +1531,7 @@ describe('终审复审 R3：B1/B2 改写后提交前重新验证最终 integrity
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back', `实际 ${r.status} / ${JSON.stringify(r.failure)}`)
     assert.equal(r.failure.code, 'LOCK_INTEGRITY_MISMATCH', '复验失败按 integrity fail-closed')
@@ -1560,7 +1562,7 @@ describe('终审复审 R3：B1/B2 改写后提交前重新验证最终 integrity
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
     assert.equal(r.version, '1.2.3')
@@ -1592,7 +1594,7 @@ describe('终审复审 R4：mutation 后取消不得提交', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good'), signal: ac.signal },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back', `实际 ${r.status}`)
     assert.equal(r.failure.code, 'ABORTED')
@@ -1617,7 +1619,7 @@ describe('终审复审 R4：mutation 后取消不得提交', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'install-github', repo: 'owner/repo', sha: SHA, signal: ac.signal },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'ABORTED')
@@ -1641,7 +1643,7 @@ describe('终审复审 R4：mutation 后取消不得提交', () => {
     })
     const r = await runProfileTransaction(
       { kind: 'uninstall', pkg: 'pkg-a', signal: ac.signal },
-      baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return true } }),
+      baseTx(dir, runner, { setLiveDisabled: async (pkg, flag) => { liveCalls.push([pkg, flag]); return true } }), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'ABORTED')
@@ -1672,7 +1674,7 @@ describe('终审复审 R4：mutation 后取消不得提交', () => {
     }
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good'), signal: ac.signal },
-      baseTx(dir, runner, { warmPackument: warm }),
+      baseTx(dir, runner, { warmPackument: warm }), makeScope(dir),
     )
     assert.equal(r.failure.code, 'ABORTED')
     assert.equal(calls.add.length, 1, '取消后不再重试 add')
@@ -1700,7 +1702,7 @@ describe('终审复审 R4：mutation 后取消不得提交', () => {
     }
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good'), signal: ac.signal },
-      baseTx(dir, runner, { warmPackument: warm, retryDelaysMs: [0] }),
+      baseTx(dir, runner, { warmPackument: warm, retryDelaysMs: [0] }), makeScope(dir),
     )
     assert.equal(r.failure.code, 'ABORTED', 'warm resolve 后复查 signal 仍必须终止')
     assert.equal(calls.add.length, 1, '不得发起下一轮 add')
@@ -1747,7 +1749,7 @@ describe('install-npm：bundle 身份观察（Task 10，只警告不回滚）', 
 
   const runInstall = (runner) => runProfileTransaction(
     { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-    baseTx(dir, runner),
+    baseTx(dir, runner), makeScope(dir),
   )
 
   it('无补丁层且不在 bundles → bundleWarning:no-patch-layer（committed 不回滚）', async () => {
@@ -1887,7 +1889,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
           live.push([pkg, disabled])
           return false
         },
-      },
+      },makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     assert.deepEqual(tx.calls.remove, ['pkg-a'])
@@ -1908,7 +1910,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
         evidence: { source: 'npm', manifestSpec: '9.9.9', resolvedVersion: '9.9.9', integrity: INTEGRITY },
         prior: { kind: 'none' },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.status, 'rejected')
     assert.equal(res.failure.code, 'COMPENSATE_EVIDENCE_MISMATCH')
@@ -1938,7 +1940,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
           live.push([pkg, disabled])
           return false
         },
-      },
+      },makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     assert.deepEqual(tx.calls.remove, ['pkg-a'])
@@ -1959,7 +1961,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
         evidence: { source: 'github', pinnedSpec: `github:o/r#${evidenceSha}`, sha: evidenceSha, lockCommitIdentity: evidenceSha },
         prior: { kind: 'none' },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.status, 'rejected')
     assert.equal(res.failure.code, 'COMPENSATE_EVIDENCE_MISMATCH')
@@ -1979,7 +1981,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
         evidence: { source: 'github', pinnedSpec: `github:o/r#${evidenceSha}`, sha: evidenceSha, lockCommitIdentity: evidenceSha },
         prior: { kind: 'none' },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.status, 'rejected')
     assert.equal(res.failure.code, 'COMPENSATE_EVIDENCE_MISMATCH')
@@ -1998,7 +2000,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
         evidence: { source: 'npm', manifestSpec: '1.0.0', resolvedVersion: '1.0.0', integrity: INTEGRITY_2 },
         prior: { kind: 'none' },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.ok, true, `HEAD 上观测返回带后缀原始串 → integrity 查无 → rejected：${JSON.stringify(res)}`)
     assert.deepEqual(tx.calls.remove, ['pkg-a'])
@@ -2019,7 +2021,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
         evidence: { source: 'npm', manifestSpec: '2.0.0', resolvedVersion: '2.0.0', integrity: INTEGRITY },
         prior: { kind: 'mappingOnly', patchMapping: { workspace: [{ key: 'pkg-a@2.0.0', patchPath: 'patches/pkg-a.patch' }], manifest: [{ key: 'pkg-a@2.0.0', patchPath: 'patches/pkg-a.patch' }] } },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     assert.deepEqual(tx.calls.add, [], 'mappingOnly：runner.add 零调用')
@@ -2058,7 +2060,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
           },
         },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     assert.deepEqual(tx.calls.add, ['pkg-a@^1.0.0'])
@@ -2092,7 +2094,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
           },
         },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.status, 'manual-repair')
     assert.equal(res.failure.code, 'COMPENSATE_RESTORE_FAILED')
@@ -2110,7 +2112,7 @@ describe('M2 Task 3：compensate-install 补偿事务', () => {
         evidence: { source: 'npm', manifestSpec: '2.0.0', resolvedVersion: '2.0.0', integrity: INTEGRITY },
         prior: { kind: 'none' },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.status, 'rolled-back')
     assert.equal(res.snapshotRestoreVerified, true)
@@ -2156,7 +2158,7 @@ describe('B3 registry-aware npmmirror sync（L2，ADR-0012）', () => {
         clearLatestCache: () => {
           clears.push(1)
         },
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
     assert.deepEqual(syncs, ['pkg-a'])
@@ -2195,7 +2197,7 @@ describe('B3 registry-aware npmmirror sync（L2，ADR-0012）', () => {
         clearLatestCache: () => {
           clears.push(1)
         },
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'committed')
     assert.equal(syncs.length, 0, 'registry 字段为 null → 不触发 sync')
@@ -2235,7 +2237,7 @@ describe('B3 缺失依赖优先同步（issue #78）', () => {
         retryDelaysMs: [0],
         syncNpmmirror: async (pkg) => { syncs.push(pkg); return true },
         clearLatestCache: () => {},
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
     assert.deepEqual(syncs, ['dsh-mnemon-source-memory-spaces'])
@@ -2258,7 +2260,7 @@ describe('B3 缺失依赖优先同步（issue #78）', () => {
         retryDelaysMs: [0],
         syncNpmmirror: async (pkg) => { syncs.push(pkg); return pkg !== 'dsh-mnemon-source-memory-spaces' },
         clearLatestCache: () => {},
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
     assert.deepEqual(syncs, ['dsh-mnemon-source-memory-spaces', 'dsh-mnemon'])
@@ -2280,7 +2282,7 @@ describe('B3 缺失依赖优先同步（issue #78）', () => {
         retryDelaysMs: [0],
         syncNpmmirror: async (pkg) => { syncs.push(pkg); return true },
         clearLatestCache: () => {},
-      }),
+      }), makeScope(dir),
     )
     assert.equal(r.status, 'committed')
     assert.deepEqual(syncs, ['dsh-mnemon'])
@@ -2321,7 +2323,7 @@ describe('B3 kill switch 集成（评审 R1-6，ADR-0012）', () => {
           clearLatestCache: () => {
             clears.push(1)
           },
-        }),
+        }), makeScope(dir),
       )
       assert.equal(r.status, 'committed', `heals=${JSON.stringify(r.healActions)}`)
       assert.ok(!healCodes(r).includes('B3_NPMMIRROR_SYNC'), 'kill switch 下不产生 sync heal')
@@ -2379,6 +2381,7 @@ describe('补丁映射 YAML 引号宽容与重复键根治（0.9.94 D9）', () =
     const res = await runProfileTransaction(
       compensateRequest(mappingOnlyPrior([{ key: 'scoped@1.0.0', patchPath: 'patches/a.patch' }])),
       { runner: () => tx.runner, profileDir: dir },
+      makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     const ws = readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8')
@@ -2394,6 +2397,7 @@ describe('补丁映射 YAML 引号宽容与重复键根治（0.9.94 D9）', () =
     const res = await runProfileTransaction(
       compensateRequest(mappingOnlyPrior([{ key: 'other@1.0.0', patchPath: 'patches/other.patch' }])),
       { runner: () => tx.runner, profileDir: dir },
+      makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     const ws = readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8')
@@ -2431,7 +2435,7 @@ describe('补丁映射 YAML 引号宽容与重复键根治（0.9.94 D9）', () =
           },
         },
       },
-      { runner: () => tx.runner, profileDir: dir },
+      { runner: () => tx.runner, profileDir: dir },makeScope(dir),
     )
     assert.equal(res.ok, true, JSON.stringify(res))
     assert.deepEqual(tx.calls.add, ['pkg-a@^1.0.0'])
@@ -2447,6 +2451,7 @@ describe('补丁映射 YAML 引号宽容与重复键根治（0.9.94 D9）', () =
     const res = await runProfileTransaction(
       compensateRequest(mappingOnlyPrior([{ key: 'scoped@1.0.0', patchPath: 'patches/a.patch' }])),
       { runner: () => tx.runner, profileDir: dir },
+      makeScope(dir),
     )
     assert.equal(res.status, 'manual-repair', JSON.stringify(res))
     assert.equal(res.failure.code, 'COMPENSATE_RESTORE_FAILED')
@@ -2460,6 +2465,7 @@ describe('补丁映射 YAML 引号宽容与重复键根治（0.9.94 D9）', () =
     const res = await runProfileTransaction(
       compensateRequest(mappingOnlyPrior([{ key: 'scoped@1.0.0', patchPath: 'patches/a.patch' }])),
       { runner: () => tx.runner, profileDir: dir },
+      makeScope(dir),
     )
     assert.equal(res.status, 'manual-repair', JSON.stringify(res))
     assert.equal(res.failure.code, 'COMPENSATE_RESTORE_FAILED', `不应 INTERNAL_ERROR：${JSON.stringify(res.failure)}`)
@@ -2514,7 +2520,7 @@ importers:
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'committed', `实际 ${r.status} failure=${JSON.stringify(r.failure)}`)
     assert.ok(healCodes(r).includes('GENERATION_PROJECTION_ACCEPTED'), `heals=${healCodes(r)}`)
@@ -2535,7 +2541,7 @@ importers:
     })
     const r = await runProfileTransaction(
       { kind: 'install-npm', pkg: 'pkg-a', version: '1.2.3', integrity: sha512('good') },
-      baseTx(dir, runner),
+      baseTx(dir, runner), makeScope(dir),
     )
     assert.equal(r.status, 'rolled-back')
     assert.equal(r.failure.code, 'LOCK_INTEGRITY_MISMATCH')
@@ -2551,12 +2557,13 @@ describe('ADR-0030：runner 工厂第二参 profileName（issue #39）', () => {
       await runProfileTransaction(
         { kind: 'uninstall', pkg: 'pkg-a' },
         { profileDir: dir, profileName: 'aqua', runner: (profileDir2, profileName) => { factories.push([profileDir2, profileName]); return runner } },
+        makeScope(dir),
       )
     } catch { /* uninstall validate 可能拒绝——工厂已在 validate 前构造 */ }
     assert.deepEqual(factories[0], [dir, 'aqua'])
   })
 
-  it('不传 profileName → 工厂第二参 undefined（旧单参注入兼容）', async () => {
+  it("不传 profileName → 工厂第二参 = scope.profile.name（T4：scope 单源兜底 web）", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dshm-txname-'))
     const factories = []
     const { runner } = mockRunner()
@@ -2564,8 +2571,9 @@ describe('ADR-0030：runner 工厂第二参 profileName（issue #39）', () => {
       await runProfileTransaction(
         { kind: 'uninstall', pkg: 'pkg-a' },
         { profileDir: dir, runner: (profileDir2, profileName) => { factories.push([profileDir2, profileName]); return runner } },
+        makeScope(dir),
       )
     } catch { /* 同上 */ }
-    assert.deepEqual(factories[0], [dir, undefined])
+    assert.deepEqual(factories[0], [dir, 'web'])
   })
 })

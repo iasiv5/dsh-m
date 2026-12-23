@@ -352,7 +352,7 @@ export function registerTools(
         assertWriteAllowed(profile, 'install')
         // 0.9.8：补传服务解析 deps（此前漏传 → desktop 安装恒 no-manager，实机 2026-10-01）
         // issue #41：approvedBuilds 条件展开（空数组视为缺省，与 core :515 同构）——不传时 opts 形态零漂移
-        return cloneJson(await m.desktopInstall(id, cfg, { version, forceIncompatible: force, namespace: 'host', profile: profile.name, profileDir: profile.dir, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { getService: getService as never, ensureService: ensureService as never }))
+        return cloneJson(await m.desktopInstall(id, cfg, { version, forceIncompatible: force, scope: { profile, namespace: 'host' }, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { getService: getService as never, ensureService: ensureService as never }))
       }
       if (profile.kind !== 'web') return desktopInstallArm()
       // ADR-0034（issue #65）：web 执行能力门——spawn 残局委派 desktop ops / 结构化拒绝（进事务前）
@@ -360,10 +360,8 @@ export function registerTools(
       if (route.route === 'refuse') throw route.error
       if (route.route === 'delegate') return desktopInstallArm()
       try {
-        // ADR-0030：web 分支补 profileDir/profileName（此前缺省落 webProfileDir()——issue #39 写路径错配）
         // 安全修订 sfind-5dbc…：web 路径同样消费 approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）
-        // web 梯 profile 漏传修复：opts.profile 与 desktop 臂同键（resolveRegistryEntry 读侧缓存按 profile 分段）
-        return cloneJson(await m.installFromRegistry(id, cfg, { version, forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
+        return cloneJson(await m.installFromRegistry(id, cfg, { version, forceIncompatible: force, scope: { profile, namespace: 'host' }, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }))
       } catch (err) {
         if (err instanceof InstallGuardError) {
           // 结构化 error result（M2 Task 3 ㉑-㉜）：不渲染「已安装」，无 force 通道；restartSafe 随结果携带
@@ -405,9 +403,9 @@ export function registerTools(
       // 0.9.0：desktop → 官方管理器委派（服务缺席结构化拒绝）；web → 既有委派/降级
       if (profile.kind !== 'web') {
         assertWriteAllowed(profile, 'set-enabled')
-        return cloneJson(await m.desktopToggle(target, args.enabled, { getService: getService as never, ensureService: ensureService as never, profileDir: profile.dir, profileName: profile.name, channel: 'host-tool' }))
+        return cloneJson(await m.desktopToggle(target, args.enabled, { getService: getService as never, ensureService: ensureService as never, scope: { profile, namespace: 'host' }, channel: 'host-tool' }))
       }
-      return cloneJson(await toggle(target, args.enabled, { getService: getService as never, channel: 'host-tool', profileDir: profile.dir, profileName: profile.name }))
+      return cloneJson(await toggle(target, args.enabled, { getService: getService as never, channel: 'host-tool', scope: { profile, namespace: 'host' } }))
     },
   }), () => sessionToolsEnabled(cfg))
 
@@ -436,14 +434,14 @@ export function registerTools(
       assertWriteAllowed(profile, 'uninstall')
       const desktopUninstallArm = async () => {
         // 0.9.8：desktop → 官方管理器 removeBundle（dsh-market 同策略；此前该工具在 desktop 走 web 事务必然错位）
-        return cloneJson(await m.desktopUninstall(target, { getService: getService as never, ensureService: ensureService as never, profileDir: profile.dir, channel: 'host-tool' }))
+        return cloneJson(await m.desktopUninstall(target, { getService: getService as never, ensureService: ensureService as never, scope: { profile, namespace: 'host' }, channel: 'host-tool' }))
       }
       if (profile.kind !== 'web') return desktopUninstallArm()
       // ADR-0034（issue #65）：web 执行能力门
       const route = await routeGate({ getService: getService as never, ensureService: ensureService as never, op: 'uninstall' })
       if (route.route === 'refuse') throw route.error
       if (route.route === 'delegate') return desktopUninstallArm()
-      return cloneJson(await m.uninstallPlugin(target, cfg, { namespace: 'host', channel: 'host-tool' }, { profileDir: profile.dir, profileName: profile.name }))
+      return cloneJson(await m.uninstallPlugin(target, cfg, { scope: { profile, namespace: 'host' }, channel: 'host-tool' }))
     },
   }), () => sessionToolsEnabled(cfg))
 
@@ -479,7 +477,7 @@ export function registerTools(
       const desktopUpgradeArm = async () => {
         // 0.9.8：desktop → 官方管理器覆盖安装（dsh-market 同策略；此前该工具在 desktop 走 web 事务必然错位）
         // issue #41：approvedBuilds 条件展开（空数组视为缺省，与 core :515 同构）——不传时 opts 形态零漂移
-        return cloneJson(await m.desktopUpgrade(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, profileDir: profile.dir, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { getService: getService as never, ensureService: ensureService as never }))
+        return cloneJson(await m.desktopUpgrade(target, cfg, { forceIncompatible: force, scope: { profile, namespace: 'host' }, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { getService: getService as never, ensureService: ensureService as never }))
       }
       if (profile.kind !== 'web') return desktopUpgradeArm()
       // ADR-0034（issue #65）：web 执行能力门
@@ -488,8 +486,7 @@ export function registerTools(
       if (route.route === 'delegate') return desktopUpgradeArm()
       try {
         // 安全修订 sfind-5dbc…：web 路径同样消费 approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）
-        // web 梯 profile 漏传修复：opts.profile 与 desktop 臂同键（resolveUpgradeTarget 梯读侧缓存按 profile 分段）
-        return cloneJson(await m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
+        return cloneJson(await m.upgradePlugin(target, cfg, { forceIncompatible: force, scope: { profile, namespace: 'host' }, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }))
       } catch (err) {
         if (err instanceof InstallGuardError) {
           return { ok: false, guard: true, message: err.message, ...err.toWire() }

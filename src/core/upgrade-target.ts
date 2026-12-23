@@ -156,7 +156,7 @@ export interface UpgradeTargetDeps {
  * registryUsable 门 → 主清单 matchInstalledByEntry → 物化合并市场 lookupInstalledAll
  * （含 displaced 让位条目；reject 窄 catch 吞为 miss）→ 合成兜底 / unsupported。
  * profile 透传逐点复刻现行两梯（mergedOutcome 的 profile 必传且无内部缺省，错传将使
- * 社区物化代缓存段错位）：mergedOutcome 传 `opts.profile ?? WEB_PROFILE`；
+ * 社区物化代缓存段错位）：mergedOutcome 传 `opts.scope.profile.name`（T3b 收必填 scope）；
  * communityTask / loadRegistry 传 raw `opts.profile`（二者内部自缺省）。
  * issue #76/ADR-0038：unsupported 判定提前到 registry 加载之前——名单外本地 spec 不触网、
  * 不发起任何请求，直接结构化拒绝（message 模板与尾臂逐字同形）；名单内继续既有编排序。

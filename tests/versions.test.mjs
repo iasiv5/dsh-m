@@ -343,7 +343,7 @@ describe('listInstalledWithMeta 预算集成（request-scoped ≤25）', () => {
         frozenInstall: async () => ({ class: 'ok', output: '' }),
         rebuildInstall: async () => ({ class: 'ok', output: '' }),
       }
-      const res = await installFromRegistry('p', {}, {}, {
+      const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
         loadRegistry: async () => ({
           configuredAddress: '', activeAddress: null, source: 'default-raw', status: 'ready',
           isDefault: true, stale: false, fetchedAt: null, errors: [], count: 1,

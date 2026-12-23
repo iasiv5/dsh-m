@@ -281,7 +281,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(up.body.fromVersion, '1.0.0')
     assert.equal(calls.desktopUpgrade.length, 1)
     assert.equal(calls.desktopUpgrade[0].pkg, 'pkg-x')
-    assert.equal(calls.desktopUpgrade[0].opts.profileDir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUpgrade[0].opts.scope.profile.dir, '/d/profiles/desktop', 'desktop 委派读 scope 单源（T4）')
     assert.equal(calls.upgrade.length, 0, 'web 事务不得被触达')
 
     const un = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'uninstall', pkg: 'pkg-y' } })
@@ -289,7 +289,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(un.body.via, 'desktop-manager')
     assert.equal(calls.desktopUninstall.length, 1)
     assert.equal(calls.desktopUninstall[0].pkg, 'pkg-y')
-    assert.equal(calls.desktopUninstall[0].deps.profileDir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUninstall[0].deps.scope.profile.dir, '/d/profiles/desktop', 'desktop 卸载读 scope 单源（T4）')
     assert.equal(calls.uninstall.length, 0, 'web 事务不得被触达')
 
     const su = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
@@ -299,6 +299,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(calls.desktopSelfUpgrade.length, 1, 'self-upgrade 走 D3 desktopSelfUpgradeViaTarball(dsh-m)')
     assert.equal(calls.desktopSelfUpgrade[0].pkg, 'dsh-m')
     assert.equal(calls.desktopSelfUpgrade[0].currentVersion, '0.0.0-test')
+    assert.equal(calls.desktopSelfUpgrade[0].opts.scope.profile.dir, '/d/profiles/desktop', 'D3 账实复读 dir = scope 单源（T4）')
     assert.equal(calls.desktopInstall.length, 0, '不再走 desktopInstall（0.2.1 守卫必拦路径已弃）')
     assert.equal(calls.selfUpgrade.length, 0, 'web 事务不得被触达')
   })
@@ -346,17 +347,18 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(res.status, 200)
     assert.equal(res.body.via, 'desktop-manager')
     assert.equal(calls.desktopInstall.length, 1)
-    assert.equal(calls.desktopInstall[0].opts.profile, 'desktop')
+    assert.equal(calls.desktopInstall[0].opts.scope.profile.name, 'desktop')
+    assert.equal(calls.desktopInstall[0].opts.scope.profile.dir, '/d/profiles/desktop', 'desktop 安装读 scope 单源（T4）')
   })
 
-  it('desktop：set-enabled 路由到 desktopToggle（携带 profileDir）', async () => {
+  it('desktop：set-enabled 路由到 desktopToggle（scope 单源，T4）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: desktopProfile })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'pkg-d', enabled: false } })
     assert.equal(res.status, 200)
     assert.equal(res.body.via, 'delegate')
     assert.equal(calls.desktopToggle.length, 1)
-    assert.equal(calls.desktopToggle[0].opts.profileDir, '/d/profiles/desktop')
-    assert.equal(calls.desktopToggle[0].opts.profileName, 'desktop')
+    assert.equal(calls.desktopToggle[0].opts.scope.profile.dir, '/d/profiles/desktop')
+    assert.equal(calls.desktopToggle[0].opts.scope.profile.name, 'desktop')
     assert.equal(calls.toggle.length, 0, 'web toggle 不得被触达')
   })
 
@@ -643,64 +645,63 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
 describe('ADR-0030（issue #39）：web kind 自定义名写分支接线（读写同一 dir 权威）', () => {
   const aquaProfile = { name: 'aqua', kind: 'web', dir: '/h/profiles/aqua', source: 'host' }
 
-  it('install / upgrade / uninstall / self-upgrade → 事务入口收 profileDir + profileName', async () => {
+  it('install / upgrade / uninstall / self-upgrade → 事务入口 opts.scope 收 dir + name（T4 scope 单源）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const ins = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-w' } })
     assert.equal(ins.status, 200)
-    assert.equal(calls.install[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.install[0].deps.profileName, 'aqua')
+    assert.equal(calls.install[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.install[0].opts.scope.profile.name, 'aqua')
 
     const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-w' } })
     assert.equal(up.status, 200)
-    assert.equal(calls.upgrade[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.upgrade[0].deps.profileName, 'aqua')
+    assert.equal(calls.upgrade[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.upgrade[0].opts.scope.profile.name, 'aqua')
 
     const un = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'uninstall', pkg: 'pkg-w2' } })
     assert.equal(un.status, 200)
-    assert.equal(calls.uninstall[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.uninstall[0].deps.profileName, 'aqua')
+    assert.equal(calls.uninstall[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.uninstall[0].opts.scope.profile.name, 'aqua')
 
     const su = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
     assert.equal(su.status, 200)
-    assert.equal(calls.selfUpgrade[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.selfUpgrade[0].deps.profileName, 'aqua')
+    assert.equal(calls.selfUpgrade[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.selfUpgrade[0].opts.scope.profile.name, 'aqua')
   })
 
   it('install / upgrade web 臂 opts 收 profile 名（web 梯 profile 漏传修复：registry/社区缓存按 profile 分段）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const ins = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-w' } })
     assert.equal(ins.status, 200)
-    assert.equal(calls.install[0].opts.profile, 'aqua', 'installFromRegistry opts.profile 与 desktop 臂同键同形态（resolveRegistryEntry 读侧缓存分段）')
-    assert.equal(calls.install[0].deps.profileName, 'aqua', 'deps 原样不动（写路径目录权威）')
+    assert.equal(calls.install[0].opts.scope.profile.name, 'aqua', 'installFromRegistry opts.scope 单源（T4：registry 读侧缓存分段）')
 
     const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-w' } })
     assert.equal(up.status, 200)
-    assert.equal(calls.upgrade[0].opts.profile, 'aqua', 'upgradePlugin opts.profile 同透传（resolveUpgradeTarget 梯）')
-    assert.equal(calls.upgrade[0].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(calls.upgrade[0].opts.scope.profile.name, 'aqua', 'upgradePlugin opts.scope 同透传（T4）')
   })
 
-  it('set-enabled → togglePlugin 收 profileDir+profileName（issue #43 标签透传）', async () => {
+  it('set-enabled → togglePlugin deps.scope 收 dir+name（issue #43 标签透传，T4 scope 单源）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'pkg-w3', enabled: true } })
     assert.equal(res.status, 200)
-    assert.equal(calls.toggle[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.toggle[0].deps.profileName, 'aqua')
+    assert.equal(calls.toggle[0].deps.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.toggle[0].deps.scope.profile.name, 'aqua')
   })
 
-  it('desktop 分支零改动锚：既有 desktop 传参断言保持原值', async () => {
+  it('desktop 分支零改动锚：desktop 委派 scope 值保持原值（T4 scope 化后 dir/name 同值）', async () => {
     const desktopProfile = { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: desktopProfile })
     const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-x' } })
     assert.equal(up.status, 200)
-    assert.equal(calls.desktopUpgrade[0].opts.profileDir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUpgrade[0].opts.scope.profile.dir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUpgrade[0].opts.scope.profile.name, 'desktop')
     assert.equal(calls.upgrade.length, 0, 'web 事务不得被触达')
   })
 })
 
-describe('ADR-0030 源结构锚：host-api web 写分支接线计数（计划 T6.3 终值 13；ADR-0043 T3a 读侧 3 处迁 scope 后 10，T5 flip 退役）', () => {
-  it("src/core/host-api.ts 中 'profileDir: profile.dir' 出现次数 = 10（出现次数语义，非行数）", () => {
+describe('ADR-0030 源结构锚：host-api web 写分支接线计数（计划 T6.3 终值 13；ADR-0043 T4 写臂 scope 化后归零，T5 flip 退役换 purity 反向锚）', () => {
+  it("src/core/host-api.ts 中 'profileDir: profile.dir' 出现次数 = 0（出现次数语义，非行数）", () => {
     const src = readFileSync(new URL('../src/core/host-api.ts', import.meta.url), 'utf8')
-    assert.equal(src.split('profileDir: profile.dir').length - 1, 10, 'desktop 委派 4 + web 写 deps 6（T3a 读侧 3 处迁 scope：market/installed/installedUpdates；existingMarketIds 原无 profileDir 键）')
+    assert.equal(src.split('profileDir: profile.dir').length - 1, 0, 'T4 起 desktop 委派与 web 写 deps 全部读 scope 单源，profileDir: profile.dir 形态归零')
   })
 })
 

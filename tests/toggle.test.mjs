@@ -11,6 +11,7 @@
  * fixture：临时 profile 目录 + 手写脱敏样本。
  * 运行：npm run build && node --test tests/toggle.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -76,35 +77,35 @@ function _serviceStub(rows, calls = []) {
 describe('togglePlugin：保护门与在装判定', () => {
   it('dsh-m 自身 → protected（空 profile 也先于 not-installed）', async () => {
     await assert.rejects(
-      () => togglePlugin('dsh-m', false, { profileDir: dir }),
+      () => togglePlugin('dsh-m', false, { scope: makeScope(dir) }),
       (err) => err instanceof ToggleError && err.code === 'protected',
     )
   })
 
   it('官方命脉包 → protected', async () => {
     await assert.rejects(
-      () => togglePlugin('@deepseek-ai/dsh-hmr', false, { profileDir: dir }),
+      () => togglePlugin('@deepseek-ai/dsh-hmr', false, { scope: makeScope(dir) }),
       (err) => err instanceof ToggleError && err.code === 'protected',
     )
   })
 
   it('未安装 → not-installed', async () => {
     await assert.rejects(
-      () => togglePlugin('ghost-pkg', false, { profileDir: dir }),
+      () => togglePlugin('ghost-pkg', false, { scope: makeScope(dir) }),
       (err) => err instanceof ToggleError && err.code === 'not-installed',
     )
   })
 
-  it('未安装 + profileName → 报错标签携带实际 profile 名（issue #43）', async () => {
+  it('scope.profile.name=aqua → 报错标签携带实际 profile 名（issue #43 承接 T4）', async () => {
     await assert.rejects(
-      () => togglePlugin('ghost-pkg', false, { profileDir: dir, profileName: 'aqua' }),
+      () => togglePlugin('ghost-pkg', false, { scope: makeScope(dir, { profile: 'aqua' }) }),
       (err) => err instanceof ToggleError && err.code === 'not-installed' && err.message === 'aqua profile 未安装该插件: ghost-pkg',
     )
   })
 
-  it('未安装 + 不传 profileName → 报错逐字节为 web 文案（issue #43 缺省零漂移）', async () => {
+  it('显式 web scope → 报错文案与旧缺省逐字节同（issue #43 承接 ADR-0043 T4：缺省已删，显式 web 同文案）', async () => {
     await assert.rejects(
-      () => togglePlugin('ghost-pkg', false, { profileDir: dir }),
+      () => togglePlugin('ghost-pkg', false, { scope: makeScope(dir, { profile: 'web' }) }),
       (err) => err instanceof ToggleError && err.code === 'not-installed' && err.message === 'web profile 未安装该插件: ghost-pkg',
     )
   })
@@ -139,7 +140,7 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     const { service, calls } = mkService([
       { entryId: 'demo-row', moduleName: 'demo-pkg', enabled: true, fiberPhase: 'active' },
     ])
-    const res = await togglePlugin('demo-pkg', false, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('demo-pkg', false, { scope: makeScope(dir), getService: () => service })
     assert.deepEqual(calls, [['setBundleEnabled', 'demo-pkg', false]])
     assert.deepEqual(res, { pkg: 'demo-pkg', enabled: false, applied: 'live', via: 'delegate', warnings: [] })
   })
@@ -149,7 +150,7 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     const { service, calls } = mkService([
       { entryId: 'demo-row', moduleName: 'demo-pkg', enabled: false, fiberPhase: null },
     ])
-    const res = await togglePlugin('demo-pkg', true, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('demo-pkg', true, { scope: makeScope(dir), getService: () => service })
     assert.deepEqual(calls, [
       ['setPluginEnabled', 'demo-row', true],
       ['setBundleEnabled', 'demo-pkg', true],
@@ -163,7 +164,7 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     const { service, calls } = mkService([
       { entryId: 'locked', moduleName: 'demo-pkg', enabled: false, readOnlyReason: 'management-required' },
     ])
-    const res = await togglePlugin('demo-pkg', true, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('demo-pkg', true, { scope: makeScope(dir), getService: () => service })
     assert.equal(calls.some(([op]) => op === 'setPluginEnabled'), false, 'readOnly 行不清理')
     assert.deepEqual(calls[0], ['setBundleEnabled', 'demo-pkg', true])
     // readOnly 行清不掉 → 复读 running=false ≠ enabled=true → 诚实上报 restart-required
@@ -176,7 +177,7 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
       [{ entryId: 'demo-row', moduleName: 'demo-pkg', enabled: true, fiberPhase: 'active' }],
       { bundleApplication: 'restart-required' },
     )
-    const res = await togglePlugin('demo-pkg', false, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('demo-pkg', false, { scope: makeScope(dir), getService: () => service })
     assert.equal(res.applied, 'restart-required')
     assert.equal(res.via, 'delegate')
   })
@@ -186,7 +187,7 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     const { service, calls } = mkService([
       { entryId: 'demo-seam', moduleName: 'demo-multi', enabled: true, fiberPhase: 'active' },
     ])
-    const res = await togglePlugin('demo-multi', false, { profileDir: dir, getService: () => service })
+    const res = await togglePlugin('demo-multi', false, { scope: makeScope(dir), getService: () => service })
     assert.deepEqual(calls, [['setBundleEnabled', 'demo-multi', false]])
     assert.equal(res.applied, 'live')
     assert.equal(res.via, 'delegate')
@@ -201,7 +202,7 @@ describe('togglePlugin：降级路径', () => {
       { id: 'demo-row', options: { name: 'demo-pkg' }, disabled: false, fiber: { state: 2 },
         update: async () => { host.loader = { entries: () => [{ id: 'demo-row', options: { name: 'demo-pkg' }, disabled: true }] } } },
     ])
-    const res = await togglePlugin('demo-pkg', false, { profileDir: dir, loaderHost: host, io: { readFile } })
+    const res = await togglePlugin('demo-pkg', false, { scope: makeScope(dir), loaderHost: host, io: { readFile } })
     assert.equal(res.applied, 'live')
     assert.equal(res.via, 'fallback')
     const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
@@ -212,7 +213,7 @@ describe('togglePlugin：降级路径', () => {
 
   it('行级无 loader entry（CLI 形态）→ restart-required，文件仍落盘', async () => {
     installFixture('demo-pkg', SINGLE_PATCH)
-    const res = await togglePlugin('demo-pkg', false, { profileDir: dir, loaderHost: undefined, io: { readFile } })
+    const res = await togglePlugin('demo-pkg', false, { scope: makeScope(dir), loaderHost: undefined, io: { readFile } })
     assert.equal(res.applied, 'restart-required')
     assert.equal(res.via, 'fallback')
     const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
@@ -226,7 +227,7 @@ describe('togglePlugin：降级路径', () => {
     profilePatch('- id: demo-row\n  disabled: true\n')
     const before = statSync(join(dir, 'cordis.patch.yml')).mtimeMs
     await new Promise((r) => setTimeout(r, 12))
-    const res = await togglePlugin('demo-pkg', false, { profileDir: dir, loaderHost: undefined, io: { readFile } })
+    const res = await togglePlugin('demo-pkg', false, { scope: makeScope(dir), loaderHost: undefined, io: { readFile } })
     const after = statSync(join(dir, 'cordis.patch.yml')).mtimeMs
     assert.equal(res.applied, 'restart-required')
     assert.equal(before, after)
@@ -238,7 +239,7 @@ describe('togglePlugin：降级路径', () => {
     // 直接构造 single 但清空 loader 且补丁行畸形由 readBundlePatchRows readable:false → bundle。
     // 此用例改为：包补丁可读单行、但 id 恒存在——改测 loader id 缺失时用补丁行 id 兜底。')
     const host = loaderHostWith([]) // loader 无条目
-    const res = await togglePlugin('demo-pkg', false, { profileDir: dir, loaderHost: host, io: { readFile } })
+    const res = await togglePlugin('demo-pkg', false, { scope: makeScope(dir), loaderHost: host, io: { readFile } })
     // 补丁行 id 兜底成功 → 文件落盘（无 entry → restart-required）
     assert.equal(res.applied, 'restart-required')
     const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
@@ -250,12 +251,12 @@ describe('togglePlugin：降级路径', () => {
     const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     manifest.dsh = { profile: { bundles: ['demo-multi'] } }
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2))
-    const off = await togglePlugin('demo-multi', false, { profileDir: dir, io: { readFile } })
+    const off = await togglePlugin('demo-multi', false, { scope: makeScope(dir), io: { readFile } })
     assert.equal(off.applied, 'restart-required')
     assert.equal(off.via, 'fallback')
     let doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     assert.deepEqual(doc.dsh.profile.bundles, [])
-    const on = await togglePlugin('demo-multi', true, { profileDir: dir, io: { readFile } })
+    const on = await togglePlugin('demo-multi', true, { scope: makeScope(dir), io: { readFile } })
     assert.equal(on.applied, 'restart-required')
     doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     assert.deepEqual(doc.dsh.profile.bundles, ['demo-multi'])
@@ -266,7 +267,7 @@ describe('togglePlugin：降级路径', () => {
 
   it('bundle 级：package.json 缺 dsh 字段时创建结构', async () => {
     installFixture('demo-multi', MULTI_PATCH)
-    const on = await togglePlugin('demo-multi', true, { profileDir: dir, io: { readFile } })
+    const on = await togglePlugin('demo-multi', true, { scope: makeScope(dir), io: { readFile } })
     assert.equal(on.applied, 'restart-required')
     const doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     assert.deepEqual(doc.dsh.profile.bundles, ['demo-multi'])
@@ -277,7 +278,7 @@ describe('togglePlugin：降级路径', () => {
     const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     manifest.dsh = { profile: { bundles: ['demo-multi', 'other'] } }
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2))
-    await togglePlugin('demo-multi', true, { profileDir: dir, io: { readFile } })
+    await togglePlugin('demo-multi', true, { scope: makeScope(dir), io: { readFile } })
     const doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     assert.deepEqual(doc.dsh.profile.bundles, ['demo-multi', 'other'])
   })

@@ -4,6 +4,7 @@
  * 并钉「落点不变量」：任何接线回退（写路径静默落回 webProfileDir()）在此红。
  * 运行：npm run build && node --test tests/custom-profile-transaction.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -55,10 +56,8 @@ describe('ADR-0030 Task 9：自定义 profile 全链落点（横切回归面）'
       const factories = []
       let addArg = null
       const { installFromRegistry: install } = await import('../lib/core/market-mutation.js')
-      const res = await install('p', cfg, {}, {
+      const res = await install('p', cfg, { scope: makeScope(fakeDir, { profile: 'aqua' }) }, {
         ...txRegistryDeps({ version: '1.2.3', integrity: sha512('good') }),
-        profileDir: fakeDir,
-        profileName: 'aqua',
         transaction: {
           runner: (profileDir, profileName) => {
             factories.push([profileDir, profileName])
@@ -96,10 +95,8 @@ describe('ADR-0030 Task 9：自定义 profile 全链落点（横切回归面）'
     try {
       const { installFromRegistry: install } = await import('../lib/core/market-mutation.js')
       await assert.rejects(
-        install('p', cfg, {}, {
+        install('p', cfg, { scope: makeScope(fakeDir, { profile: 'aqua' }) }, {
           ...txRegistryDeps({ version: '1.2.3', integrity: sha512('good') }),
-          profileDir: fakeDir,
-          profileName: 'aqua',
           transaction: { runner: () => { throw new Error('不应到达 runner') } },
         }),
         /变更前状态捕获失败/,
@@ -115,9 +112,7 @@ describe('ADR-0030 Task 9：自定义 profile 全链落点（横切回归面）'
     try {
       const factories = []
       const { uninstallPlugin: uninstall } = await import('../lib/core/market-mutation.js')
-      await uninstall('pkg-nope', cfg, {}, {
-        profileDir: fakeDir,
-        profileName: 'aqua',
+      await uninstall('pkg-nope', cfg, { scope: makeScope(fakeDir, { profile: 'aqua' }) }, {
         transaction: {
           runner: (profileDir, profileName) => {
             factories.push([profileDir, profileName])

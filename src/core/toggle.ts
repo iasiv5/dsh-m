@@ -27,7 +27,7 @@ import { bareEntryId, loaderEntryId, PROTECTED_MODULES } from './enablement.js'
 import { withMutationSession } from './market-mutation.js'
 import { entryMatchesPkg, setLivePluginDisabled, loaderHost, type LoaderEntry, type LoaderHost } from './live-plugin.js'
 import { journalExternalOperation, type OperationChannel, type AppendExternalOperation } from './external-journal.js'
-import { webProfileDir, WEB_PROFILE } from './env.js'
+import type { ReadScope } from './intake.js'
 
 export interface ToggleResult {
   pkg: string
@@ -67,7 +67,8 @@ export interface ToggleIo {
 }
 
 export interface ToggleDeps {
-  profileDir?: string
+  /** 读侧作用域（ADR-0043 T4 必填单一形态）：dir 权威 + not-installed 标签名 */
+  scope: ReadScope
   getService?: () => PluginManagerLike | undefined
   loaderHost?: LoaderHost | undefined
   io?: ToggleIo
@@ -75,8 +76,6 @@ export interface ToggleDeps {
   channel?: OperationChannel
   /** 外部操作直落钩子注入（R3-1；缺省 = 真实现 appendExternalOperation） */
   appendExternalOperation?: AppendExternalOperation
-  /** ADR-0030 / issue #43：目标 profile 名，仅作 not-installed 报错标签；缺省回退 'web'，消息逐字节不变 */
-  profileName?: string
 }
 
 /** 官方 change() 富结果的鸭子读（不建类型依赖）。 */
@@ -106,7 +105,7 @@ interface BundlesManifest {
   [key: string]: unknown
 }
 
-export function togglePlugin(pkg: string, enabled: boolean, deps: ToggleDeps = {}): Promise<ToggleResult> {
+export function togglePlugin(pkg: string, enabled: boolean, deps: ToggleDeps): Promise<ToggleResult> {
   // M2 Task 3：toggle 纳入统一 mutation session（本体单点获取；自身 file lock 在 session 内层）
   // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，成功与失败都记；append 失败被钩子吞（R1-1）
   return withMutationSession(async () => {
@@ -126,18 +125,18 @@ export function togglePlugin(pkg: string, enabled: boolean, deps: ToggleDeps = {
   })
 }
 
-async function togglePluginLocked(pkg: string, enabled: boolean, deps: ToggleDeps = {}): Promise<ToggleResult> {
+export async function togglePluginLocked(pkg: string, enabled: boolean, deps: ToggleDeps): Promise<ToggleResult> {
   const key = String(pkg || '').trim()
   // ① 保护门最先：纯名单检查（空 profile 也先于 not-installed 命中）
   if (key === 'dsh-m' || PROTECTED_MODULES.includes(key)) {
     throw new ToggleError('protected', `受保护插件不可开关: ${key}（dsh-m 自身或官方宿主命脉）`)
   }
   const io = deps.io ?? { readFile: fsReadFile }
-  const profileDir = deps.profileDir ?? webProfileDir()
+  const profileDir = deps.scope.profile.dir
   // ② 在装判定
   const installed = await listInstalledPlugins(profileDir)
   const item = installed.items.find((it) => it.pkg === key)
-  if (item === undefined) throw new ToggleError('not-installed', `${deps?.profileName ?? WEB_PROFILE} profile 未安装该插件: ${key}`) // ADR-0030 / issue #43
+  if (item === undefined) throw new ToggleError('not-installed', `${deps.scope.profile.name} profile 未安装该插件: ${key}`) // ADR-0043 T4：scope 单源（ADR-0030 / issue #43 承接）
 
   const granularity = item.patchRows && isSingleRowPlugin(item.patchRows) ? 'row' : 'bundle'
   const service = deps.getService?.()

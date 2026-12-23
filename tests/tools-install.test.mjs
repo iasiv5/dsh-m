@@ -105,22 +105,22 @@ describe('ADR-0030（issue #39）：agent 工具 web 写分支接线（四工具
     return registered
   }
 
-  it('dshm_install web 分支 → installFromRegistry deps 收 profileDir+profileName', async () => {
+  it('dshm_install web 分支 → installFromRegistry opts.scope 收 dir+name（T4 scope 单源）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      installFromRegistry: async (id, cfg, opts, deps) => {
-        captured.push({ id, deps })
+      installFromRegistry: async (id, cfg, opts) => {
+        captured.push({ id, opts })
         return { id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
       },
     })
     const tool = registered.find((t) => t.name === 'dshm_install')
     const out = await tool.execute({ id: 'pkg-a' })
     assert.equal(out.version, '1.0.0')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('dshm_install / dshm_upgrade web 分支 opts 收 profile 名（web 梯 profile 漏传修复）', async () => {
+  it('dshm_install / dshm_upgrade web 分支 opts.scope 收 profile 名（T4 scope 单源）', async () => {
     const captured = []
     const resultShape = { buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
     const registered = await registerWithProfile(aquaCtx, {
@@ -135,10 +135,8 @@ describe('ADR-0030（issue #39）：agent 工具 web 写分支接线（四工具
     })
     await registered.find((t) => t.name === 'dshm_install').execute({ id: 'pkg-a' })
     await registered.find((t) => t.name === 'dshm_upgrade').execute({ pkg: 'pkg-g' })
-    assert.equal(captured[0].opts.profile, 'aqua', 'dshm_install web 臂 opts.profile 与 desktop 臂同键同形态（registry/社区缓存按 profile 分段）')
-    assert.equal(captured[0].deps.profileName, 'aqua', 'deps 原样不动')
-    assert.equal(captured[1].opts.profile, 'aqua', 'dshm_upgrade web 臂 opts.profile 同透传')
-    assert.equal(captured[1].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua', 'dshm_install web 臂 opts.scope 单源（T4：registry/社区缓存按 profile 分段）')
+    assert.equal(captured[1].opts.scope.profile.name, 'aqua', 'dshm_upgrade web 臂 opts.scope 同透传')
   })
 
   it('dshm_toggle web 分支 → togglePlugin deps 收 profileDir+profileName（issue #43 标签透传）', async () => {
@@ -152,59 +150,59 @@ describe('ADR-0030（issue #39）：agent 工具 web 写分支接线（四工具
     const tool = registered.find((t) => t.name === 'dshm_toggle')
     const out = await tool.execute({ pkg: 'pkg-t', enabled: true })
     assert.equal(out.applied, 'restart-required')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].deps.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].deps.scope.profile.name, 'aqua')
   })
 
-  it('dshm_uninstall web 分支 → uninstallPlugin deps 收 profileDir+profileName', async () => {
+  it('dshm_uninstall web 分支 → uninstallPlugin opts.scope 收 dir+name（T4）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      uninstallPlugin: async (pkg, cfg, opts, deps) => {
-        captured.push({ pkg, deps })
+      uninstallPlugin: async (pkg, cfg, opts) => {
+        captured.push({ pkg, opts })
         return { pkg, liveDisabled: false, needsRestart: true, leftovers: [] }
       },
     })
     const tool = registered.find((t) => t.name === 'dshm_uninstall')
     const out = await tool.execute({ pkg: 'pkg-u' })
     assert.equal(out.pkg, 'pkg-u')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('dshm_upgrade web 分支 → upgradePlugin deps 收 profileDir+profileName', async () => {
+  it('dshm_upgrade web 分支 → upgradePlugin opts.scope 收 dir+name（T4）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      upgradePlugin: async (pkg, cfg, opts, deps) => {
-        captured.push({ pkg, deps })
+      upgradePlugin: async (pkg, cfg, opts) => {
+        captured.push({ pkg, opts })
         return { id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
       },
     })
     const tool = registered.find((t) => t.name === 'dshm_upgrade')
     const out = await tool.execute({ pkg: 'pkg-g' })
     assert.equal(out.version, '2.0.0')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('零漂移锚：web 名 profile 不传 deps 时行为不变（fallback profile，缺省目录）', async () => {
+  it('零漂移锚：web 名 profile（fallback）→ opts.scope 落 fallback web 目录与 web 名（T4 scope 单源，行为等值）', async () => {
     const captured = []
     const registered = await registerWithProfile(undefined, {
-      installFromRegistry: async (id, cfg, opts, deps) => {
-        captured.push({ deps })
+      installFromRegistry: async (id, cfg, opts) => {
+        captured.push({ opts })
         return { id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
       },
     })
     const tool = registered.find((t) => t.name === 'dshm_install')
     await tool.execute({ id: 'pkg-a' })
-    assert.equal(captured[0].deps.profileDir, webProfileDir(), '无 profileContext → fallback web 目录（旧行为）')
-    assert.equal(captured[0].deps.profileName, 'web')
+    assert.equal(captured[0].opts.scope.profile.dir, webProfileDir(), '无 profileContext → fallback web 目录（旧行为）')
+    assert.equal(captured[0].opts.scope.profile.name, 'web')
   })
 })
 
-describe('ADR-0030 源结构锚：tools 四工具 web 写分支接线计数（计划 T7.3 终值 11；ADR-0039 后 10；ADR-0043 T3a 读分支 2 处迁 scope 后 8，T5 flip 退役）', () => {
-  it("src/tools.ts 中 'profileDir: profile.dir' 出现次数 = 8（出现次数语义，非行数）", () => {
+describe('ADR-0030 源结构锚：tools 四工具 web 写分支接线计数（计划 T7.3 终值 11；ADR-0043 T4 写臂 scope 化后归零，T5 flip 退役换 purity 反向锚）', () => {
+  it("src/tools.ts 中 'profileDir: profile.dir' 出现次数 = 0（出现次数语义，非行数）", () => {
     const src = readFileSync(new URL('../src/tools.ts', import.meta.url), 'utf8')
-    assert.equal(src.split('profileDir: profile.dir').length - 1, 8, 'desktop 4 + web 写分支 4（T3a 读分支 2 处迁 scope：dshm_search/dshm_list）')
+    assert.equal(src.split('profileDir: profile.dir').length - 1, 0, 'T4 起 desktop 臂与 web 写分支全部读 scope 单源，profileDir: profile.dir 形态归零')
   })
 })
 

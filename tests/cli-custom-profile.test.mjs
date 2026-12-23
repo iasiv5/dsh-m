@@ -36,43 +36,44 @@ const uninstallResult = { pkg: 'p', liveDisabled: false, needsRestart: true, lef
 const toggleResult = { pkg: 'p', enabled: true, applied: 'restart-required', via: 'fallback', warnings: [] }
 
 describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
-  it("--profile aqua install --id p → 放行，installFromRegistry deps 收 profileDir/profileName", async () => {
+  it("--profile aqua install --id p → 放行，installFromRegistry opts.scope 收 aqua dir/name（T4 scope 单源）", async () => {
     const captured = []
     const { code } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
-      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ id, deps }); return installResult },
+      installFromRegistry: async (id, cfg, opts) => { captured.push({ id, opts }); return installResult },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it("--profile aqua upgrade --pkg p --yes → 放行，upgradePlugin deps 接线", async () => {
+  it("--profile aqua upgrade --pkg p --yes → 放行，upgradePlugin opts.scope 接线（T4）", async () => {
     const captured = []
     const { code } = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      upgradePlugin: async (pkg, cfg, opts, deps) => { captured.push({ pkg, deps }); return upgradeResult },
+      upgradePlugin: async (pkg, cfg, opts) => { captured.push({ pkg, opts }); return upgradeResult },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it("--profile aqua uninstall --pkg p --yes → 放行，uninstallPlugin deps 接线", async () => {
+  it("--profile aqua uninstall --pkg p --yes → 放行，uninstallPlugin opts.scope 接线（T4）", async () => {
     const captured = []
     const { code } = await runCapture(['uninstall', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      uninstallPlugin: async (pkg, cfg, opts, deps) => { captured.push({ pkg, deps }); return uninstallResult },
+      uninstallPlugin: async (pkg, cfg, opts) => { captured.push({ pkg, opts }); return uninstallResult },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it("--profile aqua toggle --pkg p --on --yes → 放行，togglePlugin deps 收 profileDir", async () => {
+  it("--profile aqua toggle --pkg p --on --yes → 放行，togglePlugin deps.scope 收 profileDir/name（T4）", async () => {
     const captured = []
     const { code } = await runCapture(['toggle', '--pkg', 'p', '--on', '--yes', '--profile', 'aqua'], {
       togglePlugin: async (pkg, enabled, deps) => { captured.push({ pkg, enabled, deps }); return toggleResult },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].deps.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].deps.scope.profile.name, 'aqua')
   })
 
   it('--profile desktop install → 拒绝并指引官方 Desktop 插件管理页', async () => {
@@ -92,14 +93,14 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
     assert.ok(errText.includes('cannot be used as a directory segment'), '拒绝文案锚（0.13.x 起 CLI 产出英文缺省）')
   })
 
-  it('无 flag install → web 零漂移（profileName web / dir webProfileDir()）', async () => {
+  it('无 flag install → web 零漂移（opts.scope 名 web / dir webProfileDir()，T4 scope 单源行为等值）', async () => {
     const captured = []
     const { code } = await runCapture(['install', '--id', 'p'], {
-      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ deps }); return installResult },
+      installFromRegistry: async (id, cfg, opts) => { captured.push({ opts }); return installResult },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, webProfileDir())
-    assert.equal(captured[0].deps.profileName, 'web')
+    assert.equal(captured[0].opts.scope.profile.dir, webProfileDir())
+    assert.equal(captured[0].opts.scope.profile.name, 'web')
   })
 
   it('doctor --profile aqua --json → profileDir 为 profiles/aqua；--profile desktop --json → desktopProfileDir()', async () => {
@@ -157,21 +158,20 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
   })
 
   // ---------- web 梯 profile 漏传修复（0.13.5 前置）：写命令 opts 与 registry 读命令同段缓存 ----------
-  it('--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts 收 profile 名', async () => {
+  it('--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts.scope 收 aqua（T4 scope 单源）', async () => {
     const captured = []
     const { code: installCode } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
-      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ fn: 'install', opts, deps }); return installResult },
+      installFromRegistry: async (id, cfg, opts) => { captured.push({ fn: 'install', opts }); return installResult },
     })
     assert.equal(installCode, 0)
-    assert.equal(captured[0].opts.profile, 'aqua', 'installFromRegistry opts.profile 与 desktop 臂同键同形态（resolveRegistryEntry 读侧缓存分段）')
-    assert.equal(captured[0].deps.profileName, 'aqua', 'deps 原样不动（写路径目录权威）')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua', 'installFromRegistry opts.scope 单源（registry 读侧缓存分段）')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
 
     const { code: upgradeCode } = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      upgradePlugin: async (pkg, cfg, opts, deps) => { captured.push({ fn: 'upgrade', opts, deps }); return upgradeResult },
+      upgradePlugin: async (pkg, cfg, opts) => { captured.push({ fn: 'upgrade', opts }); return upgradeResult },
     })
     assert.equal(upgradeCode, 0)
-    assert.equal(captured[1].opts.profile, 'aqua', 'upgradePlugin opts.profile 同透传（resolveUpgradeTarget 梯）')
-    assert.equal(captured[1].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(captured[1].opts.scope.profile.name, 'aqua', 'upgradePlugin opts.scope 同透传')
   })
 
   it("--profile aqua registry → loadRegistry opts.profile === 'aqua'（读侧不再落 web 段缓存）", async () => {

@@ -271,7 +271,7 @@ describe('ADR-0030：runDshPlugin 守卫放开 + profile 名参数化（issue #3
 
   it("runDshPlugin('../evil', …) → 拒绝不安全的 profile 名（新守卫文案锚）", async () => {
     await assert.rejects(
-      () => runDshPlugin('../evil', ['add', 'pkg-a@1.0.0'], { dshArgv: fakeDshArgv }),
+      () => runDshPlugin('../evil', ['add', 'pkg-a@1.0.0'], { dshArgv: fakeDshArgv, profileDir: '/tmp/pdir' }),
       /拒绝不安全的 profile 名/,
     )
   })
@@ -302,9 +302,9 @@ describe('ADR-0030：runDshPlugin 守卫放开 + profile 名参数化（issue #3
     assert.equal(calls[calls.length - 1].profile, 'aqua')
   })
 
-  it('makeDshRunner 不传名字 → 现状 web（零漂移）', async () => {
+  it("makeDshRunner 显式 web 名 → ladder/leg 恒 web（ADR-0043 T4：profileName 必填，无 undefined 缺省）", async () => {
     const { run, calls } = fakeRunner(['ok'])
-    const runner = makeDshRunner('/tmp/profile', undefined, { runDshPlugin: run })
+    const runner = makeDshRunner('/tmp/profile', 'web', { runDshPlugin: run })
     await runner.add('pkg-a@1.2.3')
     assert.equal(calls[0].profile, 'web')
   })

@@ -33,7 +33,7 @@ describe('ADR-0043 端口生产适配器', () => {
 })
 
 describe('ADR-0043 web 梯转发（createWebLadder）', () => {
-  it('install：scope 展开 namespace/profile → opts、dir/name → deps，channel/signal 透传', async () => {
+  it('install：scope 单源透传 → opts.scope，channel/signal 透传（T4：deps 不再携 profileDir/Name）', async () => {
     const seen = []
     const ladder = createWebLadder({}, {
       install: async (id, cfg, opts, deps) => { seen.push({ id, cfg, opts, deps }); return { id } },
@@ -52,17 +52,15 @@ describe('ADR-0043 web 梯转发（createWebLadder）', () => {
     })
     assert.deepEqual(out, { id: 'demo' })
     assert.equal(seen.length, 1)
-    const { id, opts, deps } = seen[0]
+    const { id, opts } = seen[0]
     assert.equal(id, 'demo')
-    assert.equal(opts.namespace, 'host')
-    assert.equal(opts.profile, 'web')
+    assert.equal(opts.scope.namespace, 'host')
+    assert.equal(opts.scope.profile.name, 'web')
     assert.equal(opts.version, '1.2.3')
     assert.equal(opts.forceIncompatible, true)
     assert.deepEqual(opts.approvedBuilds, ['esbuild'])
     assert.equal(opts.signal, signal)
     assert.equal(opts.channel, 'host-tool')
-    assert.equal(deps.profileDir, '/tmp/dshm-intake-test-profile')
-    assert.equal(deps.profileName, 'web')
   })
 
   it('install：缺省字段不出现在转发实参（version/approvedBuilds/signal 缺席键）', async () => {
@@ -79,37 +77,35 @@ describe('ADR-0043 web 梯转发（createWebLadder）', () => {
     assert.equal(opts.channel, 'cli')
   })
 
-  it('upgrade：pkg + scope 展开同 install 形态', async () => {
+  it('upgrade：pkg + scope 单源透传同 install 形态', async () => {
     const seen = []
     const ladder = createWebLadder({}, {
       upgrade: async (pkg, cfg, opts, deps) => { seen.push({ pkg, cfg, opts, deps }); return { pkg } },
     })
     await ladder.upgrade({ scope: SCOPE, cfg: {}, pkg: 'p', forceIncompatible: true, channel: 'panel' })
-    const { pkg, opts, deps } = seen[0]
+    const { pkg, opts } = seen[0]
     assert.equal(pkg, 'p')
-    assert.equal(opts.namespace, 'host')
-    assert.equal(opts.profile, 'web')
+    assert.equal(opts.scope.namespace, 'host')
+    assert.equal(opts.scope.profile.name, 'web')
+    assert.equal(opts.scope.profile.dir, SCOPE.profile.dir)
     assert.equal(opts.forceIncompatible, true)
     assert.equal(opts.channel, 'panel')
-    assert.equal(deps.profileDir, SCOPE.profile.dir)
-    assert.equal(deps.profileName, 'web')
   })
 
-  it('uninstall：pkg + namespace + deps.profileDir/profileName', async () => {
+  it('uninstall：pkg + scope 单源透传', async () => {
     const seen = []
     const ladder = createWebLadder({}, {
       uninstall: async (pkg, cfg, opts, deps) => { seen.push({ pkg, cfg, opts, deps }); return { pkg } },
     })
     await ladder.uninstall({ scope: SCOPE, cfg: {}, pkg: 'p', channel: 'cli' })
-    const { pkg, opts, deps } = seen[0]
+    const { pkg, opts } = seen[0]
     assert.equal(pkg, 'p')
-    assert.equal(opts.namespace, 'host')
+    assert.equal(opts.scope.namespace, 'host')
+    assert.equal(opts.scope.profile.dir, SCOPE.profile.dir)
     assert.equal(opts.channel, 'cli')
-    assert.equal(deps.profileDir, SCOPE.profile.dir)
-    assert.equal(deps.profileName, 'web')
   })
 
-  it('setEnabled：pkg/enabled + deps.profileDir/profileName/channel；无 manager 时无 getService 键', async () => {
+  it('setEnabled：pkg/enabled + deps.scope/channel；无 manager 时无 getService 键', async () => {
     const seen = []
     const ladder = createWebLadder({}, {
       setEnabled: async (pkg, enabled, deps) => { seen.push({ pkg, enabled, deps }); return { pkg, enabled } },
@@ -119,8 +115,8 @@ describe('ADR-0043 web 梯转发（createWebLadder）', () => {
     assert.equal(pkg, 'p')
     assert.equal(enabled, false)
     assert.equal('getService' in deps, false)
-    assert.equal(deps.profileDir, SCOPE.profile.dir)
-    assert.equal(deps.profileName, 'web')
+    assert.equal(deps.scope.profile.dir, SCOPE.profile.dir)
+    assert.equal(deps.scope.profile.name, 'web')
     assert.equal(deps.channel, 'panel')
   })
 
@@ -134,22 +130,22 @@ describe('ADR-0043 web 梯转发（createWebLadder）', () => {
     const { deps } = seen[0]
     assert.equal(typeof deps.getService, 'function')
     assert.equal(deps.getService(), service)
+    assert.equal(deps.scope.profile.dir, SCOPE.profile.dir)
   })
 
-  it('selfUpgrade：pkg/currentVersion/approvedBuilds + deps.profileDir/profileName', async () => {
+  it('selfUpgrade：pkg/currentVersion/approvedBuilds + scope 单源透传', async () => {
     const seen = []
     const ladder = createWebLadder({}, {
       selfUpgrade: async (pkg, currentVersion, cfg, opts, deps) => { seen.push({ pkg, currentVersion, cfg, opts, deps }); return { pkg } },
     })
     await ladder.selfUpgrade({ scope: SCOPE, cfg: { timeoutMs: 1_000 }, pkg: 'dsh-m', currentVersion: '0.13.5', approvedBuilds: ['a'], channel: 'panel' })
-    const { pkg, currentVersion, cfg, opts, deps } = seen[0]
+    const { pkg, currentVersion, cfg, opts } = seen[0]
     assert.equal(pkg, 'dsh-m')
     assert.equal(currentVersion, '0.13.5')
     assert.deepEqual(cfg, { timeoutMs: 1_000 })
     assert.deepEqual(opts.approvedBuilds, ['a'])
     assert.equal(opts.channel, 'panel')
-    assert.equal(deps.profileDir, SCOPE.profile.dir)
-    assert.equal(deps.profileName, 'web')
+    assert.equal(opts.scope.profile.dir, SCOPE.profile.dir)
   })
 
   it('net 缝装配：deps.npmLatest/precheck 转发 env.net 假件（scriptedNetPort）', async () => {
@@ -181,9 +177,9 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
     const { id, cfg: gotCfg, opts, deps } = seen[0]
     assert.equal(id, 'demo')
     assert.equal(gotCfg, cfg)
-    assert.equal(opts.namespace, 'host')
-    assert.equal(opts.profile, 'web')
-    assert.equal(opts.profileDir, SCOPE.profile.dir)
+    assert.equal(opts.scope.namespace, 'host')
+    assert.equal(opts.scope.profile.name, 'web')
+    assert.equal(opts.scope.profile.dir, SCOPE.profile.dir)
     assert.equal(opts.version, '1.0.0')
     assert.equal(opts.channel, 'panel')
     // 陷阱 #11：装配 getService/ensureService（resolveManager 的 get→ensure 次序由 profile-ops 保持）
@@ -206,7 +202,7 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
     assert.equal(deps.resolveUpgradeIntent, resolveUpgradeIntent)
   })
 
-  it('uninstall：desktopUninstall 收 {getService, ensureService, profileDir, channel}', async () => {
+  it('uninstall：desktopUninstall 收 {getService, ensureService, scope, channel}', async () => {
     const { port, service } = fakeManagerPort()
     const seen = []
     const ladder = createDesktopLadder({ manager: port }, {
@@ -217,11 +213,11 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
     assert.equal(pkg, 'p')
     assert.equal(deps.getService(), service)
     assert.equal(await deps.ensureService(), service)
-    assert.equal(deps.profileDir, SCOPE.profile.dir)
+    assert.equal(deps.scope.profile.dir, SCOPE.profile.dir)
     assert.equal(deps.channel, 'panel')
   })
 
-  it('setEnabled：desktopToggle 收 {getService, profileDir, profileName, channel}', async () => {
+  it('setEnabled：desktopToggle 收 {getService, scope, channel}', async () => {
     const { port, service } = fakeManagerPort()
     const seen = []
     const ladder = createDesktopLadder({ manager: port }, {
@@ -232,8 +228,8 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
     assert.equal(pkg, 'p')
     assert.equal(enabled, true)
     assert.equal(deps.getService(), service)
-    assert.equal(deps.profileDir, SCOPE.profile.dir)
-    assert.equal(deps.profileName, 'web')
+    assert.equal(deps.scope.profile.dir, SCOPE.profile.dir)
+    assert.equal(deps.scope.profile.name, 'web')
     assert.equal(deps.channel, 'panel')
   })
 
@@ -253,7 +249,7 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
     assert.equal(currentVersion, '0.13.5')
     assert.equal(opts.timeoutMs, 7_000)
     assert.equal(opts.signal, signal)
-    assert.equal(opts.profileDir, SCOPE.profile.dir)
+    assert.equal(opts.scope.profile.dir, SCOPE.profile.dir)
     assert.equal(deps.getService(), service)
     assert.equal(deps.npmTarballUrl, npmTarballUrl)
     assert.equal(deps.writeUpgradeIntent, writeUpgradeIntent)

@@ -3,6 +3,8 @@
  * ERR_PNPM_UNUSED_PATCH 整单失败（v0.2.1 真实案例：dsh-web-search 手工补丁）。
  * 运行：npm run build && node --test tests/uninstall-patch.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
@@ -130,7 +132,7 @@ describe('uninstallPlugin × 补丁清理（Task 6：事务注入）', () => {
       frozenInstall: async () => ({ class: 'ok', output: 'frozen' }),
       rebuildInstall: async () => ({ class: 'ok', output: 'rebuilt' }),
     }
-    const res = await uninstallPlugin('dsh-web-search', {}, {}, {
+    const res = await uninstallPlugin('dsh-web-search', {}, { scope: SCOPE }, {
       transaction: {
         profileDir: dir,
         runner: () => runner,

@@ -578,8 +578,8 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             const managed = await d.desktopSelfUpgradeViaTarball(ctx.pkg.name, ctx.pkg.version, {
               timeoutMs: cfg().timeoutMs,
               signal,
-              // 0.10.2：账实复读（post-write 伪失败改判）需要 profile 目录
-              profileDir: profile.dir,
+              // 0.10.2：账实复读（post-write 伪失败改判）读 scope 单源（ADR-0043 T4）
+              scope: { profile, namespace: 'host' },
             }, {
               getService: d.getService,
               ensureService: d.ensureService,
@@ -606,7 +606,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           }
           // M2 Task 3：self-upgrade 收编 market.selfUpgrade（统一 mutation session + 守卫，直调事务旁路封死）
           // ADR-0030：web 分支补 profileDir/profileName（自定义 profile 与 web 名同权，读写同一 dir 权威）
-          const result = await d.selfUpgrade(ctx.pkg.name, ctx.pkg.version, cfg(), { signal, channel: 'panel', ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name })
+          const result = await d.selfUpgrade(ctx.pkg.name, ctx.pkg.version, cfg(), { signal, channel: 'panel', scope: { profile, namespace: 'host' }, ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}) })
           if ('needsBuildApproval' in result) {
             // 构建审批未遂（自升级同样可能被拦）：结构化透出，不冒充成功
             payload = { ...result }
@@ -855,9 +855,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
               version: typeof body.version === 'string' ? body.version : undefined,
               forceIncompatible: boolArg(body.forceIncompatible),
               ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-              namespace: 'host',
-              profile: profile.name,
-              profileDir: profile.dir,
+              scope: { profile, namespace: 'host' },
               signal,
               channel: 'panel',
             }, {
@@ -879,12 +877,10 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             forceIncompatible: boolArg(body.forceIncompatible),
             // 安全修订 sfind-5dbc…：web 路径构建审批回显（needsBuildApproval 未遂后的重试通道）
             ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-            namespace: 'host',
-            // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
             signal,
             channel: 'panel',
-          }, { profileDir: profile.dir, profileName: profile.name })
+          })
           payload = { ...result }
           break
         }
@@ -900,10 +896,10 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           if (route.route === 'refuse') throw route.error
           // 0.9.8：desktop → 官方管理器 removeBundle（dsh-market 同策略；此前结构化拒绝）
           if (profile.kind !== 'web' || route.route === 'delegate') {
-            payload = { ...(await d.desktopUninstall(target, { getService: d.getService, ensureService: d.ensureService, profileDir: profile.dir, channel: 'panel' })) }
+            payload = { ...(await d.desktopUninstall(target, { getService: d.getService, ensureService: d.ensureService, scope: { profile, namespace: 'host' }, channel: 'panel' })) }
             break
           }
-          const result = await d.uninstallPlugin(target, cfg(), { namespace: 'host', signal, channel: 'panel' }, { profileDir: profile.dir, profileName: profile.name })
+          const result = await d.uninstallPlugin(target, cfg(), { scope: { profile, namespace: 'host' }, signal, channel: 'panel' })
           payload = { ...result }
           break
         }
@@ -915,10 +911,10 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           // 0.9.0：desktop → 官方管理器委派（服务缺席结构化拒绝，禁 fallback 文件写）
           if (profile.kind !== 'web') {
             assertWriteAllowed(profile, 'set-enabled')
-            payload = { ...(await d.desktopToggle(target, body.enabled, { getService: d.getService as never, profileDir: profile.dir, profileName: profile.name, channel: 'panel' })) } // ADR-0030 / issue #43
+            payload = { ...(await d.desktopToggle(target, body.enabled, { getService: d.getService as never, scope: { profile, namespace: 'host' }, channel: 'panel' })) } // ADR-0043 T4（issue #43 标签承接到 scope）
             break
           }
-          const result = await d.toggle(target, body.enabled, { getService: d.getService, channel: 'panel', profileDir: profile.dir, profileName: profile.name }) // ADR-0030 / issue #43
+          const result = await d.toggle(target, body.enabled, { getService: d.getService, channel: 'panel', scope: { profile, namespace: 'host' } }) // ADR-0043 T4（issue #43 承接）
           payload = { ...result }
           break
         }
@@ -937,9 +933,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             payload = { ...(await d.desktopUpgrade(target, cfg(), {
               forceIncompatible: boolArg(body.forceIncompatible),
               ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-              namespace: 'host',
-              profile: profile.name,
-              profileDir: profile.dir,
+              scope: { profile, namespace: 'host' },
               signal,
               channel: 'panel',
             }, {
@@ -958,12 +952,10 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             forceIncompatible: boolArg(body.forceIncompatible),
             // 安全修订 sfind-5dbc…：web 路径构建审批回显（needsBuildApproval 未遂后的重试通道）
             ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-            namespace: 'host',
-            // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
             signal,
             channel: 'panel',
-          }, { profileDir: profile.dir, profileName: profile.name })
+          })
           payload = { ...result }
           break
         }

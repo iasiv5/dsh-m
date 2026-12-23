@@ -8,6 +8,7 @@
  * tests/profile-ops.test.mjs（managerStub）、tests/toggle.test.mjs（serviceStub + installFixture）。
  * 运行：npm run build && node --test tests/external-journal-channels.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -193,7 +194,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
   it('① cli 通道 upgrade 成功 → 恰一条 {channel:cli, kind:upgrade, result:ok, from/to}', async () => {
     const { deps } = npmDeps()
     dirs.push(deps.transaction.profileDir)
-    const res = await upgradePlugin('@scope/pkg-a', cfg, { channel: 'cli' }, deps)
+    const res = await upgradePlugin('@scope/pkg-a', cfg, { channel: 'cli', scope: makeScope(deps.transaction.profileDir) }, deps)
     assert.equal(res.version, '2.0.0')
     const list = await listExternalOperations()
     assert.equal(list.length, 1, `应恰一条外部记录，实际 ${list.length}`)
@@ -210,7 +211,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
   it('② host-tool 通道 install 成功 → channel:host-tool、kind:install、target=收录 id', async () => {
     const { deps } = npmDeps()
     dirs.push(deps.transaction.profileDir)
-    const res = await installFromRegistry('sa', cfg, { channel: 'host-tool' }, deps)
+    const res = await installFromRegistry('sa', cfg, { channel: 'host-tool', scope: makeScope(deps.transaction.profileDir) }, deps)
     assert.equal(res.version, '2.0.0')
     const list = await listExternalOperations()
     assert.equal(list.length, 1)
@@ -223,7 +224,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
   it('③ panel 通道 upgrade 成功 → 零记录', async () => {
     const { deps } = npmDeps()
     dirs.push(deps.transaction.profileDir)
-    await upgradePlugin('@scope/pkg-a', cfg, { channel: 'panel' }, deps)
+    await upgradePlugin('@scope/pkg-a', cfg, { channel: 'panel', scope: makeScope(deps.transaction.profileDir) }, deps)
     assert.deepEqual(await listExternalOperations(), [])
   })
 
@@ -232,7 +233,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
       loadRegistry: async () => { throw new Error('x'.repeat(500)) },
     })
     dirs.push(deps.transaction.profileDir)
-    await assert.rejects(() => upgradePlugin('@scope/pkg-a', cfg, { channel: 'cli' }, deps), /x{50}/)
+    await assert.rejects(() => upgradePlugin('@scope/pkg-a', cfg, { channel: 'cli', scope: makeScope(deps.transaction.profileDir) }, deps), /x{50}/)
     const list = await listExternalOperations()
     assert.equal(list.length, 1)
     assert.equal(list[0].result, 'failed')
@@ -241,7 +242,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
     assert.ok(list[0].reason && list[0].reason.length === 300, 'reason 必须被截断至 300 字符')
   })
 
-  it('⑤ desktopToggle 嵌套 togglePlugin → 恰一条（不双记，kind 用透传方的 toggle）', async () => {
+  it('⑤ desktopToggle 直调 togglePluginLocked → 恰一条（不双记，kind 用透传方的 toggle；ADR-0043 T4）', async () => {
     toggleDir = mkdtempSync(join(tmpdir(), 'dshm-extchan-tgl-'))
     dirs.push(toggleDir)
     installFixture('demo-pkg')
@@ -262,7 +263,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
         return { application: 'applied' }
       },
     }
-    const res = await desktopToggle('demo-pkg', false, { getService: () => service, profileDir: toggleDir, channel: 'cli' })
+    const res = await desktopToggle('demo-pkg', false, { getService: () => service, scope: makeScope(toggleDir), channel: 'cli' })
     assert.equal(res.applied, 'live')
     const list = await listExternalOperations()
     assert.equal(list.length, 1, `嵌套对必须只记一条，实际 ${list.length}`)
@@ -271,7 +272,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
     assert.equal(list[0].target, 'demo-pkg')
   })
 
-  it('⑤b desktopToggle 透传 profileName → not-installed 标签携带实际 profile 名（issue #43）', async () => {
+  it('⑤b desktopToggle scope.profile.name=aqua → not-installed 标签携带实际 profile 名（issue #43 承接 T4）', async () => {
     const emptyDir = mkdtempSync(join(tmpdir(), 'dshm-extchan-tgl-empty-'))
     dirs.push(emptyDir)
     // 最小桩：getService 必须非 undefined（resolveManager direct 分支），否则先抛 unaddressable；
@@ -282,7 +283,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
       setBundleEnabled: async () => ({}),
     }
     await assert.rejects(
-      () => desktopToggle('ghost-pkg', false, { getService: () => service, profileDir: emptyDir, profileName: 'aqua', channel: 'cli' }),
+      () => desktopToggle('ghost-pkg', false, { getService: () => service, scope: makeScope(emptyDir, { profile: 'aqua' }), channel: 'cli' }),
       (err) => err instanceof ToggleError && err.code === 'not-installed' && err.message === 'aqua profile 未安装该插件: ghost-pkg',
     )
   })
@@ -290,16 +291,16 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
   it('⑥ desktop 三入口各自记单条（desktop-* kind，channel 按 caller）', async () => {
     // desktop-install（host-tool）
     const install = managerStub()
-    const resI = await desktopInstallFromRegistry('plug-a', cfg, { channel: 'host-tool' }, desktopInstallDeps(install.service))
+    const resI = await desktopInstallFromRegistry('plug-a', cfg, { channel: 'host-tool', scope: makeScope('/tmp/profile') }, desktopInstallDeps(install.service))
     assert.ok(!resI.ok)
     // desktop-uninstall（cli）
     const un = managerStub({ bundles: [{ name: 'pkg-a', installed: false }] })
-    const resU = await desktopUninstall('pkg-a', { getService: () => un.service, channel: 'cli' })
+    const resU = await desktopUninstall('pkg-a', { getService: () => un.service, scope: makeScope('/tmp/profile'), channel: 'cli' })
     assert.equal(resU.via, 'desktop-manager')
     // desktop-upgrade（host-tool）
     const up = desktopUpgradeDeps(managerStub().service)
     dirs.push(up.profileDir)
-    const resUp = await desktopUpgradeFromRegistry('@scope/pkg-a', cfg, { profile: 'desktop', profileDir: up.profileDir, channel: 'host-tool' }, up.deps)
+    const resUp = await desktopUpgradeFromRegistry('@scope/pkg-a', cfg, { scope: makeScope(up.profileDir, { profile: 'desktop' }), channel: 'host-tool' }, up.deps)
     assert.ok(!resUp.ok)
 
     const list = await listExternalOperations()
@@ -320,7 +321,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
       appendExternalOperation: async () => { throw new Error('disk full') },
     })
     dirs.push(deps.transaction.profileDir)
-    const res = await upgradePlugin('@scope/pkg-a', cfg, { channel: 'cli' }, deps)
+    const res = await upgradePlugin('@scope/pkg-a', cfg, { channel: 'cli', scope: makeScope(deps.transaction.profileDir) }, deps)
     assert.equal(res.version, '2.0.0', 'append 失败绝不反噬操作终态')
     assert.deepEqual(await listExternalOperations(), [], 'journal 保持原样')
   })
@@ -339,7 +340,7 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
         return { class: 'ok', output: 'add-ok', buildApprovals: [], fallbackAllBuilds: false }
       }],
     }, profileDir)
-    const res = await selfUpgrade('dsh-m-like', '1.0.0', cfg, { channel: 'panel' }, {
+    const res = await selfUpgrade('dsh-m-like', '1.0.0', cfg, { channel: 'panel', scope: makeScope(profileDir) }, {
       npmLatest: async () => ({ version: '2.0.0', integrity: sha512('good') }),
       transaction: { runner: () => runner, profileDir },
     })

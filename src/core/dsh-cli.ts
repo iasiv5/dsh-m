@@ -10,7 +10,7 @@
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { installTimeoutMs, WEB_PROFILE, webProfileDir, isDshProfileName, isCmdSafeProfileName } from './env.js'
+import { installTimeoutMs, isDshProfileName, isCmdSafeProfileName } from './env.js'
 import { createProgressTracker, type ProgressPhase, type ProgressTracker } from './progress.js'
 import { applyPreciseBuilds, readPendingBuilds } from './build-approval.js'
 import { governExcludeBlock, parseNpmSpec, registerExclusion } from './exclude-governance.js'
@@ -374,7 +374,7 @@ export interface RunCommandOptions {
 }
 
 export function webProfileName(): string {
-  return WEB_PROFILE
+  return 'web'
 }
 
 export function isSafePluginTarget(target: string): boolean {
@@ -716,10 +716,11 @@ export async function runDshPlugin(
   deps: {
     runCommand?: typeof runCommand
     dshArgv?: typeof dshArgv
-    profileDir?: string
+    /** 目标 profile 目录（ADR-0043 T4 必填；prepare 挂点读写 pnpm-workspace.yaml） */
+    profileDir: string
     timeoutMs?: number
     signal?: AbortSignal
-  } = {},
+  },
 ): Promise<string> {
   // ADR-0030（issue #39）：守卫从「名字字面量必须是 web」放开为「名字可作安全路径段」——
   // 自定义 profile（如 --profile aqua）与官方 web 名同权；目录权威由 deps.profileDir 传入。
@@ -732,7 +733,7 @@ export async function runDshPlugin(
   if (argv.viaShell && !isCmdSafeProfileName(profile)) {
     throw new Error(`profile 名 ${JSON.stringify(profile)} 无法安全通过 Windows cmd.exe 兜底路径；请经 Node 入口启动 DSH，或改用仅含字母/数字/空格/点/下划线/连字符的 profile 名`)
   }
-  const prepared = preparePluginArgs(deps.profileDir ?? webProfileDir(), pluginArgs)
+  const prepared = preparePluginArgs(deps.profileDir, pluginArgs)
   const tracker = beginProgress(target)
   const feed = makeProgressFeeder(tracker)
   const run = deps.runCommand ?? runCommand
@@ -775,8 +776,8 @@ export async function runDshPlugin(
  */
 export function makeAddViaLadder(deps: {
   runDshPlugin: PluginRunner
-  /** ADR-0030：传给 dsh CLI 的 profile 名（缺省 web；生产由 makeDshRunner 绑定真实名） */
-  profile?: string
+  /** ADR-0030 / ADR-0043 T4：传给 dsh CLI 的 profile 名（必填；生产由 makeDshRunner 绑定真实名） */
+  profile: string
   resolveBuilds?: (profileDirectory: string, approvedBuilds?: readonly string[]) => BuildApprovalDecision
   /** 安全修订 sfind-5dbc…：调用方已获用户确认的构建包名回显（原样回传 needsBuildApproval.pendingBuilds）；缺席 = 零写盘请示 */
   approvedBuilds?: readonly string[]
@@ -833,7 +834,7 @@ export function makeAddViaLadder(deps: {
     let governRetryNote = ''
     const attemptAdd = async (args: string[]): Promise<{ ok: true; output: string } | { ok: false; text: string }> => {
       try {
-        return { ok: true, output: await run(deps.profile ?? WEB_PROFILE, args, opts(signal)) }
+        return { ok: true, output: await run(deps.profile, args, opts(signal)) }
       } catch (err) {
         const text = errText(err)
         if (governedRetryUsed || !DUAL_CODE_RE.test(text)) return { ok: false, text }
@@ -849,7 +850,7 @@ export function makeAddViaLadder(deps: {
           return { ok: false, text }
         }
         try {
-          return { ok: true, output: await run(deps.profile ?? WEB_PROFILE, args, opts(signal)) }
+          return { ok: true, output: await run(deps.profile, args, opts(signal)) }
         } catch (retryErr) {
           return { ok: false, text: errText(retryErr) }
         }
@@ -908,17 +909,11 @@ function errText(err: unknown): string {
 /** 卸载（转发 pnpm remove；调用方须先做 live-disable）。 */
 export async function removeDshPlugin(
   pkg: string,
-  deps: { runDshPlugin?: PluginRunner; profileDir?: string; signal?: AbortSignal; profile?: string } = {},
+  deps: { runDshPlugin?: PluginRunner; profileDir: string; signal?: AbortSignal; profile: string },
 ): Promise<string> {
   if (!isSafePluginTarget(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效插件包名: ${pkg}`)
   const run = deps.runDshPlugin ?? runDshPlugin
-  return run(
-    deps.profile ?? WEB_PROFILE,
-    ['remove', pkg],
-    deps.profileDir !== undefined || deps.signal !== undefined
-      ? { profileDir: deps.profileDir, signal: deps.signal }
-      : undefined,
-  )
+  return run(deps.profile, ['remove', pkg], { profileDir: deps.profileDir, signal: deps.signal })
 }
 
 // ---------- PnpmRunner 生产适配器（Task 2） ----------
@@ -945,10 +940,12 @@ function rawOutcome(text: string): RunnerOutcome {
  */
 export function makeDshRunner(
   profileDir: string,
-  profileName: string = WEB_PROFILE,
+  profileName: string,
   deps: { runDshPlugin?: PluginRunner; runCommand?: typeof runCommand; approvedBuilds?: readonly string[] } = {},
 ): PnpmRunner {
-  const runPlugin = deps.runDshPlugin ?? runDshPlugin
+  // ADR-0043 T4：runDshPlugin 的 profileDir 必填后，生产缺省 runner 在本闭包绑定目录
+  const runPlugin: PluginRunner = deps.runDshPlugin ?? ((profile, pluginArgs, options) =>
+    runDshPlugin(profile, pluginArgs, { profileDir, ...(options?.signal !== undefined ? { signal: options.signal } : {}) }))
   const ladder = makeAddViaLadder({ runDshPlugin: runPlugin, profile: profileName, ...(deps.approvedBuilds !== undefined ? { approvedBuilds: deps.approvedBuilds } : {}) })
   return {
     async add(spec: string, signal?: AbortSignal): Promise<RunnerOutcome> {

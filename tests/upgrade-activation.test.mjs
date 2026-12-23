@@ -6,6 +6,8 @@
  * 替身构造沿用 tests/market.test.mjs（fakeDeps/txProfile/mockTxRunner）与 tests/profile-ops.test.mjs（managerStub）。
  * 运行：npm run build && node --test tests/upgrade-activation.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
@@ -106,7 +108,7 @@ describe('upgradePlugin × 生效判定（T3）', () => {
   it('npm 源 + classifyActivation=client-only → activation client-only、needsRestart false', async () => {
     const { deps, profileDir } = npmUpgradeDeps({ classifyActivation: async () => 'client-only' })
     dir = profileDir
-    const res = await upgradePlugin('@scope/pkg-a', cfg, {}, deps)
+    const res = await upgradePlugin('@scope/pkg-a', cfg, { scope: SCOPE }, deps)
     assert.equal(res.version, '2.0.0')
     assert.equal(res.fromVersion, '1.2.3')
     assert.equal(res.activation, 'client-only')
@@ -116,7 +118,7 @@ describe('upgradePlugin × 生效判定（T3）', () => {
   it('npm 源 + classifyActivation=restart-required → needsRestart true', async () => {
     const { deps, profileDir } = npmUpgradeDeps({ classifyActivation: async () => 'restart-required' })
     dir = profileDir
-    const res = await upgradePlugin('@scope/pkg-a', cfg, {}, deps)
+    const res = await upgradePlugin('@scope/pkg-a', cfg, { scope: SCOPE }, deps)
     assert.equal(res.activation, 'restart-required')
     assert.equal(res.needsRestart, true)
   })
@@ -124,7 +126,7 @@ describe('upgradePlugin × 生效判定（T3）', () => {
   it('classifyActivation 抛错 → fail-open unknown、needsRestart true、升级仍成功', async () => {
     const { deps, profileDir } = npmUpgradeDeps({ classifyActivation: async () => { throw new Error('boom') } })
     dir = profileDir
-    const res = await upgradePlugin('@scope/pkg-a', cfg, {}, deps)
+    const res = await upgradePlugin('@scope/pkg-a', cfg, { scope: SCOPE }, deps)
     assert.equal(res.version, '2.0.0', '升级成功态不受判定失败影响')
     assert.equal(res.activation, 'unknown')
     assert.equal(res.needsRestart, true)
@@ -159,7 +161,7 @@ describe('upgradePlugin × 生效判定（T3）', () => {
       transaction: { runner: () => runner, profileDir },
       classifyActivation: async () => { classifyCalls += 1; return 'client-only' },
     }
-    const res = await upgradePlugin('owner-repo', cfg, {}, deps)
+    const res = await upgradePlugin('owner-repo', cfg, { scope: SCOPE }, deps)
     assert.equal(res.needsRestart, true)
     assert.equal('activation' in res, false)
     assert.equal(classifyCalls, 0)
@@ -179,7 +181,7 @@ describe('upgradePlugin × 生效判定（T3）', () => {
         return { class: 'ok', output: 'add-ok', buildApprovals: [], fallbackAllBuilds: false }
       }],
     }, profileDir)
-    const res = await selfUpgrade('dsh-m-like', '1.0.0', cfg, {}, {
+    const res = await selfUpgrade('dsh-m-like', '1.0.0', cfg, { scope: SCOPE }, {
       npmLatest: async () => ({ version: '2.0.0', integrity: sha512('good') }),
       transaction: { runner: () => runner, profileDir },
     })
@@ -214,7 +216,7 @@ describe('desktopUpgradeFromRegistry × 生效判定（T4）', () => {
   it('npm 源 + client-only → activation client-only、needsRestart false', async () => {
     const { deps, profileDir } = desktopDeps({ classifyActivation: async () => 'client-only' })
     dir = profileDir
-    const res = await desktopUpgradeFromRegistry('@scope/pkg-a', cfg, { profile: 'desktop', profileDir }, deps)
+    const res = await desktopUpgradeFromRegistry('@scope/pkg-a', cfg, { scope: makeScope(profileDir, { profile: 'desktop' }) }, deps)
     assert.ok(!res.ok, '不应落入 needsBuildApproval 失败臂')
     assert.equal(res.activation, 'client-only')
     assert.equal(res.needsRestart, false)
@@ -223,7 +225,7 @@ describe('desktopUpgradeFromRegistry × 生效判定（T4）', () => {
   it('classifyActivation 抛错 → unknown、needsRestart true', async () => {
     const { deps, profileDir } = desktopDeps({ classifyActivation: async () => { throw new Error('boom') } })
     dir = profileDir
-    const res = await desktopUpgradeFromRegistry('@scope/pkg-a', cfg, { profile: 'desktop', profileDir }, deps)
+    const res = await desktopUpgradeFromRegistry('@scope/pkg-a', cfg, { scope: makeScope(profileDir, { profile: 'desktop' }) }, deps)
     assert.ok(!res.ok, '不应落入 needsBuildApproval 失败臂')
     assert.equal(res.activation, 'unknown')
     assert.equal(res.needsRestart, true)

@@ -407,11 +407,9 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
           version,
           forceIncompatible: flags.force === true,
           ...(approvedBuilds !== undefined && approvedBuilds.length > 0 ? { approvedBuilds } : {}),
-          namespace: 'cli',
+          scope: cliScope,
           channel: 'cli',
-          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段
-          profile: cliProfileName,
-        }, { profileDir: cliProfileDir, profileName: cliProfileName })
+        })
       } catch (e) {
         if (e instanceof InstallGuardError) {
           err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
@@ -445,11 +443,9 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         res = await d.upgradePlugin(target, cfg, {
           forceIncompatible: flags.force === true,
           ...(approvedBuilds !== undefined && approvedBuilds.length > 0 ? { approvedBuilds } : {}),
-          namespace: 'cli',
+          scope: cliScope,
           channel: 'cli',
-          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段
-          profile: cliProfileName,
-        }, { profileDir: cliProfileDir, profileName: cliProfileName })
+        })
       } catch (e) {
         if (e instanceof InstallGuardError) {
           err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
@@ -479,7 +475,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       const offFlag = flags.off === true
       if (onFlag === offFlag) throw new Error('toggle requires exactly one of --on or --off')
       requireYes(flags, 'toggle plugin enabled state')
-      const res = await d.togglePlugin(target, onFlag, { channel: 'cli', profileDir: cliProfileDir, profileName: cliProfileName })
+      const res = await d.togglePlugin(target, onFlag, { channel: 'cli', scope: cliScope })
       out(`✅ ${onFlag ? 'enabled' : 'disabled'} ${res.pkg} (profile file updated)`)
       if (res.applied === 'live') out('Took effect immediately in this process; the state persists across restarts.')
       else out('Restart DSH Web to take effect: dshm restart --yes')
@@ -489,7 +485,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     case 'uninstall': {
       const target = needFlag(flags, 'pkg')
       requireYes(flags, 'uninstall')
-      const res = await d.uninstallPlugin(target, cfg, { namespace: 'cli', channel: 'cli' }, { profileDir: cliProfileDir, profileName: cliProfileName })
+      const res = await d.uninstallPlugin(target, cfg, { scope: cliScope, channel: 'cli' })
       out(`✅ uninstalled ${res.pkg}${res.liveDisabled ? ' (running UI taken offline first)' : ''}`)
       if (res.leftovers.length) out(`ℹ️  Suspected leftover data (not deleted): ${res.leftovers.join(', ')}`)
       out('Restart DSH Web to take effect: dshm restart --yes')

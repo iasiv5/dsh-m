@@ -271,11 +271,10 @@ export function createWebLadder(env: LadderFactoryEnv = {}, targets: WebLadderTa
         ...(r.version !== undefined ? { version: r.version } : {}),
         ...(r.forceIncompatible !== undefined ? { forceIncompatible: r.forceIncompatible } : {}),
         ...(r.approvedBuilds !== undefined ? { approvedBuilds: r.approvedBuilds } : {}),
-        namespace: r.scope.namespace,
-        profile: r.scope.profile.name,
+        scope: r.scope,
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
         channel: r.channel,
-      }, { ...installDeps(), profileDir: r.scope.profile.dir, profileName: r.scope.profile.name })
+      }, installDeps())
     },
     upgrade(r) {
       const upgrade = targets.upgrade ?? upgradePlugin
@@ -283,34 +282,30 @@ export function createWebLadder(env: LadderFactoryEnv = {}, targets: WebLadderTa
         ...(r.version !== undefined ? { version: r.version } : {}),
         ...(r.forceIncompatible !== undefined ? { forceIncompatible: r.forceIncompatible } : {}),
         ...(r.approvedBuilds !== undefined ? { approvedBuilds: r.approvedBuilds } : {}),
-        namespace: r.scope.namespace,
-        profile: r.scope.profile.name,
+        scope: r.scope,
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
         channel: r.channel,
-      }, { ...installDeps(), profileDir: r.scope.profile.dir, profileName: r.scope.profile.name })
+      }, installDeps())
     },
     uninstall(r) {
       const uninstall = targets.uninstall ?? uninstallPlugin
       const deps: UninstallDeps = {
         ...(env.transaction !== undefined ? { transaction: env.transaction } : {}),
         ...(env.journal !== undefined ? { appendExternalOperation: env.journal } : {}),
-        profileDir: r.scope.profile.dir,
-        profileName: r.scope.profile.name,
       }
       return uninstall(r.pkg, r.cfg, {
-        namespace: r.scope.namespace,
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
         channel: r.channel,
+        scope: r.scope,
       }, deps)
     },
     setEnabled(r) {
       const setEnabled = targets.setEnabled ?? togglePluginCore
       return setEnabled(r.pkg, r.enabled, {
         ...(manager !== undefined ? { getService: () => manager.get() } : {}),
-        profileDir: r.scope.profile.dir,
+        scope: r.scope,
         channel: r.channel,
         ...(env.journal !== undefined ? { appendExternalOperation: env.journal } : {}),
-        profileName: r.scope.profile.name,
       })
     },
     selfUpgrade(r) {
@@ -319,7 +314,8 @@ export function createWebLadder(env: LadderFactoryEnv = {}, targets: WebLadderTa
         ...(r.approvedBuilds !== undefined ? { approvedBuilds: r.approvedBuilds } : {}),
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
         channel: r.channel,
-      }, { ...installDeps(), profileDir: r.scope.profile.dir, profileName: r.scope.profile.name })
+        scope: r.scope,
+      }, installDeps())
     },
   }
 }
@@ -357,9 +353,7 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
         ...(r.version !== undefined ? { version: r.version } : {}),
         ...(r.forceIncompatible !== undefined ? { forceIncompatible: r.forceIncompatible } : {}),
         ...(r.approvedBuilds !== undefined ? { approvedBuilds: r.approvedBuilds } : {}),
-        namespace: r.scope.namespace,
-        profile: r.scope.profile.name,
-        profileDir: r.scope.profile.dir,
+        scope: r.scope,
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
         channel: r.channel,
       }, {
@@ -377,9 +371,7 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
         ...(r.version !== undefined ? { version: r.version } : {}),
         ...(r.forceIncompatible !== undefined ? { forceIncompatible: r.forceIncompatible } : {}),
         ...(r.approvedBuilds !== undefined ? { approvedBuilds: r.approvedBuilds } : {}),
-        namespace: r.scope.namespace,
-        profile: r.scope.profile.name,
-        profileDir: r.scope.profile.dir,
+        scope: r.scope,
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
         channel: r.channel,
       }, {
@@ -395,7 +387,7 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
       const uninstall = targets.uninstall ?? desktopUninstall
       return uninstall(r.pkg, {
         ...managerDeps(),
-        profileDir: r.scope.profile.dir,
+        scope: r.scope,
         channel: r.channel,
         ...(env.journal !== undefined ? { appendExternalOperation: env.journal } : {}),
       })
@@ -404,10 +396,9 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
       const setEnabled = targets.setEnabled ?? desktopToggle
       return setEnabled(r.pkg, r.enabled, {
         ...managerDeps(),
-        profileDir: r.scope.profile.dir,
+        scope: r.scope,
         channel: r.channel,
         ...(env.journal !== undefined ? { appendExternalOperation: env.journal } : {}),
-        profileName: r.scope.profile.name,
       })
     },
     selfUpgrade(r) {
@@ -415,7 +406,7 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
       return selfUp(r.pkg, r.currentVersion ?? '', {
         timeoutMs: r.cfg.timeoutMs,
         ...(r.signal !== undefined ? { signal: r.signal } : {}),
-        profileDir: r.scope.profile.dir,
+        scope: r.scope,
       }, {
         ...managerDeps(),
         npmLatest: (pkg, timeoutMs, signal) => net.npmLatest(pkg, timeoutMs ?? 20_000, signal),

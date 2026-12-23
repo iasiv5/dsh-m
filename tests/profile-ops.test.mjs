@@ -3,6 +3,8 @@
  * 复读校验、needsBuildApproval 结构化、desktopToggle 服务缺席拒绝。
  * 运行：npm run build && node --test tests/profile-ops.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, mkdirSync, rmSync, mkdtempSync } from 'node:fs'
@@ -91,19 +93,19 @@ function depsFor(service, overrides = {}) {
 describe('desktopInstallFromRegistry：守门与委派', () => {
   it('服务缺席 / installBundle 缺席 → DesktopOpsError(no-manager)，零委派', async () => {
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(undefined)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(undefined)),
       (err) => err instanceof DesktopOpsError && err.code === 'no-manager',
     )
     const bare = { listPlugins: async () => [], setPluginEnabled: async () => ({}), setBundleEnabled: async () => ({}) }
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(bare)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(bare)),
       (err) => err.code === 'no-manager',
     )
   })
 
   it('npm 新包成功（applied + listBundles 复读在装）→ InstallResult 形状 + via=desktop-manager', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(res.ok, undefined)
     assert.equal(res.pkg, 'pkg-a')
     assert.equal(res.spec, 'pkg-a@1.2.3', 'npm 精确锁定语义保持')
@@ -120,17 +122,17 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
 
   it('application=restart-required 同成功路径；overridden 如实标注', async () => {
     const { service } = managerStub({ change: { changed: true, application: 'restart-required', stage: 'install', bundle: 'pkg-a' } })
-    const res = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(res.needsRestart, true)
     const { service: s2 } = managerStub({ change: { changed: true, application: 'overridden', stage: 'install', bundle: 'pkg-a' } })
-    const res2 = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(s2))
+    const res2 = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(s2))
     assert.equal(res2.overridden, true, 'overridden 非失败，如实标注')
   })
 
   it('stage=enable + application=failed（可跟在 exitCode 0 后）→ enable-failed', async () => {
     const { service } = managerStub({ change: { changed: true, application: 'failed', stage: 'enable', error: { code: 'operation-error' }, packageResult: { exitCode: 0 } } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'enable-failed',
     )
   })
@@ -139,7 +141,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
     const { service, calls } = managerStub({
       change: { changed: false, application: 'failed', stage: 'install', packageResult: { exitCode: 1, kind: 'build-blocked' }, pendingBuilds: ['pkg-a', 'esbuild-dep'] },
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(res.ok, false)
     assert.equal(res.needsBuildApproval, true)
     assert.deepEqual(res.pendingBuilds, ['pkg-a', 'esbuild-dep'])
@@ -159,9 +161,9 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
       },
     })
     const deps = depsFor(service)
-    const first = await desktopInstallFromRegistry('plug-a', {}, {}, deps)
+    const first = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, deps)
     assert.equal(first.needsBuildApproval, true)
-    const second = await desktopInstallFromRegistry('plug-a', {}, { approvedBuilds: first.pendingBuilds }, deps)
+    const second = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, approvedBuilds: first.pendingBuilds }, deps)
     assert.equal(second.ok, undefined)
     assert.deepEqual(second.buildApprovals, ['pkg-a'])
     assert.equal(calls.installBundle[0].options.approvedBuilds, undefined, '首次尝试不带放行名单')
@@ -171,7 +173,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
   it('application=cancelled → install-refused', async () => {
     const { service } = managerStub({ change: { changed: false, application: 'cancelled', stage: 'install' } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err.code === 'install-refused' && /取消/.test(err.message),
     )
   })
@@ -185,7 +187,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
     ].join('\n')
     const { service } = managerStub({ change: { application: 'failed', error: { code: 'operation-error', diagnostic } } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => {
         assert.ok(err instanceof DesktopOpsError && err.code === 'release-age-wait', `应归类 release-age-wait：${err.message.slice(0, 80)}`)
         assert.ok(err.message.includes('dsh-m@0.9.8'), '应点名锁内违规条目')
@@ -208,7 +210,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
       listInstalled: async () => ({ items: [{ pkg: 'pkg-a', version: '1.2.3', spec: '1.0.0', isDsh: true }], others: [], complete: true }),
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps),
       (err) => {
         assert.equal(err.code, 'release-age-wait')
         assert.ok(err.message.includes('账实分裂'), '应明示账实分裂形态')
@@ -225,7 +227,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
     const diagnostic = '[ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION]\n  dsh-m@0.9.8 was published at 2026-10-01T14:26:10.989Z, within the minimumReleaseAge cutoff (2026-09-30T15:08:06.630Z)'
     const { service } = managerStub({ change: { application: 'failed', error: { code: 'operation-error', diagnostic } } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, depsFor(service)),
       (err) => err.code === 'release-age-wait' && !err.message.includes('账实分裂'),
     )
   })
@@ -233,7 +235,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
   it('复读校验：listBundles 未见目标在装 → verify-failed（不冒充成功）', async () => {
     const { service } = managerStub({ bundles: [{ name: 'other-pkg', installed: true, enabled: true }] })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err.code === 'verify-failed',
     )
   })
@@ -241,7 +243,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
   it('复读校验：listBundles 缺席且无 bundle 字段 → verify-failed', async () => {
     const { service } = managerStub({ listBundles: null, change: { changed: true, application: 'applied', stage: 'install' } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err.code === 'verify-failed',
     )
   })
@@ -250,7 +252,7 @@ describe('desktopInstallFromRegistry：守门与委派', () => {
     // 结构性保证：deps 里根本没有事务/快照注入点；此处锁行为——成功结果不走 capturePreMutationState
     // （若未来有人给它加 web 事务，这里会因 no-manager 之外的路径变化而失败）
     const { service } = managerStub()
-    const res = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(res.via, 'desktop-manager')
     assert.equal(res.fallbackAllBuilds, false, 'desktop 恒不做全量放行')
   })
@@ -275,7 +277,7 @@ describe('desktopInstall/Upgrade：version 位精确 semver 白名单（安全�
   it('install：version = npm 来源前缀改装 → install-refused，installBundle 零调用（红驱动主用例）', async () => {
     const { service, calls } = managerStub()
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { version: 'npm:other-pkg@1.0.0' }, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, version: 'npm:other-pkg@1.0.0' }, depsFor(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'install-refused'
         && err.message.startsWith('version 必须是精确 semver'),
     )
@@ -286,7 +288,7 @@ describe('desktopInstall/Upgrade：version 位精确 semver 白名单（安全�
     const { service, calls } = managerStub()
     for (const bad of ['github:owner/repo', 'https://evil.example.com/x.tgz', 'file:../local-pkg', '1.x', '^1.2.3', 'latest']) {
       await assert.rejects(
-        () => desktopInstallFromRegistry('plug-a', {}, { version: bad }, depsFor(service)),
+        () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, version: bad }, depsFor(service)),
         (err) => err.code === 'install-refused',
         `version=${bad} 必须被拒`,
       )
@@ -296,10 +298,10 @@ describe('desktopInstall/Upgrade：version 位精确 semver 白名单（安全�
 
   it('install：精确 version 正常委派（白名单不误伤）；npmLatest 路径零漂移', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopInstallFromRegistry('plug-a', {}, { version: '1.2.3' }, depsFor(service))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, version: '1.2.3' }, depsFor(service))
     assert.equal(res.spec, 'pkg-a@1.2.3')
     assert.equal(calls.installBundle.length, 1)
-    const res2 = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    const res2 = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(res2.spec, 'pkg-a@1.2.3')
     assert.equal(calls.installBundle.length, 2)
   })
@@ -307,7 +309,7 @@ describe('desktopInstall/Upgrade：version 位精确 semver 白名单（安全�
   it('upgrade：version = npm 来源前缀改装 → install-refused，installBundle 零调用', async () => {
     const { service, calls } = managerStub()
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, { version: 'npm:other-pkg@9.9.9' }, upgradeDepsLocal(service)),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE, version: 'npm:other-pkg@9.9.9' }, upgradeDepsLocal(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'install-refused'
         && err.message.startsWith('version 必须是精确 semver'),
     )
@@ -316,7 +318,7 @@ describe('desktopInstall/Upgrade：version 位精确 semver 白名单（安全�
 
   it('upgrade：精确 version 正常覆盖安装（零漂移）', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { version: '1.2.4' }, upgradeDepsLocal(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE, version: '1.2.4' }, upgradeDepsLocal(service))
     assert.equal(calls.installBundle.length, 1)
     assert.equal(calls.installBundle[0].spec, 'pkg-a@1.2.4')
     assert.ok(res.version !== undefined || res.pkg === 'pkg-a')
@@ -329,16 +331,16 @@ describe('desktopInstallFromRegistry：compat 预检与 github 源', () => {
     const precheck = async () => issue
     const { service } = managerStub()
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service, { precheck })),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service, { precheck })),
       (err) => err instanceof IncompatibleError,
     )
-    const res = await desktopInstallFromRegistry('plug-a', {}, { forceIncompatible: true }, depsFor(service, { precheck }))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, forceIncompatible: true }, depsFor(service, { precheck }))
     assert.deepEqual(res.compat, issue)
   })
 
   it('github 源：spec=github:repo#sha、compatSkipped=github-source、sha/tag 随结果', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopInstallFromRegistry('plug-gh', {}, {}, depsFor(service, {
+    const res = await desktopInstallFromRegistry('plug-gh', {}, { scope: SCOPE }, depsFor(service, {
       entry: { id: 'plug-gh', name: 'GH', description: '', category: 'tools', tags: [], source: 'github', github: 'owner/repo' },
     }))
     const sha = 'a'.repeat(40)
@@ -358,8 +360,8 @@ describe('desktopInstallFromRegistry：compat 预检与 github 源', () => {
     }
     const deps = depsFor(service, { loadRegistry })
     delete deps.resolveEntry
-    await desktopInstallFromRegistry('plug-a', {}, { profile: 'desktop' }, deps)
-    assert.equal(seen[0].scope.profile.name, 'desktop', 'resolveRegistryEntry 读侧 scope 按 opts.profile 分段（T3b）')
+    await desktopInstallFromRegistry('plug-a', {}, { scope: { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' } }, deps)
+    assert.equal(seen[0].scope.profile.name, 'desktop', 'resolveRegistryEntry 读侧 scope 按 opts.profile 分段（T3b/T4 scope 单源）')
   })
 })
 
@@ -377,7 +379,7 @@ describe('desktopToggle', () => {
 
   it('服务缺席 → ToggleError(unaddressable)，绝不走 fallback 文件写', async () => {
     await assert.rejects(
-      () => desktopToggle('pkg-x', true, { getService: () => undefined, profileDir }),
+      () => desktopToggle('pkg-x', true, { getService: () => undefined, scope: makeScope(profileDir) }),
       (err) => err.code === 'unaddressable',
     )
   })
@@ -392,7 +394,7 @@ describe('desktopToggle', () => {
         return { application: 'applied' }
       },
     }
-    const res = await desktopToggle('pkg-x', true, { getService: () => service, profileDir })
+    const res = await desktopToggle('pkg-x', true, { getService: () => service, scope: makeScope(profileDir) })
     assert.deepEqual(calls.setBundle, [['pkg-x', true]])
     assert.equal(res.via, 'delegate')
     assert.equal(res.applied, 'live')
@@ -407,7 +409,7 @@ describe('desktopToggle', () => {
     const res = await desktopToggle('pkg-x', true, {
       getService: () => undefined,
       ensureService: async () => service,
-      profileDir,
+      scope: makeScope(profileDir),
     })
     assert.equal(res.via, 'delegate')
   })
@@ -485,7 +487,7 @@ describe('desktopUpgradeFromRegistry：覆盖安装（dsh-market 同策略）', 
 
   it('覆盖安装：registry 命中 → installBundle(pkg@latest) → 成功 + fromVersion + via=desktop-manager', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, upgradeDeps(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, upgradeDeps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3'])
     assert.equal(res.via, 'desktop-manager')
     assert.equal(res.version, '1.2.3')
@@ -496,7 +498,7 @@ describe('desktopUpgradeFromRegistry：覆盖安装（dsh-market 同策略）', 
   it('desktop profile 未安装该插件 → install-refused', async () => {
     const { service } = managerStub()
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, upgradeDeps(service, { installed: [] })),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, upgradeDeps(service, { installed: [] })),
       (err) => err instanceof DesktopOpsError && err.code === 'install-refused' && /未安装/.test(err.message),
     )
   })
@@ -515,7 +517,7 @@ describe('desktopUpgradeFromRegistry：覆盖安装（dsh-market 同策略）', 
       githubLatestTag: async () => ({ tag: 'v2.0.0', sha: 'c'.repeat(40) }),
       precheck: async () => null,
     }
-    const res = await desktopUpgradeFromRegistry('owner-repo', {}, {}, deps)
+    const res = await desktopUpgradeFromRegistry('owner-repo', {}, { scope: SCOPE }, deps)
     assert.deepEqual(calls.installBundle.map((c) => c.spec), [`github:owner/repo#${'c'.repeat(40)}`])
     assert.equal(res.fromVersion, '0.1.0')
     assert.equal(res.needsRestart, true)
@@ -525,7 +527,7 @@ describe('desktopUpgradeFromRegistry：覆盖安装（dsh-market 同策略）', 
   // npm 已装项经合成条目继续升级（条目查找 = 元数据增强，非前置条件）。
   it('收录清单不可用 → npm 已装项经合成条目升级成功（installBundle 收到 pkg@latest）', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, upgradeDeps(service, {
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, upgradeDeps(service, {
       loadRegistry: async () => ({ ...registryWith([]), status: 'unavailable' }),
       installed: [{ pkg: 'pkg-a', name: 'Plug A', version: '1.0.0', source: 'npm', spec: '^1.0.0' }],
     }))
@@ -537,7 +539,7 @@ describe('desktopUpgradeFromRegistry：覆盖安装（dsh-market 同策略）', 
   it('本地 file: spec 已装项 → upgrade-unsupported（B5 边界，结构化指引 + #35 reason 透出）', async () => {
     const { service } = managerStub()
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, upgradeDeps(service, {
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, upgradeDeps(service, {
         entries: [],
         installed: [{ pkg: 'pkg-a', name: 'Plug A', version: '1.0.0', source: 'npm', spec: 'file:../pkg-a' }],
       })),
@@ -550,7 +552,7 @@ describe('desktopUpgradeFromRegistry：覆盖安装（dsh-market 同策略）', 
 
   it('no-manager（同步与 ensure 均无）→ no-manager', async () => {
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, upgradeDeps(undefined, { deps: { ensureService: async () => undefined } })),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, upgradeDeps(undefined, { deps: { ensureService: async () => undefined } })),
       (err) => err instanceof DesktopOpsError && err.code === 'no-manager',
     )
   })
@@ -581,7 +583,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       calls.installBundle.push({ spec, options })
       return calls.installBundle.length === 1 ? { ...GUARD_FAIL } : { ...OK }
     } })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service, { installed: [{ pkg: 'pkg-a', name: 'Plug A', version: '1.0.0' }] }))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service, { installed: [{ pkg: 'pkg-a', name: 'Plug A', version: '1.0.0' }] }))
     assert.deepEqual(calls.removeBundle, ['pkg-a'], '恰好卸载旧版一次')
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3'], '第二腿仍装新 spec')
     assert.match(res.output, /two-step/)
@@ -594,7 +596,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       if (calls.installBundle.length === 2) return { ...ADD_FAIL }
       return { ...OK }
     } })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3', 'pkg-a@0.9.0'], '第三腿=旧版 spec（回装）')
     assert.deepEqual(calls.removeBundle, ['pkg-a'])
     assert.equal(res.degraded, true)
@@ -612,7 +614,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       return { ...ADD_FAIL, error: { code: 'rollback-boom' } }
     } })
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service)),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed',
     )
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3', 'pkg-a@0.9.0'])
@@ -630,7 +632,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       },
     })
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service)),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'remove-failed',
     )
     assert.equal(calls.installBundle.length, 1, 'remove 失败不回装不重试')
@@ -645,7 +647,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       return { ...OK }
     } })
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service)),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'install-refused'
         && err.message.includes('已恢复旧版 0.9.0') && err.message.includes('未做升级'),
     )
@@ -659,7 +661,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       if (calls.installBundle.length === 2) return { changed: false, application: 'failed', stage: 'install', packageResult: { kind: 'build-blocked' }, pendingBuilds: ['pkg-a'] }
       return { ...OK }
     } })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service))
     assert.equal(res.ok, false)
     assert.equal(res.needsBuildApproval, true)
     assert.deepEqual(res.pendingBuilds, ['pkg-a'])
@@ -673,7 +675,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       return { changed: false, application: 'failed', stage: 'install', packageResult: { kind: 'build-blocked' }, pendingBuilds: ['pkg-a'] }
     } })
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service)),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed'
         && Array.isArray(err.details?.pendingBuilds) && err.details.pendingBuilds.length > 0,
     )
@@ -693,7 +695,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
     } })
     const deps = twoStepDeps(service, { installed: [{ pkg: 'pkg-a', name: 'Plug A', version: '1.0.0', spec: '1.0.0' }] })
     deps.listInstalled = async () => ({ items: [{ pkg: 'pkg-a', name: 'Plug A', version: ledgerVersion, spec: ledgerVersion }] })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3'], '改判成功：零回装腿')
     assert.deepEqual(calls.removeBundle, ['pkg-a'])
     assert.equal(res.version, '1.2.3', '账实相符：目标版落账')
@@ -710,7 +712,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       if (calls.installBundle.length === 2) return { ...ADD_FAIL }
       return { ...OK }
     } })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service))
     assert.equal(res.degraded, true)
     assert.equal(res.restoredTo, '0.9.0')
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3', 'pkg-a@0.9.0'])
@@ -723,7 +725,7 @@ describe('desktopUpgradeFromRegistry：already-installed 两步化 + 兜底回�
       return calls.installBundle.length === 1 ? { ...ADD_FAIL } : { ...OK }
     } })
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service)),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service)),
       (err) => err instanceof DesktopOpsError,
     )
     assert.equal(calls.installBundle.length, 1, '首腿真失败零回装（旧版未被 remove，无需回装）')
@@ -749,7 +751,7 @@ describe('desktopInstallFromRegistry：install 路径静默两步化 + 全新安
 
   it('T6：全新安装（listInstalled 空）→ removeBundle 恒零调用（单步语义不回归）', async () => {
     const { service, calls } = managerStub()
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-t6' }, offlineDeps(service, {
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-t6' }, offlineDeps(service, {
       listInstalled: async () => ({ items: [], others: [], complete: true }),
     }))
     assert.deepEqual(calls.removeBundle, [], '全新安装零 removeBundle')
@@ -762,7 +764,7 @@ describe('desktopInstallFromRegistry：install 路径静默两步化 + 全新安
       calls.installBundle.push({ spec, options })
       return calls.installBundle.length === 1 ? { ...GUARD_FAIL } : { ...OK }
     } })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-t7' }, offlineDeps(service, {
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-t7' }, offlineDeps(service, {
       listInstalled: async () => ({ items: [{ pkg: 'pkg-a', name: 'Plug A', version: '0.5.0', spec: '0.5.0' }], others: [], complete: true }),
     }))
     assert.deepEqual(calls.removeBundle, ['pkg-a'], '守卫命中 → 卸载旧版一次')
@@ -807,7 +809,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
       if (calls.installBundle.length === 2) return { ...ENABLE_RACE }
       return { ...OK }
     } })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3', 'pkg-a@1.2.3'], '第二腿重试一次')
     assert.deepEqual(calls.removeBundle, ['pkg-a'])
     assert.match(res.output, /two-step/)
@@ -822,7 +824,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
       if (calls.installBundle.length === 3) return { ...ENABLE_RACE }
       return { ...OK }
     } })
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, {}, twoStepDeps(service))
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, twoStepDeps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3', 'pkg-a@0.9.0', 'pkg-a@0.9.0'], '回装腿重试一次')
     assert.equal(res.degraded, true)
     assert.equal(res.restoredTo, '0.9.0')
@@ -839,7 +841,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
     const deps = twoStepDeps(service)
     deps.listInstalled = async () => ({ items: [{ pkg: 'pkg-a', name: 'Plug A', version: '0.9.0', spec: '0.9.0' }], others: [], complete: true })
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, { profileDir: 'X:/profile-tb1' }, deps),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE, profileDir: 'X:/profile-tb1' }, deps),
       (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed'
         && err.message.includes('已写入')
         && err.message.includes('重启')
@@ -865,7 +867,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
         : { items: [], others: [], complete: true }
     }
     await assert.rejects(
-      () => desktopUpgradeFromRegistry('pkg-a', {}, { profileDir: 'X:/profile-tb2' }, deps),
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE, profileDir: 'X:/profile-tb2' }, deps),
       (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed'
         && err.message.includes('可能缺席')
         && err.message.includes('手动重装 pkg-a@0.9.0')
@@ -884,7 +886,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
         return { changed: true, application: 'restart-required', stage: 'install', bundle: 'dsh-m', packageResult: { exitCode: 0 } }
       },
     })
-    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', {}, d3Deps(service))
+    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', { scope: SCOPE }, d3Deps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['https://example.com/dsh-m-2.0.0.tgz', 'https://example.com/dsh-m-2.0.0.tgz'], 'D3 同 URL 重试一次')
     assert.equal(res.needsRestart, true)
     assert.equal((await readUpgradeIntent())?.status, 'resolved')
@@ -899,7 +901,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
         return { changed: true, application: 'applied', stage: 'install', bundle: 'dsh-m', packageResult: { exitCode: 0 } }
       },
     })
-    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', {}, d3Deps(service))
+    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', { scope: SCOPE }, d3Deps(service))
     assert.equal(res.needsRestart, false, 'R10：applied → 无需重启横幅（core 直钉）')
     assert.equal((await readUpgradeIntent())?.outcome, 'ok')
   })
@@ -931,7 +933,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
         calls.installBundle.push({ spec, options })
         return calls.installBundle.length === 1 ? { ...GUARD_FAIL_2 } : { ...OK_2 }
       } })
-      const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-tc1' }, freshDeps(service, async () => ({ items: [], others: [], complete: true })))
+      const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-tc1' }, freshDeps(service, async () => ({ items: [], others: [], complete: true })))
       assert.deepEqual(calls.removeBundle, ['pkg-a'], '守卫命中即 remove（宿主说在装，remove 就是官方语义）')
       assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3'])
       assert.match(res.output, /already-installed → two-step/)
@@ -944,7 +946,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
         return { ...ADD_FAIL_2 }
       } })
       await assert.rejects(
-        () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-tc2' }, freshDeps(service, async () => ({ items: [], others: [], complete: true }))),
+        () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-tc2' }, freshDeps(service, async () => ({ items: [], others: [], complete: true }))),
         (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed'
           && err.message.includes('可能缺席')
           && err.details?.installedVersion === undefined,
@@ -967,7 +969,7 @@ describe('enable 竞速重试普适化 + 回装失败账实复读（0.10.1，真
           : { items: [{ pkg: 'pkg-a', name: 'Plug A', version: '0.4.1', spec: '0.4.1' }], others: [], complete: true }
       })
       await assert.rejects(
-        () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-tc3' }, deps),
+        () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-tc3' }, deps),
         (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed'
           && err.message.includes('已写入')
           && err.message.includes('重启')
@@ -999,7 +1001,7 @@ describe('D3 账实改判（0.10.2，0.10.0→0.10.1 真机伪失败事件）', 
         return { ...AI_FAIL }
       },
     })
-    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.10.0', { profileDir: 'X:/d3-d1' }, d3Deps2(service, async () => ({
+    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.10.0', { scope: { profile: { name: 'desktop', kind: 'desktop', dir: 'X:/d3-d1', source: 'host' }, namespace: 'host' } }, d3Deps2(service, async () => ({
       items: [{ pkg: 'dsh-m', name: 'dsh-m', version: '0.10.1', spec: 'https://registry.npmmirror.com/dsh-m/-/dsh-m-0.10.1.tgz' }],
       others: [],
       complete: true,
@@ -1023,7 +1025,7 @@ describe('D3 账实改判（0.10.2，0.10.0→0.10.1 真机伪失败事件）', 
       },
     })
     await assert.rejects(
-      () => desktopSelfUpgradeViaTarball('dsh-m', '0.10.0', { profileDir: 'X:/d3-d2' }, d3Deps2(service, async () => ({
+      () => desktopSelfUpgradeViaTarball('dsh-m', '0.10.0', { scope: { profile: { name: 'desktop', kind: 'desktop', dir: 'X:/d3-d2', source: 'host' }, namespace: 'host' } }, d3Deps2(service, async () => ({
         items: [{ pkg: 'dsh-m', name: 'dsh-m', version: '0.10.0', spec: '0.10.0' }],
         others: [],
         complete: true,
@@ -1057,7 +1059,7 @@ describe('desktopSelfUpgradeViaTarball：D3 tarball 直覆盖（0.10.0）', () =
     freshIntentFile()
     const { service, calls } = managerStub({ bundles: [{ name: 'dsh-m', installed: true, enabled: true }] })
     await assert.rejects(
-      () => desktopSelfUpgradeViaTarball('dsh-m', '2.0.0', {}, d3Deps(service)),
+      () => desktopSelfUpgradeViaTarball('dsh-m', '2.0.0', { scope: SCOPE }, d3Deps(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'install-refused' && /已是最新|无需升级/.test(err.message),
     )
     assert.equal(calls.installBundle.length, 0)
@@ -1073,7 +1075,7 @@ describe('desktopSelfUpgradeViaTarball：D3 tarball 直覆盖（0.10.0）', () =
         return { ...D3_OK }
       },
     })
-    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', {}, d3Deps(service))
+    const res = await desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', { scope: SCOPE }, d3Deps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['https://example.com/dsh-m-2.0.0.tgz'])
     assert.equal(calls.installBundle[0].options?.enabled, true)
     assert.equal(res.needsRestart, true, 'restart-required 忠实透传（R10）')
@@ -1089,7 +1091,7 @@ describe('desktopSelfUpgradeViaTarball：D3 tarball 直覆盖（0.10.0）', () =
     freshIntentFile()
     const { service, calls } = managerStub({ bundles: [{ name: 'dsh-m', installed: true, enabled: true }] })
     await assert.rejects(
-      () => desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', {}, d3Deps(service, {
+      () => desktopSelfUpgradeViaTarball('dsh-m', '0.9.94', { scope: SCOPE }, d3Deps(service, {
         npmTarballUrl: async () => { throw new Error('packument boom') },
       })),
       /packument boom/,
@@ -1123,7 +1125,7 @@ describe('SELF_PKG core 缝改道：desktopUpgrade/desktopInstall(dsh-m) 一律 
         return { ...D3_OK }
       },
     })
-    const res = await desktopUpgradeFromRegistry('dsh-m', {}, {}, seamDeps(service))
+    const res = await desktopUpgradeFromRegistry('dsh-m', {}, { scope: SCOPE }, seamDeps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['https://example.com/dsh-m-0.10.0.tgz'])
     assert.deepEqual(calls.removeBundle, [], '自升级绝不走 remove+add')
     assert.equal(res.needsRestart, true)
@@ -1137,7 +1139,7 @@ describe('SELF_PKG core 缝改道：desktopUpgrade/desktopInstall(dsh-m) 一律 
         return { ...D3_OK }
       },
     })
-    const res = await desktopInstallFromRegistry('dsh-m', {}, { profileDir: 'X:/profile-t17' }, seamDeps(service))
+    const res = await desktopInstallFromRegistry('dsh-m', {}, { scope: SCOPE, profileDir: 'X:/profile-t17' }, seamDeps(service))
     assert.deepEqual(calls.installBundle.map((c) => c.spec), ['https://example.com/dsh-m-0.10.0.tgz'])
     assert.deepEqual(calls.removeBundle, [], '自升级绝不走 remove+add')
     assert.equal(res.needsRestart, true)
@@ -1161,7 +1163,7 @@ describe('desktopInstallFromRegistry：enable 失败自动重试与文案精确�
         ? { ...ENABLE_FAIL }
         : { changed: true, application: 'applied', stage: 'enable', bundle: 'pkg-a', packageResult: { exitCode: 0 } }
     } })
-    const res = await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(res.ok, undefined, '成功形态沿用 InstallResult（无 ok 布尔）')
     assert.equal(res.via, 'desktop-manager')
     assert.equal(calls.installBundle.length, 2, '恰好自动重试一次')
@@ -1174,7 +1176,7 @@ describe('desktopInstallFromRegistry：enable 失败自动重试与文案精确�
       return { ...ENABLE_FAIL }
     } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'enable-failed'
         && !err.message.includes('包已写入')
         && err.message.includes('官方未回传包写入结果'),
@@ -1186,7 +1188,7 @@ describe('desktopInstallFromRegistry：enable 失败自动重试与文案精确�
     _setEnableRetryDelayForTests(0)
     const { service } = managerStub({ installBundle: async () => ({ ...ENABLE_FAIL, packageResult: { exitCode: 0 } }) })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'enable-failed' && err.message.includes('包已写入但未能启用'),
     )
   })
@@ -1198,7 +1200,7 @@ describe('desktopInstallFromRegistry：enable 失败自动重试与文案精确�
       return { changed: false, application: 'failed', stage: 'install', error: { code: 'boom' }, packageResult: { exitCode: 1 } }
     } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service)),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service)),
       (err) => err instanceof DesktopOpsError && err.code === 'install-refused',
     )
     assert.equal(calls.installBundle.length, 1, '非 enable 失败不触发重试')
@@ -1225,7 +1227,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
         return { applied: true, form: 'created-exact' }
       },
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(calls.installBundle.length, 1, '默认策略不拦截（官方管理器对显式点名直接安装）')
     assert.equal(registered.length, 1)
     assert.deepEqual(registered[0].target, { pkg: 'pkg-a', version: '1.2.3' })
@@ -1239,7 +1241,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       workspacePolicy: () => explicitPolicy(1440),
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps),
       (err) => err.code === 'release-age-wait' && err.message.includes('pkg-a@1.2.3') && err.message.includes('未触碰 profile 文件'),
     )
     assert.equal(calls.installBundle.length, 0, '显式策略是真的会拦（NO_MATURE_MATCHING_VERSION）')
@@ -1249,7 +1251,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       workspacePolicy: () => ({ explicitAge: false, minimumReleaseAgeMin: null, strict: true, excludes: [] }),
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps2),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps2),
       (err) => err.code === 'release-age-wait',
     )
     assert.equal(c2.installBundle.length, 0)
@@ -1262,14 +1264,14 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       packumentTimes: async () => ({ '1.2.3': isoAgo(11 * MIN) }),
       workspacePolicy: () => explicitPolicy(1440, ['@scope/pkg-a@1.2.3']),
     })
-    const res = await desktopInstallFromRegistry('plug-scoped', {}, { profileDir: 'X:/profile-demo' }, scopedDeps)
+    const res = await desktopInstallFromRegistry('plug-scoped', {}, { scope: { profile: { name: 'desktop', kind: 'desktop', dir: 'X:/profile-demo', source: 'host' }, namespace: 'host' } }, scopedDeps)
     assert.equal(res.spec, '@scope/pkg-a@1.2.3')
     const unscoped = managerStub()
     const unscopedDeps = depsFor(unscoped.service, {
       packumentTimes: async () => ({ '1.2.3': isoAgo(11 * MIN) }),
       workspacePolicy: () => explicitPolicy(1440, ['pkg-a@1.2.3']),
     })
-    await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, unscopedDeps)
+    await desktopInstallFromRegistry('plug-a', {}, { scope: { profile: { name: 'desktop', kind: 'desktop', dir: 'X:/profile-demo', source: 'host' }, namespace: 'host' } }, unscopedDeps)
     assert.equal(unscoped.calls.installBundle.length, 1)
   })
 
@@ -1279,14 +1281,14 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       packumentTimes: async () => ({ '1.2.3': isoAgo(25 * 60 * MIN) }),
       workspacePolicy: defaultPolicy,
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(res.spec, 'pkg-a@1.2.3')
     assert.equal(calls.installBundle.length, 1)
   })
 
   it('profileDir 缺席 → 预检与治理跳过（fail-open），照常委派', async () => {
     const { service, calls } = managerStub()
-    await desktopInstallFromRegistry('plug-a', {}, {}, depsFor(service))
+    await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, depsFor(service))
     assert.equal(calls.installBundle.length, 1)
   })
 
@@ -1296,7 +1298,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       packumentTimes: async () => null,
       workspacePolicy: defaultPolicy,
     })
-    await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(calls.installBundle.length, 1)
   })
 
@@ -1307,7 +1309,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       workspacePolicy: () => explicitPolicy(1440, ['dsh-m@0.9.18']),
       governExclude: async () => ({ ok: true, changed: true, mergedNames: ['dsh-m'] }),
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(calls.installBundle.length, 1)
     assert.ok(res.output.includes('；排除条目治理：合并 dsh-m'), `output 应含治理短语：${res.output}`)
   })
@@ -1321,7 +1323,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
         throw new Error('disk full')
       },
     })
-    await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(calls.installBundle.length, 1)
   })
 
@@ -1333,7 +1335,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       governExclude: async () => ({ ok: true, changed: true, mergedNames: ['dsh-m'] }),
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps),
       (err) => err.code === 'release-age-wait' && err.message.includes('排除条目治理：合并 dsh-m'),
     )
     assert.equal(calls.installBundle.length, 0)
@@ -1355,7 +1357,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       governExclude: async () => ({ ok: true, changed: true, mergedNames: ['dsh-m'] }),
       registerExclude: async () => ({ applied: true, form: 'merged' }),
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(calls.installBundle.length, 2, '治理生效后恰好重试一次')
     assert.ok(res.output.includes('；排除条目治理：合并 dsh-m'))
     assert.ok(res.output.includes('；排除条目已登记 pkg-a@1.2.3（merged）'))
@@ -1374,7 +1376,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       governExclude: async () => ({ ok: true, changed: false }),
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps),
       (err) => err.code === 'release-age-wait' && err.message.includes('可重试'),
     )
     assert.equal(calls.installBundle.length, 1)
@@ -1395,7 +1397,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       governExclude: async () => ({ ok: true, changed: true, mergedNames: ['dsh-m'] }),
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps),
       (err) => err.code === 'release-age-wait' && err.message.includes('排除条目治理：合并 dsh-m') && err.message.includes('可重试'),
     )
     assert.equal(calls.installBundle.length, 2)
@@ -1409,13 +1411,13 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
     }
     const cancelled = managerStub({ change: { changed: false, application: 'cancelled', stage: 'install' } })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, depsFor(cancelled.service, { governExclude: countingGovern })),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, depsFor(cancelled.service, { governExclude: countingGovern })),
       (err) => err.code === 'install-refused',
     )
     const blocked = managerStub({
       change: { changed: false, application: 'failed', stage: 'install', packageResult: { exitCode: 1, kind: 'build-blocked' }, pendingBuilds: ['pkg-a'] },
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, depsFor(blocked.service, { governExclude: countingGovern }))
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, depsFor(blocked.service, { governExclude: countingGovern }))
     assert.equal(res.needsBuildApproval, true)
     // 两例各有 1 次闸门层治理（委派前），挂点3 未触发（installBundle 均无二次调用）
     assert.equal(governCalls, 2)
@@ -1440,7 +1442,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
         return { applied: true, form: 'created-composite' }
       },
     }
-    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(res.fromVersion, '1.1.0')
     assert.deepEqual(registered, [{ pkg: 'pkg-a', version: '1.2.3', previousVersion: '1.1.0' }])
     assert.equal(calls.installBundle.length, 1)
@@ -1466,7 +1468,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
         return governCalls === 1 ? { ok: true, changed: false } : { ok: true, changed: true, mergedNames: ['dsh-m'] }
       },
     })
-    const res = await desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps)
+    const res = await desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps)
     assert.equal(calls.installBundle.length, 2)
     assert.equal(governCalls, 2)
     assert.ok(res.output.includes('；排除条目治理：合并 dsh-m'), `挂点3 治理短语应留痕：${res.output}`)
@@ -1491,7 +1493,7 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       },
     })
     await assert.rejects(
-      () => desktopInstallFromRegistry('plug-a', {}, { profileDir: 'X:/profile-demo' }, deps),
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE, profileDir: 'X:/profile-demo' }, deps),
       (err) => err.code === 'release-age-wait' && err.message.includes('排除条目治理：合并 dsh-m'),
     )
     assert.equal(calls.installBundle.length, 2)
