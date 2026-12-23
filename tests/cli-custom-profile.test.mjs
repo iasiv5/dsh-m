@@ -155,6 +155,37 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
     assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'search 已装徽标不得落 webProfileDir()')
     assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
   })
+
+  // ---------- web 梯 profile 漏传修复（0.13.5 前置）：写命令 opts 与 registry 读命令同段缓存 ----------
+  it('--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts 收 profile 名', async () => {
+    const captured = []
+    const { code: installCode } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
+      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ fn: 'install', opts, deps }); return installResult },
+    })
+    assert.equal(installCode, 0)
+    assert.equal(captured[0].opts.profile, 'aqua', 'installFromRegistry opts.profile 与 desktop 臂同键同形态（resolveRegistryEntry 读侧缓存分段）')
+    assert.equal(captured[0].deps.profileName, 'aqua', 'deps 原样不动（写路径目录权威）')
+
+    const { code: upgradeCode } = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
+      upgradePlugin: async (pkg, cfg, opts, deps) => { captured.push({ fn: 'upgrade', opts, deps }); return upgradeResult },
+    })
+    assert.equal(upgradeCode, 0)
+    assert.equal(captured[1].opts.profile, 'aqua', 'upgradePlugin opts.profile 同透传（resolveUpgradeTarget 梯）')
+    assert.equal(captured[1].deps.profileName, 'aqua', 'deps 原样不动')
+  })
+
+  it("--profile aqua registry → loadRegistry opts.profile === 'aqua'（读侧不再落 web 段缓存）", async () => {
+    const captured = []
+    const { code } = await runCapture(['registry', '--profile', 'aqua'], {
+      loadRegistry: async (cfg, opts) => {
+        captured.push(opts)
+        return { configuredAddress: '', activeAddress: 'https://example.com/r.json', source: 'default-raw', status: 'ready', isDefault: true, stale: false, fetchedAt: '2026-12-23T00:00:00.000Z', errors: [], count: 1, registry: { version: 1, plugins: [{ id: 'p', name: 'P', category: 'tools', source: 'npm', npm: 'pkg-p' }] } }
+      },
+    })
+    assert.equal(code, 0)
+    assert.equal(captured[0].profile, 'aqua', 'dshm registry 读侧按 --profile 分段（与写命令同段）')
+    assert.equal(captured[0].namespace, 'cli', 'namespace 通道键不受影响')
+  })
 })
 
 describe('dshm restart --yes 上次重启终态行（issue #51 / ADR-0032）', () => {

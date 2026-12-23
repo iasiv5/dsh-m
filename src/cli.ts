@@ -379,7 +379,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     }
 
     case 'registry': {
-      const loaded: LoadedRegistry = await d.loadRegistry(cfg, { namespace: 'cli', force: flags.force === true })
+      // web 梯 profile 漏传修复：--profile <名> registry 读侧同段缓存（此前恒落 web 段）
+      const loaded: LoadedRegistry = await d.loadRegistry(cfg, { namespace: 'cli', force: flags.force === true, profile: cliProfileName })
       if (loaded.status === 'unavailable') {
         for (const line of unavailableLines(loaded)) err(line)
         return 1
@@ -408,6 +409,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
           ...(approvedBuilds !== undefined && approvedBuilds.length > 0 ? { approvedBuilds } : {}),
           namespace: 'cli',
           channel: 'cli',
+          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段
+          profile: cliProfileName,
         }, { profileDir: cliProfileDir, profileName: cliProfileName })
       } catch (e) {
         if (e instanceof InstallGuardError) {
@@ -444,6 +447,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
           ...(approvedBuilds !== undefined && approvedBuilds.length > 0 ? { approvedBuilds } : {}),
           namespace: 'cli',
           channel: 'cli',
+          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段
+          profile: cliProfileName,
         }, { profileDir: cliProfileDir, profileName: cliProfileName })
       } catch (e) {
         if (e instanceof InstallGuardError) {

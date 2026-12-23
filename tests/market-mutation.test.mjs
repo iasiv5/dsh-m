@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { listMarket, listInstalledWithMeta } from '../lib/core/market.js'
-import { installFromRegistry, upgradePlugin, uninstallPlugin, capturePreMutationState, derivePrior } from '../lib/core/market-mutation.js'
+import { installFromRegistry, upgradePlugin, uninstallPlugin, resolveRegistryEntry, capturePreMutationState, derivePrior } from '../lib/core/market-mutation.js'
 import { UpgradePathUnsupportedError } from '../lib/core/upgrade-target.js'
 import { _resetMergedMarketForTests, _mergedMarketStatsForTests } from '../lib/core/merged-market.js'
 import { IncompatibleError } from '../lib/core/compat-check.js'
@@ -1481,5 +1481,117 @@ describe('ADR-0030 读侧接线：upgradePluginLocked 已装枚举目录', () =>
     }
     await assert.rejects(() => upgradePlugin('p', cfg, {}, deps), /web profile 未安装该插件/)
     assert.equal(captured[0], undefined, '调用方未接线时实参保持 undefined（由 installed 层缺省兜底），不得显式传推导值')
+  })
+})
+
+// ---------- web 梯/registry profile 漏传修复（0.13.5 前置）：通道实参形态 opts.profile 透传 ----------
+// 生产 web 臂（host-api/tools/cli）此前只传 deps 的 profileDir/profileName、opts.profile 恒缺，
+// resolveRegistryEntry / upgradePlugin → resolveUpgradeTarget 读 opts.profile 落 web 段缓存
+// （自定义名 profile 重拉整份目录 / 断网误报「registry 中没有该条目」）。本 describe 以
+// 「通道实参形态」（opts.profile + deps.profileDir/profileName 同携，与修复后生产一致）钉
+// core 透传契约；desktop 形态（profile-ops :249，deps 仅 loadRegistry）反向断言防回归。
+describe('通道实参形态：opts.profile 透传 loadRegistry / fetchCommunityCatalog（web 梯 profile 漏传修复）', () => {
+  it('installFromRegistry 通道形态（opts.profile=aqua + deps.profileDir/Name）→ 双注入点收 profile=aqua', async () => {
+    const profileDir = txProfile({
+      'package.json': JSON.stringify({ dependencies: { existing: '^1.0.0' } }, null, 2) + '\n',
+      'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
+      'pnpm-workspace.yaml': 'packages:\n  - .\n',
+    })
+    try {
+      const { runner } = mockTxRunner({
+        add: [async () => {
+          writeFileSync(join(profileDir, 'package.json'), JSON.stringify({ dependencies: { existing: '^1.0.0', '@scope/pkg-b': '1.1.0' } }, null, 2) + '\n')
+          writeFileSync(join(profileDir, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'
+
+packages:
+  '@scope/pkg-b@1.1.0':
+    resolution: {integrity: ${sha512('good')}}
+`)
+          writeInstalledMarkerPkg(profileDir, '@scope/pkg-b')
+          return { class: 'ok', output: 'add-ok', buildApprovals: [], fallbackAllBuilds: false }
+        }],
+      }, profileDir)
+      const regCalls = []
+      const communityCalls = []
+      const deps = {
+        loadRegistry: async (_cfg, opts) => { regCalls.push(opts); return readyLoaded([]) },
+        npmLatest: async () => ({ version: '1.1.0', integrity: sha512('good') }),
+        precheck: async () => null,
+        fetchCommunityCatalog: async (_cfg, opts) => { communityCalls.push(opts); return communityLoaded([communityRaw('pkg-b', 'o', { npm: '@scope/pkg-b' })]) },
+        profileDir,
+        profileName: 'aqua',
+        transaction: { runner: () => runner, profileDir },
+      }
+      // host-api install 臂通道形态：namespace 'host' + channel 'panel' + profile + signal 缺省
+      const res = await installFromRegistry('o--pkg-b', cfg, { namespace: 'host', channel: 'panel', profile: 'aqua' }, deps)
+      assert.equal(res.pkg, '@scope/pkg-b', '夹具前提：主清单 miss → 社区命中完成安装')
+      assert.equal(regCalls[0].profile, 'aqua', 'loadRegistry 读侧按 opts.profile 分段缓存')
+      assert.equal(regCalls[0].namespace, 'host', 'namespace 通道键不受本次修复影响')
+      assert.equal(communityCalls[0].profile, 'aqua', 'fetchCommunityCatalog 同段缓存（mergedOutcome 物化代）')
+    } finally {
+      rmSync(profileDir, { recursive: true, force: true })
+    }
+  })
+
+  it('upgradePlugin 通道形态 → loadRegistry / fetchCommunityCatalog 收 profile=aqua（resolveUpgradeTarget 梯）', async () => {
+    const profileDir = txProfile({
+      'package.json': JSON.stringify({ dependencies: { '@scope/pkg-b': '1.0.0' } }, null, 2) + '\n',
+      'pnpm-lock.yaml': `lockfileVersion: '9.0'
+
+packages:
+  '@scope/pkg-b@1.0.0':
+    resolution: {integrity: ${sha512('old')}}
+`,
+      'pnpm-workspace.yaml': 'packages:\n  - .\n',
+    })
+    try {
+      const { runner, calls } = mockTxRunner({
+        add: [async () => {
+          writeFileSync(join(profileDir, 'package.json'), JSON.stringify({ dependencies: { '@scope/pkg-b': '1.1.0' } }, null, 2) + '\n')
+          writeFileSync(join(profileDir, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'
+
+packages:
+  '@scope/pkg-b@1.1.0':
+    resolution: {integrity: ${sha512('good')}}
+`)
+          writeInstalledMarkerPkg(profileDir, '@scope/pkg-b')
+          return { class: 'ok', output: 'add-ok', buildApprovals: [], fallbackAllBuilds: false }
+        }],
+      }, profileDir)
+      const regCalls = []
+      const communityCalls = []
+      const deps = {
+        loadRegistry: async (_cfg, opts) => { regCalls.push(opts); return readyLoaded([]) },
+        listInstalledPlugins: async () => ({ items: [{ pkg: '@scope/pkg-b', name: '@scope/pkg-b', version: '1.0.0', source: 'npm', spec: '@scope/pkg-b@1.0.0' }], others: 0, complete: true, profileDir }),
+        npmLatest: async () => ({ version: '1.1.0', integrity: sha512('good') }),
+        precheck: async () => null,
+        fetchCommunityCatalog: async (_cfg, opts) => { communityCalls.push(opts); return communityLoaded([communityRaw('pkg-b', 'o', { npm: '@scope/pkg-b' })]) },
+        profileDir,
+        profileName: 'aqua',
+        transaction: { runner: () => runner, profileDir },
+        classifyActivation: async () => 'unknown',
+      }
+      const res = await upgradePlugin('@scope/pkg-b', cfg, { namespace: 'host', channel: 'panel', profile: 'aqua' }, deps)
+      assert.equal(res.id, 'o--pkg-b', '夹具前提：主清单 miss → 社区命中完成升级')
+      assert.equal(regCalls[0].profile, 'aqua', 'upgradePlugin 壳层 loadRegistry 读 opts.profile')
+      assert.equal(communityCalls[0].profile, 'aqua', 'resolveUpgradeTarget 梯内 fetchCommunityCatalog 同收（upgrade-target :185）')
+      assert.equal(calls.add.length, 1)
+    } finally {
+      rmSync(profileDir, { recursive: true, force: true })
+    }
+  })
+
+  it('desktop 臂形态反向断言：profile-ops 形态（opts.profile 在、deps 仅 loadRegistry）→ 透传不回归', async () => {
+    const calls = []
+    const deps = {
+      loadRegistry: async (_cfg, opts) => {
+        calls.push(opts)
+        return readyLoaded([{ id: 'target', name: 'T', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'pkg-t' }])
+      },
+    }
+    // desktopInstallLocked（profile-ops）解析收录条目形态：opts 带 profile，deps 只接线 loadRegistry
+    const entry = await resolveRegistryEntry('target', cfg, { namespace: 'host', profile: 'desktop' }, deps)
+    assert.equal(entry.id, 'target', '夹具前提：主清单命中短路')
+    assert.equal(calls[0].profile, 'desktop', 'desktop 形态无 profileDir/Name deps 也不得丢 profile（core 无条件透传）')
   })
 })
