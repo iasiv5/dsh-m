@@ -5,6 +5,7 @@
  */
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   RESTART_POLL_MS,
@@ -48,5 +49,16 @@ describe('nextRestartWait', () => {
   })
   it('bootChanged 缺省 false', () => {
     assert.equal(nextRestartWait({ phase: 'after-ping' }), 'continue')
+  })
+})
+
+// ---------- 重启失败 toast kind 用词（main.jsx 源锚）：渲染与超时判断只认 "err"，回调曾发 "error" ----------
+// RestartBanner 的 onOutcome 接线在 main.jsx 内联（ADR-0023 三桶：React 接线层无接口缝，
+// 源锚只留给无缝可走的物理事实）；main.jsx 源锚先例见 client-operations.test.mjs。
+describe('重启终态 toast kind（main.jsx 源锚）', () => {
+  const src = readFileSync(new URL('../src/client/main.jsx', import.meta.url), 'utf8')
+  it('重启失败终态 → notify 收 kind "err"（失败臂恰 1 处；kind "error" 渲染/超时均不识别）', () => {
+    assert.equal(src.split('{ kind: "err", text: lookup("restart.done.failed"').length - 1, 1, '失败臂字面量 { kind: "err", text: lookup("restart.done.failed"… 恰 1 处')
+    assert.equal(src.split('{ kind: "error", text: lookup("restart.done.failed"').length - 1, 0, '原 bug 形态（kind: "error" 失败臂）不得回归——落中性横幅 6s 消失')
   })
 })
