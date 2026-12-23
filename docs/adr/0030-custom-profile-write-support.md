@@ -30,3 +30,7 @@
 ## 修订注记（2026-12-17，ADR-0042）
 
 本 ADR 决策 4「六条拒绝指引文案逐字冻结」与 Consequences「desktop 六条指引字面快照（冻结面）」的口径自 #104（[ADR-0042](./0042-host-copy-error-codes-localization.md)）起**解冻**：guidance 改走「英文化 + 随错误码词典化」的分批改造（宿主回传文案本地化战役，doctor/guidance 细节归 Batch 2），字面快照断言随批次重钉。本 ADR 其余决策（安全名判定、目录权威、desktop 侧能力表行为、写路径全量接线）不受影响。
+
+## 修订注记（2026-12-23，ADR-0043）
+
+本 ADR 决策 3 与 Consequences 的断言面「源结构锚计数（host-api 13 / tools 11）」自 [ADR-0043](./0043-mutation-intake.md) 起退役：写路径接线由「枚举调用点 + 源结构锚计数」改为「变更受理构造保证」（core 入口必填受理上下文，通道不再触碰 profile 目录与名字，漏传即编译错）；决策 3 的「写路径全量接线」目标不变、由构造达成。同ADR 起读侧 profile/namespace 亦改必填单一形态（含本 ADR 的读路径接线），`dshm registry` 的清单加载补传 profile。
