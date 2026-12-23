@@ -366,7 +366,8 @@ export function registerTools(
       try {
         // ADR-0030：web 分支补 profileDir/profileName（此前缺省落 webProfileDir()——issue #39 写路径错配）
         // 安全修订 sfind-5dbc…：web 路径同样消费 approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）
-        return cloneJson(await m.installFromRegistry(id, cfg, { version, forceIncompatible: force, namespace: 'host', channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
+        // web 梯 profile 漏传修复：opts.profile 与 desktop 臂同键（resolveRegistryEntry 读侧缓存按 profile 分段）
+        return cloneJson(await m.installFromRegistry(id, cfg, { version, forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
       } catch (err) {
         if (err instanceof InstallGuardError) {
           // 结构化 error result（M2 Task 3 ㉑-㉜）：不渲染「已安装」，无 force 通道；restartSafe 随结果携带
@@ -491,7 +492,8 @@ export function registerTools(
       if (route.route === 'delegate') return desktopUpgradeArm()
       try {
         // 安全修订 sfind-5dbc…：web 路径同样消费 approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）
-        return cloneJson(await m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
+        // web 梯 profile 漏传修复：opts.profile 与 desktop 臂同键（resolveUpgradeTarget 梯读侧缓存按 profile 分段）
+        return cloneJson(await m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
       } catch (err) {
         if (err instanceof InstallGuardError) {
           return { ok: false, guard: true, message: err.message, ...err.toWire() }

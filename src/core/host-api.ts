@@ -890,6 +890,8 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             // 安全修订 sfind-5dbc…：web 路径构建审批回显（needsBuildApproval 未遂后的重试通道）
             ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
             namespace: 'host',
+            // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段
+            profile: profile.name,
             signal,
             channel: 'panel',
           }, { profileDir: profile.dir, profileName: profile.name })
@@ -967,6 +969,8 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             // 安全修订 sfind-5dbc…：web 路径构建审批回显（needsBuildApproval 未遂后的重试通道）
             ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
             namespace: 'host',
+            // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段
+            profile: profile.name,
             signal,
             channel: 'panel',
           }, { profileDir: profile.dir, profileName: profile.name })

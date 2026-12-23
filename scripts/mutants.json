@@ -2,6 +2,76 @@
   "_doc": "单点变异清单（scripts/mutate.mjs 读取）。每项：needle 在 file 中须恰好出现一次；replacement 替换之；suite 为 node --test 参数；build=true 时变异后先 npm run build。expect 为「预期变红的用例标题子串」——只有它变红才算杀死（否则判 killed-unrelated：被无关失败误杀，守卫实际缺失）。新增守卫时在此登记对应变异，使守卫的判别力可复跑。",
   "mutants": [
     {
+      "id": "host-api-install-web-profile-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段\n            profile: profile.name,",
+      "replacement": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段",
+      "suite": ["tests/host-api-profile.test.mjs"],
+      "expect": "web 臂 opts 收 profile 名",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：host-api install web 臂摘除 opts.profile 后回退 web 段缓存——自定义名 profile 断网时误报「registry 中没有该条目」，接线用例必须红"
+    },
+    {
+      "id": "host-api-upgrade-web-profile-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段\n            profile: profile.name,",
+      "replacement": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段",
+      "suite": ["tests/host-api-profile.test.mjs"],
+      "expect": "web 臂 opts 收 profile 名",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：host-api upgrade web 臂摘除 opts.profile 后 resolveUpgradeTarget 梯回退 web 段缓存，接线用例必须红"
+    },
+    {
+      "id": "tools-install-web-profile-dropped",
+      "file": "src/tools.ts",
+      "needle": "{ version, forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool'",
+      "replacement": "{ version, forceIncompatible: force, namespace: 'host', channel: 'host-tool'",
+      "suite": ["tests/tools-install.test.mjs"],
+      "expect": "web 分支 opts 收 profile 名",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：dshm_install web 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
+    },
+    {
+      "id": "tools-upgrade-web-profile-dropped",
+      "file": "src/tools.ts",
+      "needle": "m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool'",
+      "replacement": "m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', channel: 'host-tool'",
+      "suite": ["tests/tools-install.test.mjs"],
+      "expect": "web 分支 opts 收 profile 名",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：dshm_upgrade web 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
+    },
+    {
+      "id": "cli-install-web-profile-dropped",
+      "file": "src/cli.ts",
+      "needle": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段\n          profile: cliProfileName,",
+      "replacement": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段",
+      "suite": ["tests/cli-custom-profile.test.mjs"],
+      "expect": "installFromRegistry/upgradePlugin opts 收 profile 名",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：CLI install 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
+    },
+    {
+      "id": "cli-upgrade-web-profile-dropped",
+      "file": "src/cli.ts",
+      "needle": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段\n          profile: cliProfileName,",
+      "replacement": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段",
+      "suite": ["tests/cli-custom-profile.test.mjs"],
+      "expect": "installFromRegistry/upgradePlugin opts 收 profile 名",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：CLI upgrade 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
+    },
+    {
+      "id": "cli-registry-profile-dropped",
+      "file": "src/cli.ts",
+      "needle": "force: flags.force === true, profile: cliProfileName })",
+      "replacement": "force: flags.force === true })",
+      "suite": ["tests/cli-custom-profile.test.mjs"],
+      "expect": "loadRegistry opts.profile === 'aqua'",
+      "build": true,
+      "why": "web 梯 profile 漏传修复：dshm registry 读侧摘除 profile 后 --profile <名> 恒读 web 段缓存，读侧用例必须红"
+    },
+    {
       "id": "peer-not-forwarded",
       "file": "src/host.ts",
       "needle": "void handleApi(req, res, peer)",

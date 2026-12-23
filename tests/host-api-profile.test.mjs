@@ -664,6 +664,19 @@ describe('ADR-0030（issue #39）：web kind 自定义名写分支接线（读�
     assert.equal(calls.selfUpgrade[0].deps.profileName, 'aqua')
   })
 
+  it('install / upgrade web 臂 opts 收 profile 名（web 梯 profile 漏传修复：registry/社区缓存按 profile 分段）', async () => {
+    const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
+    const ins = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-w' } })
+    assert.equal(ins.status, 200)
+    assert.equal(calls.install[0].opts.profile, 'aqua', 'installFromRegistry opts.profile 与 desktop 臂同键同形态（resolveRegistryEntry 读侧缓存分段）')
+    assert.equal(calls.install[0].deps.profileName, 'aqua', 'deps 原样不动（写路径目录权威）')
+
+    const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-w' } })
+    assert.equal(up.status, 200)
+    assert.equal(calls.upgrade[0].opts.profile, 'aqua', 'upgradePlugin opts.profile 同透传（resolveUpgradeTarget 梯）')
+    assert.equal(calls.upgrade[0].deps.profileName, 'aqua', 'deps 原样不动')
+  })
+
   it('set-enabled → togglePlugin 收 profileDir+profileName（issue #43 标签透传）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'pkg-w3', enabled: true } })
