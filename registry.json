@@ -38,9 +38,7 @@
       "tags": ["终端","TUI","远程"],
       "source": "npm",
       "npm": "@deepseek-harness-tui/dsh-tui",
-      "github": "ccch1mneyyy/dsh-TUI",
-      "icon": "https://cdn.jsdelivr.net/npm/@deepseek-harness-tui/dsh-tui@0/assets/plugin-icon.svg",
-      "homepage": "https://github.com/ccch1mneyyy/dsh-TUI"
+      "icon": "https://cdn.jsdelivr.net/npm/@deepseek-harness-tui/dsh-tui@0/assets/plugin-icon.svg"
     },
     {
       "id": "dsh-media-desk",
