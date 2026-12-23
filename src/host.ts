@@ -64,7 +64,7 @@ export function apply(ctx: Context, config: Config): void {
   // registry controller：active config / configured / pending / rejected 分离 + generation fence；
   // tools 与 Host API 共用同一 active config object（apply 原地更新字段，live 生效）。
   // unwrapConfig：0.1.7 上 volatile 字段是 cosmokit Volatile 引用，先解包成 plain 值再进 controller。
-  const controller = createRegistryController(unwrapConfig(config), { profile: profile.name })
+  const controller = createRegistryController(unwrapConfig(config), { scope: { profile, namespace: 'host' } })
   // DSH 0.1.2-rc.1 / 0.1.5-rc.1 / 0.1.7-rc.1 / 0.1.7-rc.2 都经 dsh-cmdline 暴露 appExit；
   // using it avoids guessing the service unit from release-specific cgroups.
   const appExit = appExitFromContext(ctx)

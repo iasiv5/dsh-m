@@ -6,6 +6,8 @@
  * 驱动方式沿用 host-api.test.mjs：createApiDispatcher + mock req/res，不 mock HTTP 层。
  * 运行：npm run build && node --test tests/host-api-external.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -55,7 +57,7 @@ function res2() {
 
 function setup(overrides = {}) {
   const dispatcher = createApiDispatcher({
-    controller: createRegistryController({}),
+    controller: createRegistryController({}, { scope: SCOPE }),
     pkg: { name: 'dsh-m', version: '0.0.0-test' },
     profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
     deps: {

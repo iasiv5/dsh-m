@@ -61,6 +61,11 @@ type MutationRuntimeOptions = {
   signal?: AbortSignal
 }
 
+/** T3b 过渡：写侧 opts 手头只有 profile 名/dir，构造读侧 scope（T4 收 scope 后删除）。 */
+function transitionScope(name: string | undefined, dir: string, namespace: RegistryCacheNamespace): import('./intake.js').ReadScope {
+  return { profile: { name: name ?? WEB_PROFILE, kind: 'web', dir, source: 'fallback' }, namespace }
+}
+
 /** 安装/升级路径可注入依赖（测试用；生产走真实实现）。Task 9 起事务注入走 `transaction`。 */
 export interface InstallDeps extends Partial<MarketDeps> {
   npmVersion?: typeof npmVersion
@@ -147,7 +152,8 @@ export async function resolveRegistryEntry(
   opts: { version?: string; forceIncompatible?: boolean } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<InstallableEntry> {
-  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
+  const entryScope = transitionScope(opts.profile, deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir(), opts.namespace ?? 'host')
+  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: entryScope })
   if (loaded.status === 'unavailable') {
     throw fail('REGISTRY_LISTING_UNAVAILABLE', `收录清单不可用，无法安装 ${id}；请检查 registry 配置或网络后重试`, 500, 'target')
   }
@@ -158,7 +164,7 @@ export async function resolveRegistryEntry(
   // 含 displaced 让位条目——id-让位条目今日可装，语义零变化）；同身份命中免每装机 4,400 条重 adapt。
   // communityTask reject 透传，由窄 catch 吞为 miss（与旧 findCommunityInstallEntry 同构 →「没有该条目」）。
   try {
-    const communityTask = (deps?.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { namespace: opts.namespace ?? 'host', signal: opts.signal, profile: opts.profile })
+    const communityTask = (deps?.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { scope: entryScope, signal: opts.signal })
     const outcome = await mergedOutcome({
       namespace: opts.namespace ?? 'host',
       profile: opts.profile ?? WEB_PROFILE,
@@ -983,7 +989,8 @@ async function upgradePluginLocked(
   opts: { forceIncompatible?: boolean; approvedBuilds?: string[] } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<UpgradeResult | (BuildApprovalPending & { fromVersion?: string })> {
-  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
+  const upScope = transitionScope(opts.profile, deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir(), opts.namespace ?? 'host')
+  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: upScope })
   // ADR-0030 读侧接线（issue #42）：已装枚举与同文件三兄弟（installEntryLocked/uninstall/selfUpgrade）
   // 同形态——实参恒走 deps 接线（transaction 优先），不读 opts；未接线时显式落
   // webProfileDir()（ADR-0043 T3a：listInstalledPlugins 缺省已删，行为零漂移）。
@@ -998,7 +1005,7 @@ async function upgradePluginLocked(
   // registry unavailable 不阻断升级的 ADR-0026 语义由壳继承）。unsupported 在边缘重抛既有错误
   // （message 字节不变）；web/desktop 共享单一判定产地。
   // ADR-0043 T3a 过渡形态：读侧解析收必填 scope，写侧 opts（T4 收 scope 后直通）
-  const resolution = await resolveUpgradeTarget(target, cfg, { scope: { profile: { name: opts.profile ?? WEB_PROFILE, kind: 'web', dir: deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir(), source: 'fallback' }, namespace: opts.namespace ?? 'host' }, signal: opts.signal }, { loaded, loadRegistry: deps?.loadRegistry, fetchCommunityCatalog: deps?.fetchCommunityCatalog })
+  const resolution = await resolveUpgradeTarget(target, cfg, { scope: transitionScope(opts.profile, deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir(), opts.namespace ?? 'host'), signal: opts.signal }, { loaded, loadRegistry: deps?.loadRegistry, fetchCommunityCatalog: deps?.fetchCommunityCatalog })
   if (resolution.kind === 'unsupported') {
     // #35：结构化 reason（{code,detail} 为 resolution.reason 的结构子类型）直传，message 字节不变。
     throw new UpgradePathUnsupportedError(target.pkg, resolution.reason)

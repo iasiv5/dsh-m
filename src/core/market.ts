@@ -606,13 +606,13 @@ export async function listMarket(
   const signal = opts.signal
   const remaining = () => deadlineAt - now()
 
-  const registryTask = d.loadRegistry(cfg, { namespace, signal, force: opts.force, deadlineMs, profile: opts.scope.profile.name })
+  const registryTask = d.loadRegistry(cfg, { scope: opts.scope, signal, force: opts.force, deadlineMs })
   const installedTask: Promise<Awaited<ReturnType<MarketDeps['listInstalledPlugins']>> | null> =
     d.listInstalledPlugins(opts.scope.profile.dir, { patchRows: false }).catch(() => null)
   // 社区 flight 并发启动（source=primary 零调用；0.7.0 Task 7：primaryOnly 字段已删除）；共享 loader 不接收调用者 deadline——
   // listMarket 作为 waiter 在 communityOutcome 内 race 自己的剩余 deadline/signal（v10 契约）
   const communityTask =
-    source === 'primary' ? null : d.fetchCommunityCatalog(cfg, { namespace, signal, force: opts.force, profile: opts.scope.profile.name })
+    source === 'primary' ? null : d.fetchCommunityCatalog(cfg, { scope: opts.scope, signal, force: opts.force })
 
   let loaded: LoadedRegistry | 'deadline'
   try {
@@ -927,8 +927,8 @@ export async function existingMarketIds(
   const namespace = opts.scope.namespace
   const signal = opts.signal
 
-  const registryTask = d.loadRegistry(cfg, { namespace, signal, force: opts.force, deadlineMs, profile: opts.scope.profile.name })
-  const communityTask = d.fetchCommunityCatalog(cfg, { namespace, signal, force: opts.force, profile: opts.scope.profile.name })
+  const registryTask = d.loadRegistry(cfg, { scope: opts.scope, signal, force: opts.force, deadlineMs })
+  const communityTask = d.fetchCommunityCatalog(cfg, { scope: opts.scope, signal, force: opts.force })
 
   let loaded: LoadedRegistry | 'deadline'
   try {
@@ -1027,9 +1027,9 @@ export async function listInstalledWithMeta(
   const remaining = () => deadlineAt - Date.now()
 
   const installedPromise = d.listInstalledPlugins(opts.scope.profile.dir)
-  const registryTask = d.loadRegistry(cfg, { namespace, signal, force: opts.force, deadlineMs, profile: opts.scope.profile.name })
+  const registryTask = d.loadRegistry(cfg, { scope: opts.scope, signal, force: opts.force, deadlineMs })
   // 社区 flight 并发启动 + request-scoped GitHub 预算（本次检查 ≤25 个 wire 请求、宿主滚动 50/h）
-  const communityTask = d.fetchCommunityCatalog(cfg, { namespace, signal, force: opts.force, profile: opts.scope.profile.name })
+  const communityTask = d.fetchCommunityCatalog(cfg, { scope: opts.scope, signal, force: opts.force })
   const githubBudget = createGithubRequestBudget()
   const installed = await installedPromise
   // enablement join（Task 13，ADR-0001 读路径自读）：loader ⋈ bundles ⋈ profile 覆盖行

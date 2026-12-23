@@ -177,12 +177,12 @@ export async function resolveUpgradeTarget(
   if (early?.code === 'local-spec' && !localOverwriteAllowed(target, allow)) {
     return { kind: 'unsupported', reason: { code: early.code, detail: early.detail, message: `「${target.pkg}」无法自动升级：${early.detail}` } }
   }
-  const loaded = deps.loaded ?? await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.scope.namespace, profile: opts.scope.profile.name })
+  const loaded = deps.loaded ?? await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: opts.scope })
   if (loaded.status !== 'unavailable') {
     const primary = loaded.registry.plugins.find((e) => matchInstalledByEntry(e, [target]))
     if (primary) return { kind: 'resolved', entry: primary, matchPath: 'primary' }
     try {
-      const communityTask = (deps.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { namespace: opts.scope.namespace, signal: opts.signal, profile: opts.scope.profile.name })
+      const communityTask = (deps.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { scope: opts.scope, signal: opts.signal })
       const outcome = await mergedOutcome({
         namespace: opts.scope.namespace,
         profile: opts.scope.profile.name,

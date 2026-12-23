@@ -2,6 +2,8 @@
  * M1 Task 2：社区清单容器层——常量、严格容器校验、23 分类标签表、入库 fixture 契约。
  * 运行：npm run build && node --test tests/community.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -210,7 +212,7 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('① ready 链路：meta/body 落盘、route=jsdelivr', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    const { state, catalog } = await fetchCommunityCatalog({}, { routes: s.routes })
+    const { state, catalog } = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(state.status, 'ready')
     assert.equal(state.version, '1.0.0')
     assert.equal(state.route, 'jsdelivr')
@@ -220,11 +222,23 @@ describe('fetchCommunityCatalog（获取链）', () => {
     assert.ok(existsSync(join(awesome(), 'catalog-1.0.0.json')))
   })
 
+  it('陷阱 #18 钉例：显式 web scope 的 flight/缓存键与旧缺省同键——同 scope 二次调用共享 flight（单链零重拉）', async () => {
+    const st = makeState()
+    const s = await startCatalog(st)
+    const webScope = makeScope('/any/dir', { profile: 'web', namespace: 'host' })
+    const a = fetchCommunityCatalog({}, { scope: webScope, routes: s.routes })
+    const b = fetchCommunityCatalog({}, { scope: webScope, routes: s.routes })
+    const [ra, rb] = await Promise.all([a, b])
+    assert.equal(ra.state.status, 'ready')
+    assert.equal(rb.state.status, 'ready')
+    assert.equal(st.probeHits, 1, '共享 flight：两 waiter 只触发一次链（flightKey = ns + profile.name，显式 web 与旧缺省逐字节同键）')
+  })
+
   it('② TTL 内二次调用：0 探测 0 正文（版本号即 revalidate）', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
-    const second = await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
+    const second = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(second.state.status, 'ready')
     assert.equal(st.probeHits, 1)
     assert.equal(st.bodyHits, 1)
@@ -233,12 +247,12 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('③ dist-tags 新版本：TTL 内仍用缓存、force 后重拉', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     st.version = '2.0.0'
-    const cached = await fetchCommunityCatalog({}, { routes: s.routes })
+    const cached = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(cached.state.version, '1.0.0')
     assert.equal(st.probeHits, 1)
-    const forced = await fetchCommunityCatalog({}, { routes: s.routes, force: true })
+    const forced = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes, force: true })
     assert.equal(forced.state.version, '2.0.0')
     assert.equal(st.probeHits, 2)
     assert.equal(st.bodyHits, 2)
@@ -247,7 +261,7 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('④ 线路 1 500 → 线路 2 成功 route=npmmirror', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    const { state } = await fetchCommunityCatalog({}, { routes: s.badFirstRoutes })
+    const { state } = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.badFirstRoutes })
     assert.equal(state.status, 'ready')
     assert.equal(state.route, 'npmmirror')
     assert.equal(st.badHits, 1)
@@ -256,11 +270,11 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑤ 全失败有缓存 → stale（fetchedAt 保留）', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    const first = await fetchCommunityCatalog({}, { routes: s.routes })
+    const first = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     st.failProbe = true
     st.failBody = true
     // force 跳过缓存快速路径 → 探测失败 → 回落缓存（TTL 内非 force 会被快速路径挡住，探测不发生）
-    const second = await fetchCommunityCatalog({}, { routes: s.routes, force: true })
+    const second = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes, force: true })
     assert.equal(second.state.status, 'stale')
     assert.equal(second.state.version, '1.0.0')
     assert.equal(second.state.fetchedAt, first.state.fetchedAt)
@@ -271,7 +285,7 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑥ 全失败无缓存 → unavailable + errors 含「怎么办」', async () => {
     const st = makeState({ failProbe: true, failBody: true })
     const s = await startCatalog(st)
-    const { state, catalog } = await fetchCommunityCatalog({}, { routes: s.routes })
+    const { state, catalog } = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(state.status, 'unavailable')
     assert.equal(catalog, null)
     assert.ok(state.errors.some((e) => e.includes('可稍后重试')))
@@ -280,7 +294,7 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑦ dist-tags 返回 ../../etc：该线路失败、cacheDir 零变化', async () => {
     const st = makeState({ version: '../../etc' })
     const s = await startCatalog(st)
-    const { state } = await fetchCommunityCatalog({}, { routes: s.routes })
+    const { state } = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(state.status, 'unavailable')
     assert.ok(state.errors.some((e) => e.includes('非精确版本')))
     assert.ok(!existsSync(awesome()) || readdirSync(awesome()).length === 0)
@@ -289,12 +303,12 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑧ pin=1.0.0 跳过探测；pin 非法 → unavailable 零网络', async () => {
     const st = makeState({ version: '9.9.9' })
     const s = await startCatalog(st)
-    const pinned = await fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { routes: s.routes })
+    const pinned = await fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { scope: SCOPE,  routes: s.routes })
     assert.equal(pinned.state.status, 'ready')
     assert.equal(pinned.state.version, '1.0.0')
     assert.equal(st.probeHits, 0)
     assert.deepEqual(st.bodyVersions, ['1.0.0'])
-    const badPin = await fetchCommunityCatalog({ communityCatalogPin: 'not-a-version' }, { routes: s.routes })
+    const badPin = await fetchCommunityCatalog({ communityCatalogPin: 'not-a-version' }, { scope: SCOPE,  routes: s.routes })
     assert.equal(badPin.state.status, 'unavailable')
     assert.ok(badPin.state.errors.some((e) => e.includes('非法')))
     assert.equal(st.probeHits, 0)
@@ -304,7 +318,7 @@ describe('fetchCommunityCatalog（获取链）', () => {
     const st = makeState({ hangBody: true })
     const s = await startCatalog(st)
     const t0 = Date.now()
-    const { state } = await fetchCommunityCatalog({}, { routes: s.routes, flightBudgetMs: 400 })
+    const { state } = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes, flightBudgetMs: 400 })
     const elapsed = Date.now() - t0
     assert.equal(state.status, 'unavailable')
     // 三向计时竞速（Windows 计时粒度）：flight 400ms abort / 单请求 ~remaining 超时 / 墙钟
@@ -322,9 +336,9 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑩ meta 篡改（version=../../etc）：视为无缓存且损坏文件被清理', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     writeFileSync(join(awesome(), 'meta.json'), JSON.stringify({ version: '../../etc', checkedAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), route: 'jsdelivr' }))
-    const second = await fetchCommunityCatalog({}, { routes: s.routes })
+    const second = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(second.state.status, 'ready')
     assert.equal(second.state.version, '1.0.0')
     const meta = JSON.parse(readFileSync(join(awesome(), 'meta.json'), 'utf8'))
@@ -335,12 +349,12 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑪ checkedAt 非法：视为过期 → 同步 stale 先回，后台 force 自愈重拉正文（0.9.14 SWR 契约翻转）', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     const metaPath = join(awesome(), 'meta.json')
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
     meta.checkedAt = 'garbage'
     writeFileSync(metaPath, JSON.stringify(meta))
-    const second = await fetchCommunityCatalog({}, { routes: s.routes })
+    const second = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(second.state.status, 'stale')
     await _waitForCommunityBackgroundForTests()
     assert.equal(st.probeHits, 2)
@@ -350,11 +364,11 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑫ TTL 过期 + dist-tags 同版本：同步 stale 先回，后台 force 自愈重拉正文（0.9.14 SWR 契约翻转）', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes })   // 冷启动无缓存：同步探测 ready（断言不变）
+    await fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes })   // 冷启动无缓存：同步探测 ready（断言不变）
     assert.equal(st.probeHits, 1)
     const first = JSON.parse(readFileSync(join(awesome(), 'meta.json'), 'utf8'))
     await sleep2(20)
-    const second = await fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes })
+    const second = await fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes })
     assert.equal(second.state.status, 'stale')
     await _waitForCommunityBackgroundForTests()
     const secondMeta = JSON.parse(readFileSync(join(awesome(), 'meta.json'), 'utf8'))
@@ -367,8 +381,8 @@ describe('fetchCommunityCatalog（获取链）', () => {
     const st = makeState({ bodyDelayMs: 120 })
     const s = await startCatalog(st)
     const [a, b] = await Promise.all([
-      fetchCommunityCatalog({}, { routes: s.routes }),
-      fetchCommunityCatalog({}, { routes: s.routes }),
+      fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes }),
+      fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes }),
     ])
     assert.equal(a.state.status, 'ready')
     assert.equal(b.state.status, 'ready')
@@ -381,8 +395,8 @@ describe('fetchCommunityCatalog（获取链）', () => {
     const s = await startCatalog(st)
     const ctrl = new AbortController()
     // 并发 join：second 与 first 共享同一 flight；first 的 abort 只取消自己的等待
-    const second = fetchCommunityCatalog({}, { routes: s.routes })
-    const first = fetchCommunityCatalog({}, { routes: s.routes, signal: ctrl.signal })
+    const second = fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
+    const first = fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes, signal: ctrl.signal })
     setTimeout(() => ctrl.abort(), 30)
     await assert.rejects(() => first, (err) => err.name === 'AbortError')
     const result = await second
@@ -393,8 +407,8 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑮ latest 缓存 1.0.0 → 改 pin=2.0.0：命中/下载 2.0.0 且 latest 指针不变', async () => {
     const st = makeState({ version: '1.0.0' })
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
-    const pinned = await fetchCommunityCatalog({ communityCatalogPin: '2.0.0' }, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
+    const pinned = await fetchCommunityCatalog({ communityCatalogPin: '2.0.0' }, { scope: SCOPE,  routes: s.routes })
     assert.equal(pinned.state.version, '2.0.0')
     assert.ok(existsSync(join(awesome(), 'meta-pin-2.0.0.json')))
     const latestMeta = JSON.parse(readFileSync(join(awesome(), 'meta.json'), 'utf8'))
@@ -405,8 +419,8 @@ describe('fetchCommunityCatalog（获取链）', () => {
     const st = makeState({ bodyDelayMs: 60 })
     const s = await startCatalog(st)
     const [a, b] = await Promise.all([
-      fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { routes: s.routes }),
-      fetchCommunityCatalog({ communityCatalogPin: '2.0.0' }, { routes: s.routes }),
+      fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { scope: SCOPE,  routes: s.routes }),
+      fetchCommunityCatalog({ communityCatalogPin: '2.0.0' }, { scope: SCOPE,  routes: s.routes }),
     ])
     assert.equal(a.state.version, '1.0.0')
     assert.equal(b.state.version, '2.0.0')
@@ -418,14 +432,14 @@ describe('fetchCommunityCatalog（获取链）', () => {
     const st = makeState({ version: '2.0.0', bodyDelayMs: 60 })
     const s = await startCatalog(st)
     const [pinned, latest] = await Promise.all([
-      fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { routes: s.routes }),
-      fetchCommunityCatalog({}, { routes: s.routes }),
+      fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { scope: SCOPE,  routes: s.routes }),
+      fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes }),
     ])
     assert.equal(pinned.state.version, '1.0.0')
     assert.equal(latest.state.version, '2.0.0')
     const [forced, normal] = await Promise.all([
-      fetchCommunityCatalog({}, { routes: s.routes, force: true }),
-      fetchCommunityCatalog({}, { routes: s.routes }),
+      fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes, force: true }),
+      fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes }),
     ])
     assert.equal(forced.state.version, '2.0.0')
     assert.equal(normal.state.version, '2.0.0')
@@ -434,8 +448,8 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('⑱ pin→unpinned 回退：不得把 pin 版本当 latest', async () => {
     const st = makeState({ version: '2.0.0' })
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { routes: s.routes })
-    const latest = await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { scope: SCOPE,  routes: s.routes })
+    const latest = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(latest.state.version, '2.0.0')
     assert.ok(st.probeHits >= 1)
     assert.ok(!existsSync(join(awesome(), 'meta.json')) || JSON.parse(readFileSync(join(awesome(), 'meta.json'), 'utf8')).version === '2.0.0')
@@ -444,7 +458,7 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('disabled：零网络零缓存', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    const { state, catalog } = await fetchCommunityCatalog({ communityCatalog: false }, { routes: s.routes })
+    const { state, catalog } = await fetchCommunityCatalog({ communityCatalog: false }, { scope: SCOPE,  routes: s.routes })
     assert.equal(state.status, 'disabled')
     assert.equal(state.enabled, false)
     assert.equal(catalog, null)
@@ -455,24 +469,24 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('0.9.14 SWR：过期 cache 先回 stale（零探测），后台 force flight 自愈', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })            // 暖机：probeHits=1
-    const stale = await fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })            // 暖机：probeHits=1
+    const stale = await fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes })
     assert.equal(stale.state.status, 'stale')
     assert.equal(st.probeHits, 1, '同步路径零探测')
     await _waitForCommunityBackgroundForTests()
     assert.equal(st.probeHits, 2, '后台恰好探测一次（force flight）')
-    const again = await fetchCommunityCatalog({ cacheTtlMin: 60 }, { routes: s.routes })
+    const again = await fetchCommunityCatalog({ cacheTtlMin: 60 }, { scope: SCOPE,  routes: s.routes })
     assert.equal(again.state.status, 'ready')
   })
 
   it('0.9.14 SWR 并发：3 个过期调用只触发一条后台 flight', async () => {
     const st = makeState({ bodyDelayMs: 60 })   // 加宽 flight 存活窗口（⑬ L356 先例，防 flight 自删间隙误报）
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     const [a, b, c] = await Promise.all([
-      fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes }),
-      fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes }),
-      fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes }),
+      fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes }),
+      fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes }),
+      fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes }),
     ])
     assert.equal(a.state.status, 'stale')
     assert.equal(b.state.status, 'stale')
@@ -484,8 +498,8 @@ describe('fetchCommunityCatalog（获取链）', () => {
   it('0.9.14 force 不进 SWR：cacheTtlMin:0 + force 同步探测并返回 ready', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })   // 暖机
-    const forced = await fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes, force: true })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })   // 暖机
+    const forced = await fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes, force: true })
     assert.equal(forced.state.status, 'ready')
     assert.equal(st.probeHits, 2, 'force 同步探测')
   })
@@ -515,7 +529,7 @@ describe('getCommunitySummary', () => {
 
   it('disabled 配置 → disabled summary（零网络立即返回）', async () => {
     const { getCommunitySummary } = await import('../lib/core/community.js')
-    const summary = await getCommunitySummary(fakeReg(), { communityCatalog: false }, { deadlineAt: Date.now() + 1000 })
+    const summary = await getCommunitySummary(fakeReg(), { communityCatalog: false }, { scope: SCOPE, deadlineAt: Date.now() + 1000 })
     assert.equal(summary.enabled, false)
     assert.equal(summary.status, 'disabled')
     assert.equal(summary.acceptedCount, 0)
@@ -524,15 +538,15 @@ describe('getCommunitySummary', () => {
 
   it('非法 pin → unavailable summary（零网络零写入）', async () => {
     const { getCommunitySummary } = await import('../lib/core/community.js')
-    const summary = await getCommunitySummary(fakeReg(), { communityCatalogPin: '../../etc' }, { deadlineAt: Date.now() + 1000 })
+    const summary = await getCommunitySummary(fakeReg(), { communityCatalogPin: '../../etc' }, { scope: SCOPE, deadlineAt: Date.now() + 1000 })
     assert.equal(summary.status, 'unavailable')
     assert.ok(summary.errors.some((e) => e.includes('communityCatalogPin')))
   })
 
   it('冒烟：disabled cfg 连续两次调用 status 稳定且不抛（FP3 改道后零网络路径）', async () => {
     const { getCommunitySummary } = await import('../lib/core/community.js')
-    const a = await getCommunitySummary(fakeReg(), { communityCatalog: false }, { deadlineAt: Date.now() + 1000 })
-    const b = await getCommunitySummary(fakeReg(), { communityCatalog: false }, { deadlineAt: Date.now() + 1000 })
+    const a = await getCommunitySummary(fakeReg(), { communityCatalog: false }, { scope: SCOPE, deadlineAt: Date.now() + 1000 })
+    const b = await getCommunitySummary(fakeReg(), { communityCatalog: false }, { scope: SCOPE, deadlineAt: Date.now() + 1000 })
     assert.equal(a.status, 'disabled')
     assert.equal(b.status, 'disabled')
   })
@@ -556,10 +570,10 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
   it('(a) 同 version 多次读取：catalog 引用同一、body 实读仅一次', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    const first = await fetchCommunityCatalog({}, { routes: s.routes })   // 冷：链路写 meta+body
+    const first = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })   // 冷：链路写 meta+body
     assert.equal(first.state.status, 'ready')
-    const second = await fetchCommunityCatalog({}, { routes: s.routes })  // TTL 内：readCache 快路径
-    const third = await fetchCommunityCatalog({}, { routes: s.routes })
+    const second = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })  // TTL 内：readCache 快路径
+    const third = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(second.state.status, 'ready')
     assert.equal(_communityBodyReadsForTests(), 1, 'body 只实读一次（首次 readCache），后续 memo 命中')
     assert.equal(second.catalog, third.catalog, '同 version 返回同一 catalog 对象引用')
@@ -568,17 +582,17 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
   it('(b) 脏 body：null 路径照旧（rm 触发、不写 memo），修复后重新计数', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })                 // 冷：链路写 meta+body（不读 body）
-    await fetchCommunityCatalog({}, { routes: s.routes })                 // TTL 内：readCache 快路径实读 #1 并入 memo
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })                 // 冷：链路写 meta+body（不读 body）
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })                 // TTL 内：readCache 快路径实读 #1 并入 memo
     assert.equal(_communityBodyReadsForTests(), 1)
     const awesome = join(cacheRoot, 'host', 'awesome')
     writeFileSync(join(awesome, 'catalog-1.0.0.json'), '{oops')            // 破坏 body
     _resetCommunityBodyMemoForTests()                                     // 模拟新进程（memo 空、计数归零）
-    const bad = await fetchCommunityCatalog({}, { routes: s.routes })
+    const bad = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     // 脏 body：两处 readCache 各实读一次（快路径 + ⑫ 同版本短路），均失败 → rm → null → 链路重拉重建
     assert.equal(bad.state.status, 'ready')
     assert.equal(_communityBodyReadsForTests(), 2, '失败实读计入、失败不入 memo')
-    const warmed = await fetchCommunityCatalog({}, { routes: s.routes })
+    const warmed = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(warmed.state.status, 'ready')
     assert.equal(_communityBodyReadsForTests(), 3, '重建后（网络路径不写 memo）再读计一次')
   })
@@ -586,11 +600,11 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
   it('(c) reset 钩子清 memo：重读触发实读', async () => {
     const st = makeState()
     const s = await startCatalog(st)
-    await fetchCommunityCatalog({}, { routes: s.routes })
-    await fetchCommunityCatalog({}, { routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
+    await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(_communityBodyReadsForTests(), 1)
     _resetCommunityBodyMemoForTests()
-    const after = await fetchCommunityCatalog({}, { routes: s.routes })
+    const after = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(after.state.status, 'ready')
     assert.equal(_communityBodyReadsForTests(), 1, 'reset 后计数归零再计一次')
   })
@@ -599,11 +613,11 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
     const st = makeState({ version: '1.0.0' })
     const s = await startCatalog(st)
     const readRound = async () => {
-      await fetchCommunityCatalog({ cacheTtlMin: 0 }, { routes: s.routes, force: true }) // 换代：链路写新 meta+body
-      await fetchCommunityCatalog({}, { routes: s.routes })                              // 快路径：readCache 实读入 memo
+      await fetchCommunityCatalog({ cacheTtlMin: 0 }, { scope: SCOPE,  routes: s.routes, force: true }) // 换代：链路写新 meta+body
+      await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })                              // 快路径：readCache 实读入 memo
     }
     await readRound()                                                     // v1 → memo {1.0.0}
-    const v1Catalog = (await fetchCommunityCatalog({}, { routes: s.routes })).catalog
+    const v1Catalog = (await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })).catalog
     st.version = '2.0.0'
     await readRound()                                                     // v2 → memo {1.0.0, 2.0.0}
     st.version = '3.0.0'
@@ -614,7 +628,7 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
     writeFileSync(join(awesome, 'meta.json'), JSON.stringify({
       version: '1.0.0', checkedAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), route: 'jsdelivr',
     }))
-    const back = await fetchCommunityCatalog({}, { routes: s.routes })
+    const back = await fetchCommunityCatalog({}, { scope: SCOPE,  routes: s.routes })
     assert.equal(back.state.version, '1.0.0')
     assert.equal(_communityBodyReadsForTests(), 4, '最早版本被淘汰后重读实读一次')
     assert.notEqual(back.catalog, v1Catalog, '淘汰后重建 → 新 catalog 对象（非旧引用）')

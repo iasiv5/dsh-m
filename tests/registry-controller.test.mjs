@@ -2,6 +2,8 @@
  * Task 5：registry-controller 配置事务（bootstrap/apply/外部 watch/回滚/generation/dispose）。
  * 运行：npm run build && node --test tests/registry-controller.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, mkdirSync, readFileSync, rmSync, mkdtempSync, existsSync } from 'node:fs'
@@ -103,7 +105,7 @@ afterEach(() => {
 describe('registry-controller：bootstrap', () => {
   it('attach 后 snapshot 等待首次加载，默认配置进入 ready', async () => {
     const fs = fakeStore()
-    const controller = createRegistryController({})
+    const controller = createRegistryController({}, { scope: SCOPE })
     controller.attachStore(fs.store)
     const snap = await controller.snapshot()
     assert.equal(snap.configStatus, 'ready')
@@ -117,7 +119,7 @@ describe('registry-controller：bootstrap', () => {
   it('初始 custom 可达 → ready 且 loaded 描述 custom', async () => {
     const file = localRegistryFile(cacheRoot, 'custom.json', [1, 2])
     const fs = fakeStore({ registryUrl: file })
-    const controller = createRegistryController({ registryUrl: file })
+    const controller = createRegistryController({ registryUrl: file }, { scope: SCOPE })
     controller.attachStore(fs.store)
     const snap = await controller.snapshot()
     assert.equal(snap.configStatus, 'ready')
@@ -142,7 +144,7 @@ describe('registry-controller：bootstrap', () => {
       savedAt: new Date().toISOString(),
     }))
     const fs = fakeStore({ registryUrl: dead })
-    const controller = createRegistryController({ registryUrl: dead })
+    const controller = createRegistryController({ registryUrl: dead }, { scope: SCOPE })
     controller.attachStore(fs.store)
     const snap = await controller.snapshot()
     assert.equal(snap.configStatus, 'rejected', '持久化的不可达地址被拒绝')
@@ -157,7 +159,7 @@ describe('registry-controller：bootstrap', () => {
   it('初始 custom 不可达且无 accepted metadata → 恢复默认', async () => {
     const dead = await deadPort()
     const fs = fakeStore({ registryUrl: dead })
-    const controller = createRegistryController({ registryUrl: dead })
+    const controller = createRegistryController({ registryUrl: dead }, { scope: SCOPE })
     controller.attachStore(fs.store)
     const snap = await controller.snapshot()
     assert.equal(snap.activeConfigAddress, '')
@@ -172,7 +174,7 @@ describe('registry-controller：apply 事务', () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fileB = localRegistryFile(cacheRoot, 'b.json', [1, 2, 3])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
 
@@ -190,7 +192,7 @@ describe('registry-controller：apply 事务', () => {
   it('空地址 apply 恢复默认', async () => {
     const file = localRegistryFile(cacheRoot, 'a.json', [1])
     const fs = fakeStore({ registryUrl: file })
-    const controller = createRegistryController({ registryUrl: file })
+    const controller = createRegistryController({ registryUrl: file }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     const snap = await controller.apply('  ')
@@ -203,7 +205,7 @@ describe('registry-controller：apply 事务', () => {
   it('无效地址不 update、抛 RegistryConfigError', async () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     await assert.rejects(
@@ -221,7 +223,7 @@ describe('registry-controller：apply 事务', () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const dead = await deadPort()
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     await assert.rejects(() => controller.apply(dead), (err) => err.name === 'RegistryConfigError')
@@ -236,7 +238,7 @@ describe('registry-controller：apply 事务', () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fileB = localRegistryFile(cacheRoot, 'b.json', [1, 2])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     fs.failNextUpdates()
@@ -251,7 +253,7 @@ describe('registry-controller：apply 事务', () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fileB = localRegistryFile(cacheRoot, 'b.json', [1, 2, 3, 4])
     const fs = fakeStore({ registryUrl: '' })
-    const controller = createRegistryController({})
+    const controller = createRegistryController({}, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     const pA = controller.apply(fileA)
@@ -270,7 +272,7 @@ describe('registry-controller：外部 settings 写入', () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fileB = localRegistryFile(cacheRoot, 'b.json', [1, 2])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     fs.externalWrite({ registryUrl: fileB })
@@ -291,7 +293,7 @@ describe('registry-controller：外部 settings 写入', () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const dead = await deadPort()
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     fs.externalWrite({ registryUrl: dead })
@@ -315,7 +317,7 @@ describe('registry-controller：外部 settings 写入', () => {
   it('外部写入与自身写入不会形成 rollback 循环', async () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     const updatesBefore = fs.updates.length
@@ -330,7 +332,7 @@ describe('registry-controller：dispose 与辅助方法', () => {
   it('dispose 后 apply 拒绝，watch 事件不再改变状态', async () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     await controller.snapshot()
     controller.dispose()
@@ -344,7 +346,7 @@ describe('registry-controller：dispose 与辅助方法', () => {
 
   it('loadDefault 不改变 active 配置', async () => {
     const fileA = localRegistryFile(cacheRoot, 'a.json', [1])
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     const loaded = await controller.loadDefault()
     assert.equal(loaded.isDefault, true)
     const snap = await controller.snapshot()
@@ -352,10 +354,10 @@ describe('registry-controller：dispose 与辅助方法', () => {
   })
 
   it('readAcceptedSourceMetadata 缺失/损坏返回 null', async () => {
-    assert.equal(await readAcceptedSourceMetadata(), null)
+    assert.equal(await readAcceptedSourceMetadata('web'), null)
     mkdirSync(join(cacheRoot, 'host'), { recursive: true })
     writeFileSync(join(cacheRoot, 'host', 'active-source.json'), '{broken')
-    assert.equal(await readAcceptedSourceMetadata(), null)
+    assert.equal(await readAcceptedSourceMetadata('web'), null)
   })
 })
 
@@ -365,7 +367,7 @@ describe('M1 Task 6：社区配置接线', () => {
   it('③ 外部 watch：同 URL 仅社区字段变化 → config 原地同步且不触发主清单重载', async () => {
     const file = localRegistryFile(cacheRoot, 'watch-c.json', [1])
     const { store, externalWrite } = fakeStore({ registryUrl: file, communityCatalog: true })
-    const controller = createRegistryController({ registryUrl: file })
+    const controller = createRegistryController({ registryUrl: file }, { scope: SCOPE })
     controller.attachStore(store)
     await controller.ensureReady()
     const loadedBefore = controller.snapshot().loaded
@@ -381,7 +383,7 @@ describe('M1 Task 6：社区配置接线', () => {
   it('③b bootstrap 从 store 初始值同步社区字段（legacy store 形态）', async () => {
     const file = localRegistryFile(cacheRoot, 'boot-c.json', [1])
     const { store } = fakeStore({ registryUrl: file, communityCatalog: false, communityCatalogPin: '1.2.3' })
-    const controller = createRegistryController({ registryUrl: file })
+    const controller = createRegistryController({ registryUrl: file }, { scope: SCOPE })
     controller.attachStore(store)
     await controller.ensureReady()
     const _snap = controller.snapshot()
@@ -391,7 +393,7 @@ describe('M1 Task 6：社区配置接线', () => {
   })
 
   it('③b-2 无 store：initial 即 bootstrap 来源，社区字段同步（forms 代共享 RegistrySettingsStore 接口同型）', async () => {
-    const controller = createRegistryController({ communityCatalogPin: '9.9.9' })
+    const controller = createRegistryController({ communityCatalogPin: '9.9.9' }, { scope: SCOPE })
     await controller.ensureReady()
     assert.equal(controller.config.communityCatalogPin, '9.9.9')
     assert.equal(controller.config.communityCatalog, undefined, '未设置 → undefined（host Config 缺省 true 由 schema default 承载）')
@@ -407,7 +409,7 @@ describe('registry-controller：0.9.0 双 profile', () => {
     const fileA = localRegistryFile(dir, 'a.json', [1])
     const fileB = localRegistryFile(dir, 'b.json', [2])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA }, { profile: 'desktop' })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' } })
     controller.attachStore(fs.store)
     try {
       const snap = await controller.apply(fileB)
@@ -428,14 +430,14 @@ describe('registry-controller：0.9.0 双 profile', () => {
     const fileA = localRegistryFile(dir, 'a.json', [1])
     const fileB = localRegistryFile(dir, 'b.json', [2])
     const fs = fakeStore({ registryUrl: fileA })
-    const controller = createRegistryController({ registryUrl: fileA })
+    const controller = createRegistryController({ registryUrl: fileA }, { scope: SCOPE })
     controller.attachStore(fs.store)
     try {
       await controller.apply(fileB)
       const webMeta = JSON.parse(readFileSync(join(cacheRoot, 'host', 'active-source.json'), 'utf8'))
       assert.equal(webMeta.configuredAddress, fileB)
       assert.equal(existsSync(join(cacheRoot, 'desktop')), false)
-      assert.ok(await readAcceptedSourceMetadata())
+      assert.ok(await readAcceptedSourceMetadata('web'))
     } finally {
       controller.dispose()
       rmSync(dir, { recursive: true, force: true })
@@ -454,7 +456,7 @@ describe('registry-controller：session 开关字段 watch 同步（issue #57 / 
       update: rawStore.update,
       watch: (cb) => rawStore.watch((next, prev) => cb(unwrapConfig(next), unwrapConfig(prev))),
     }
-    const controller = createRegistryController({})
+    const controller = createRegistryController({}, { scope: SCOPE })
     controller.attachStore(store)
     await controller.snapshot()
     assert.equal(controller.config.configStatus ?? undefined, undefined) // config 是纯 RegistryConfig，无状态键

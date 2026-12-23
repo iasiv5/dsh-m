@@ -322,9 +322,9 @@ describe('namespace 传递', () => {
   it('默认 host，显式 cli 生效', async () => {
     const { deps, calls } = fakeDeps()
     await listMarket(cfg, { scope: SCOPE }, deps)
-    assert.equal(calls.loadRegistry[0]?.namespace, 'host')
+    assert.equal(calls.loadRegistry[0]?.scope.namespace, 'host')
     await listMarket(cfg, { scope: SCOPE_CLI }, deps)
-    assert.equal(calls.loadRegistry[1]?.namespace, 'cli')
+    assert.equal(calls.loadRegistry[1]?.scope.namespace, 'cli')
   })
 })
 
@@ -1899,8 +1899,8 @@ describe('0.9.0 双 profile：读模型贯穿', () => {
     const desktopScope = { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' }
     const res = await listInstalledWithMeta({}, { scope: desktopScope }, deps)
     assert.deepEqual(seen.listInstalled, ['/d/profiles/desktop'])
-    assert.equal(seen.loadRegistry[0].profile, 'desktop')
-    assert.equal(seen.community[0].profile, 'desktop')
+    assert.equal(seen.loadRegistry[0].scope.profile.name, 'desktop')
+    assert.equal(seen.community[0].scope.profile.name, 'desktop')
     assert.equal(res.profileDir, '/d/profiles/desktop')
   })
 
@@ -1933,8 +1933,8 @@ describe('0.9.0 双 profile：读模型贯穿', () => {
     }
     const desktopScope = { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' }
     await listMarket({}, { scope: desktopScope }, deps)
-    assert.equal(seen.loadRegistry[0].profile, 'desktop')
-    assert.equal(seen.community[0].profile, 'desktop')
+    assert.equal(seen.loadRegistry[0].scope.profile.name, 'desktop')
+    assert.equal(seen.community[0].scope.profile.name, 'desktop')
   })
 })
 

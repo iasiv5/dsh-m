@@ -359,7 +359,7 @@ describe('desktopInstallFromRegistry：compat 预检与 github 源', () => {
     const deps = depsFor(service, { loadRegistry })
     delete deps.resolveEntry
     await desktopInstallFromRegistry('plug-a', {}, { profile: 'desktop' }, deps)
-    assert.equal(seen[0].profile, 'desktop')
+    assert.equal(seen[0].scope.profile.name, 'desktop', 'resolveRegistryEntry 读侧 scope 按 opts.profile 分段（T3b）')
   })
 })
 

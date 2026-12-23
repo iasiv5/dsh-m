@@ -183,8 +183,8 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profile, 'aqua', 'dshm registry 读侧按 --profile 分段（与写命令同段）')
-    assert.equal(captured[0].namespace, 'cli', 'namespace 通道键不受影响')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'dshm registry 读侧按 --profile 分段（与写命令同段）')
+    assert.equal(captured[0].scope.namespace, 'cli', 'namespace 通道键不受影响')
   })
 })
 

@@ -380,7 +380,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
 
     case 'registry': {
       // web 梯 profile 漏传修复：--profile <名> registry 读侧同段缓存（此前恒落 web 段）
-      const loaded: LoadedRegistry = await d.loadRegistry(cfg, { namespace: 'cli', force: flags.force === true, profile: cliProfileName })
+      const loaded: LoadedRegistry = await d.loadRegistry(cfg, { scope: cliScope, force: flags.force === true })
       if (loaded.status === 'unavailable') {
         for (const line of unavailableLines(loaded)) err(line)
         return 1

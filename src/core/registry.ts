@@ -8,7 +8,8 @@ import { createRequire } from 'node:module'
 import { basename, isAbsolute, join, normalize } from 'node:path'
 import { constants as fsConstants, mkdirSync } from 'node:fs'
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises'
-import { WEB_PROFILE, cacheRoot } from './env.js'
+import { cacheRoot } from './env.js'
+import type { ReadScope } from './intake.js'
 import { decodeUtf8Fatal, fetchJsonLimitedMeta, describeFetchFailure } from './httpx.js'
 import { PRIMARY_SCREENSHOT_LIMIT, screenshotPathError } from './primary-screenshots.js'
 import { fail } from './api-fail.js'
@@ -569,15 +570,15 @@ const CACHE_FILE_VERSION = 2
 const DEFAULT_CACHE_KEY = 'default'
 const ACTIVE_SOURCE_FILE = 'active-source.json'
 
-function nsDir(namespace: RegistryCacheNamespace, profile: string = WEB_PROFILE): string {
+function nsDir(namespace: RegistryCacheNamespace, profile: string): string {
   return join(cacheRoot(profile), namespace)
 }
 
-function cacheFilePath(namespace: RegistryCacheNamespace, cacheKey: string, profile: string = WEB_PROFILE): string {
+function cacheFilePath(namespace: RegistryCacheNamespace, cacheKey: string, profile: string): string {
   return join(nsDir(namespace, profile), `${cacheKey}.json`)
 }
 
-function cacheDirSyncMode(profile: string = WEB_PROFILE): void {
+function cacheDirSyncMode(profile: string): void {
   mkdirSync(cacheRoot(profile), { recursive: true, mode: 0o700 })
 }
 
@@ -596,7 +597,7 @@ function withKeyLock<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 /** 原子写：0600 临时文件（O_CREAT|O_EXCL）→ fsync → rename。目标为 symlink 时拒绝。 */
-async function atomicWriteJson(target: string, dir: string, value: unknown, profile: string = WEB_PROFILE): Promise<boolean> {
+async function atomicWriteJson(target: string, dir: string, value: unknown, profile: string): Promise<boolean> {
   return withKeyLock(target, async () => {
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -627,11 +628,11 @@ async function atomicWriteJson(target: string, dir: string, value: unknown, prof
   })
 }
 
-async function writeCacheFile(file: CacheFile, profile: string = WEB_PROFILE): Promise<boolean> {
+async function writeCacheFile(file: CacheFile, profile: string): Promise<boolean> {
   return atomicWriteJson(cacheFilePath(file.namespace, file.cacheKey, profile), nsDir(file.namespace, profile), file, profile)
 }
 
-async function readCacheFile(namespace: RegistryCacheNamespace, cacheKey: string, profile: string = WEB_PROFILE): Promise<CacheFile | null> {
+async function readCacheFile(namespace: RegistryCacheNamespace, cacheKey: string, profile: string): Promise<CacheFile | null> {
   try {
     const raw = JSON.parse(await readFile(cacheFilePath(namespace, cacheKey, profile), 'utf8')) as CacheFile | null
     if (!raw || typeof raw !== 'object') return null
@@ -652,7 +653,7 @@ function cacheFresh(file: CacheFile, ttlMin: number): boolean {
 }
 
 /** 清理 namespace 内非 default、非当前 custom 的 cache 文件（不动 metadata）。 */
-async function pruneCaches(namespace: RegistryCacheNamespace, keepCustomKey: string | null, profile: string = WEB_PROFILE): Promise<boolean> {
+async function pruneCaches(namespace: RegistryCacheNamespace, keepCustomKey: string | null, profile: string): Promise<boolean> {
   try {
     const dir = nsDir(namespace, profile)
     const entries = await readdir(dir).catch(() => [] as string[])
@@ -684,8 +685,9 @@ export interface ActiveSourceCommitResult {
 export async function commitActiveSource(
   address: RegistryAddress,
   namespace: RegistryCacheNamespace,
-  profile: string = WEB_PROFILE,
+  scope: ReadScope,
 ): Promise<ActiveSourceCommitResult> {
+  const profile = scope.profile.name
   let metadataCommitted = true
   if (namespace === 'host') {
     const meta: AcceptedSourceMetadata = {
@@ -745,9 +747,8 @@ const DEFAULT_URLS: Array<{ source: RegistrySource; url: string }> = [
 export interface RegistryLoadOptions {
   force?: boolean
   signal?: AbortSignal
-  namespace?: RegistryCacheNamespace
-  /** 缓存 profile 段（0.9.0 双 profile；默认 web=旧路径，行为零漂移） */
-  profile?: string
+  /** 读侧作用域（ADR-0043 T3b 必填单一形态）：profile 绑定 + 缓存段，无缺省落回 */
+  scope: ReadScope
   prune?: boolean
   deadlineMs?: number
   /** default 链线路覆写（测试缝；生产恒为 DEFAULT_URLS 的 raw → jsDelivr 双线路） */
@@ -986,9 +987,9 @@ async function backgroundChain(
 }
 
 /** active 读取：default/custom 各自 fallback；TTL 内直读；过期先回 stale（SWR）+ 后台单飞自愈；force 始终同步强刷；网络成功后可在本 namespace 内 prune。 */
-export async function loadRegistry(cfg: RegistryConfig = {}, opts: RegistryLoadOptions = {}): Promise<LoadedRegistry> {
-  const namespace = opts.namespace ?? 'host'
-  const profile = opts.profile ?? WEB_PROFILE
+export async function loadRegistry(cfg: RegistryConfig = {}, opts: RegistryLoadOptions): Promise<LoadedRegistry> {
+  const namespace = opts.scope.namespace
+  const profile = opts.scope.profile.name
   const address = parseRegistryAddress(cfg.registryUrl)
   const ttlMin = Math.max(0, cfg.cacheTtlMin ?? 60)
   const cacheKey = address.kind === 'default' ? DEFAULT_CACHE_KEY : address.cacheKey
@@ -1022,10 +1023,10 @@ export async function loadRegistry(cfg: RegistryConfig = {}, opts: RegistryLoadO
 /** candidate 读取：apply 前校验专用。只写候选 cache、绝不 prune；default 不落 bundled。 */
 export async function loadRegistryCandidate(
   cfg: RegistryConfig,
-  opts: Omit<RegistryLoadOptions, 'prune'> = {},
+  opts: Omit<RegistryLoadOptions, 'prune'>,
 ): Promise<LoadedRegistry> {
-  const namespace = opts.namespace ?? 'host'
-  const profile = opts.profile ?? WEB_PROFILE
+  const namespace = opts.scope.namespace
+  const profile = opts.scope.profile.name
   const address = parseRegistryAddress(cfg.registryUrl)
   if (address.kind === 'default') {
     return loadDefaultChain(cfg, opts, { namespace, profile, includeBundled: false })
@@ -1034,9 +1035,9 @@ export async function loadRegistryCandidate(
 }
 
 /** default 显式加载（下载/主动刷新）。写 default cache，从不 prune。 */
-export async function loadDefaultRegistry(cfg: RegistryConfig = {}, opts: RegistryLoadOptions = {}): Promise<LoadedRegistry> {
-  const namespace = opts.namespace ?? 'host'
-  const profile = opts.profile ?? WEB_PROFILE
+export async function loadDefaultRegistry(cfg: RegistryConfig = {}, opts: RegistryLoadOptions): Promise<LoadedRegistry> {
+  const namespace = opts.scope.namespace
+  const profile = opts.scope.profile.name
   const ttlMin = Math.max(0, cfg.cacheTtlMin ?? 60)
   if (!opts.force) {
     const cached = await readCacheFile(namespace, DEFAULT_CACHE_KEY, profile)

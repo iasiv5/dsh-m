@@ -8,12 +8,13 @@
  */
 import { mkdir, readFile, rm, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
-import { cacheRoot, WEB_PROFILE } from './env.js'
+import { cacheRoot } from './env.js'
 import { decodeUtf8Fatal, fetchBytesLimited, describeFetchFailure } from './httpx.js'
 import { isExactVersion, npmLatest } from './versions.js'
 import { mergedOutcome } from './merged-market.js'
 import type { CommunityRegistrySummary } from './merged-market.js'
-import type { LoadedRegistry, RegistryCacheNamespace } from './registry.js'
+import type { LoadedRegistry } from './registry.js'
+import type { ReadScope } from './intake.js'
 
 export const COMMUNITY_NPM_PACKAGE = 'dsh-plugin-catalog'
 export const MAX_COMMUNITY_BYTES = 32 * 1024 * 1024
@@ -159,9 +160,8 @@ export interface LoadedCommunity {
 }
 
 export interface CommunityFetchOptions {
-  namespace?: 'host' | 'cli'
-  /** 缓存 profile 段（0.9.0 双 profile；默认 web=旧路径） */
-  profile?: string
+  /** 读侧作用域（ADR-0043 T3b 必填单一形态）：profile 绑定 + 缓存段 */
+  scope: ReadScope
   force?: boolean
   /** 只取消本调用者的等待（waiter-scoped）；不影响共享 flight。 */
   signal?: AbortSignal
@@ -183,7 +183,7 @@ const metaPinName = (v: string) => `meta-pin-${v}.json`
 const bodyName = (v: string) => `catalog-${v}.json`
 
 /** 社区缓存目录（0.9.0 双 profile：web=旧路径，非 web 加 `<root>/<profile>` 段）。 */
-function awesomeDir(namespace: 'host' | 'cli', profile: string = 'web'): string {
+function awesomeDir(namespace: 'host' | 'cli', profile: string): string {
   return join(cacheRoot(profile), namespace, 'awesome')
 }
 
@@ -330,8 +330,8 @@ async function runChain(
   opts: CommunityFetchOptions,
   ctrl: AbortController,
 ): Promise<LoadedCommunity> {
-  const namespace = opts.namespace ?? 'host'
-  const dir = awesomeDir(namespace, opts.profile)
+  const namespace = opts.scope.namespace
+  const dir = awesomeDir(namespace, opts.scope.profile.name)
   const pin = trimPin(cfg)
   const budgetMs = opts.flightBudgetMs ?? COMMUNITY_CHAIN_BUDGET_MS
   const startedAt = Date.now()
@@ -505,11 +505,11 @@ interface Flight {
 const flights = new Map<string, Flight>()
 
 function flightKey(opts: CommunityFetchOptions, pin: string | null): string {
-  const ns = opts.namespace ?? 'host'
+  const ns = opts.scope.namespace
   const routesSig = opts.routes
     ? `${opts.routes.registryBase ?? ''}|${(opts.routes.fileBases ?? []).join(',')}`
     : 'default'
-  return [ns, opts.profile ?? 'web', pin ?? '', opts.force ? 'force' : 'normal', routesSig].join('§')
+  return [ns, opts.scope.profile.name, pin ?? '', opts.force ? 'force' : 'normal', routesSig].join('§')
 }
 
 function abortError(): Error {
@@ -554,7 +554,7 @@ function releaseFlight(key: string, flight: Flight): void {
  */
 export async function fetchCommunityCatalog(
   cfg: CommunityConfig = {},
-  opts: CommunityFetchOptions = {},
+  opts: CommunityFetchOptions,
 ): Promise<LoadedCommunity> {
   if (cfg.communityCatalog === false) return { state: disabledState(), catalog: null }
   const pin = trimPin(cfg)
@@ -600,10 +600,8 @@ export interface CommunitySummaryOptions {
   signal?: AbortSignal
   /** 本 waiter 的等待上限（绝对时刻，host-api 传 now + 3s）；到点返回 unavailable summary */
   deadlineAt: number
-  /** 缓存命名空间（缺省 'host'，与改道前隐式默认一致；0.9.87 FP3 随 mergedOutcome 身份键引入） */
-  namespace?: RegistryCacheNamespace
-  /** profile 段（缺省 WEB_PROFILE='web'，与改道前 awesomeDir 隐式默认逐字节同路——缓存目录 parity） */
-  profile?: string
+  /** 读侧作用域（ADR-0043 T3b 必填单一形态） */
+  scope: ReadScope
 }
 
 /**
@@ -613,7 +611,7 @@ export interface CommunitySummaryOptions {
  *   永不入代」不变量保持）；失败/deadline/unavailable/disabled 形态透传不落代；
  * - registry 直接取本次 registry snapshot 的 LoadedRegistry（displaced 与本次响应同代，
  *   不重复加载主清单；内部禁止调用 loadRegistry——单一来源约束）；
- * - namespace/profile 显式透传：缺省 'host'/WEB_PROFILE，与改道前 fetchCommunityCatalog/
+ * - scope 显式透传（ADR-0043 T3b 必填）：与改道前 fetchCommunityCatalog/
  *   awesomeDir 的隐式默认逐字节同路（web 宿主缓存路径 parity 不变）。host-api 的 registry 臂
  *   自 issue #107 起显式传 `profile: profile.name`——与 market 臂同段缓存、同享 L2 代；
  *   FP3「registry 臂恒不传 profile、desktop 各建各代」的取舍就此作废：该前提下 web 段在 desktop
@@ -628,10 +626,10 @@ export async function getCommunitySummary(
   cfg: CommunityConfig = {},
   opts: CommunitySummaryOptions,
 ): Promise<CommunityRegistrySummary> {
-  const task = fetchCommunityCatalog(cfg, { namespace: opts.namespace, signal: opts.signal, force: opts.force, profile: opts.profile })
+  const task = fetchCommunityCatalog(cfg, { scope: opts.scope, signal: opts.signal, force: opts.force })
   const outcome = await mergedOutcome({
-    namespace: opts.namespace ?? 'host',
-    profile: opts.profile ?? WEB_PROFILE,
+    namespace: opts.scope.namespace,
+    profile: opts.scope.profile.name,
     cfg,
     registry,
     communityTask: task,

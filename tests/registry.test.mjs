@@ -2,6 +2,8 @@
  * Task 1：严格 v1 schema、地址解析、容量边界与 registrySummary 契约。
  * 运行：npm run build && node --test tests/registry.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync, rmSync, mkdtempSync, symlinkSync, existsSync, readdirSync } from 'node:fs'
@@ -497,14 +499,14 @@ afterEach(async () => {
 describe('Task 2：本地文件加载', () => {
   it('绝对路径与 file:// 都加载为 custom-file', async () => {
     const file = writeLocalRegistry(join(cacheRoot, 'local.json'), [localEntry(1), localEntry(2)])
-    const loaded = await loadRegistry({ registryUrl: file }, { force: true })
+    const loaded = await loadRegistry({ registryUrl: file }, { scope: SCOPE,  force: true })
     assert.equal(loaded.status, 'ready')
     assert.equal(loaded.source, 'custom-file')
     assert.equal(loaded.isDefault, false)
     assert.equal(loaded.count, 2)
     assert.equal(loaded.activeAddress, file)
 
-    const viaUrl = await loadRegistry({ registryUrl: `file://${file}` }, { force: true })
+    const viaUrl = await loadRegistry({ registryUrl: `file://${file}` }, { scope: SCOPE, force: true })
     assert.equal(viaUrl.status, 'ready')
     assert.equal(viaUrl.source, 'custom-file')
     assert.equal(parseRegistryAddress(file).cacheKey, parseRegistryAddress(`file://${file}`).cacheKey)
@@ -514,7 +516,7 @@ describe('Task 2：本地文件加载', () => {
     const bad = join(cacheRoot, 'bad.json')
     writeFileSync(bad, JSON.stringify({ version: 1, plugins: [entry({ oops: true })] }))
     for (const url of [bad, join(cacheRoot, 'missing.json')]) {
-      const loaded = await loadRegistry({ registryUrl: url }, { force: true })
+      const loaded = await loadRegistry({ registryUrl: url }, { scope: SCOPE,  force: true })
       assert.equal(loaded.status, 'unavailable')
       assert.equal(loaded.source, 'custom-unavailable')
       assert.equal(loaded.registry.plugins.length, 0)
@@ -541,13 +543,13 @@ describe('Task 2：本地文件加载', () => {
     writeFileSync(file, text)
     const okParsed = validateRegistry(JSON.parse(text))
     assert.equal(okParsed.ok, true, okParsed.errors.slice(0, 2).join('; '))
-    const okLoaded = await loadRegistry({ registryUrl: file }, { force: true })
+    const okLoaded = await loadRegistry({ registryUrl: file }, { scope: SCOPE,  force: true })
     assert.equal(okLoaded.status, 'ready', okLoaded.errors.join('; '))
 
     // +1 拒绝：换一个路径（不同 cacheKey），避免回退到上一案例的合法 cache
     const bigFile = join(cacheRoot, 'exact-plus.json')
     writeFileSync(bigFile, text + ' ')
-    const tooBig = await loadRegistry({ registryUrl: bigFile }, { force: true })
+    const tooBig = await loadRegistry({ registryUrl: bigFile }, { scope: SCOPE,  force: true })
     assert.equal(tooBig.status, 'unavailable')
     assert.ok(tooBig.errors.join().includes('上限'))
   })
@@ -565,7 +567,7 @@ describe('Task 2：本地文件加载', () => {
 describe('Task 2：远程加载与 cache 回退', () => {
   it('loopback HTTP registry 可加载，记录最终 URL', async () => {
     server = await startRegistryServer()
-    const loaded = await loadRegistry({ registryUrl: server.url('/a.json') }, { force: true })
+    const loaded = await loadRegistry({ registryUrl: server.url('/a.json') }, { scope: SCOPE,  force: true })
     assert.equal(loaded.status, 'ready')
     assert.equal(loaded.source, 'custom-url')
     assert.equal(loaded.activeAddress, server.url('/a.json'))
@@ -575,17 +577,17 @@ describe('Task 2：远程加载与 cache 回退', () => {
   it('custom 失败回退同源 cache（stale），无 cache 才 unavailable', async () => {
     server = await startRegistryServer()
     const url = server.url('/a.json')
-    const first = await loadRegistry({ registryUrl: url }, { force: true })
+    const first = await loadRegistry({ registryUrl: url }, { scope: SCOPE,  force: true })
     assert.equal(first.status, 'ready')
     await server.close()
 
-    const stale = await loadRegistry({ registryUrl: url }, { force: true })
+    const stale = await loadRegistry({ registryUrl: url }, { scope: SCOPE,  force: true })
     assert.equal(stale.status, 'stale')
     assert.equal(stale.source, 'custom-cache')
     assert.equal(stale.count, 1)
 
     const deadPort = await getDeadPort()
-    const fresh = await loadRegistry({ registryUrl: `http://127.0.0.1:${deadPort}/a.json` }, { force: true })
+    const fresh = await loadRegistry({ registryUrl: `http://127.0.0.1:${deadPort}/a.json` }, { scope: SCOPE, force: true })
     assert.equal(fresh.status, 'unavailable')
     assert.equal(fresh.registry.plugins.length, 0)
   })
@@ -594,7 +596,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
   // （「生效来源」行已标注当前线路）；全线路失败落 cache/bundled 时 errors 照常保留。
   it('default 双线路：主线路失败、备用成功 → 备用生效且 errors 不携带已自愈失败', async () => {
     server = await startRegistryServer()
-    const loaded = await loadRegistry({}, {
+    const loaded = await loadRegistry({}, { scope: SCOPE, 
       force: true,
       defaultRoutes: [
         { source: 'default-raw', url: server.url('/raw-404') },
@@ -609,7 +611,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
 
   it('default 全线路失败 → errors 保留（落 cache/bundled 才是需要行动的信号）', async () => {
     const deadPort = await getDeadPort()
-    const loaded = await loadRegistry({}, {
+    const loaded = await loadRegistry({}, { scope: SCOPE,
       force: true,
       defaultRoutes: [
         { source: 'default-raw', url: `http://127.0.0.1:${deadPort}/a.json` },
@@ -623,12 +625,12 @@ describe('Task 2：远程加载与 cache 回退', () => {
   it('force 绕过 TTL，普通读取遵循 cacheTtlMin', async () => {
     server = await startRegistryServer()
     const url = server.url('/a.json')
-    await loadRegistry({ registryUrl: url }, { force: true })
+    await loadRegistry({ registryUrl: url }, { scope: SCOPE,  force: true })
     assert.equal(server.hits.count, 1)
-    const cached = await loadRegistry({ registryUrl: url, cacheTtlMin: 60 }, {})
+    const cached = await loadRegistry({ registryUrl: url, cacheTtlMin: 60 }, { scope: SCOPE })
     assert.equal(cached.status, 'stale')
     assert.equal(server.hits.count, 1, 'TTL 内不应发起网络请求')
-    await loadRegistry({ registryUrl: url }, { force: true })
+    await loadRegistry({ registryUrl: url }, { scope: SCOPE,  force: true })
     assert.equal(server.hits.count, 2)
   })
 
@@ -639,7 +641,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     const defAddr = parseRegistryAddress(undefined)
     writeCacheFixture('host', defAddr.cacheKey, reg([localEntry(8)]), { source: 'default-cache' })
 
-    const candidate = await loadRegistryCandidate({ registryUrl: server.url('/a.json') })
+    const candidate = await loadRegistryCandidate({ registryUrl: server.url('/a.json') }, { scope: SCOPE })
     assert.equal(candidate.status, 'ready')
     assert.equal(candidate.source, 'custom-url')
     assert.ok(existsSync(cacheFile('host', oldAddr.cacheKey)), 'candidate 不得删除旧 source cache')
@@ -655,7 +657,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     writeCacheFixture('host', aAddr.cacheKey, reg([localEntry(1)]), { configuredAddress: aAddr.normalized })
     // B 曾作为候选加载成功过 → 已有候选 cache
     writeCacheFixture('host', bAddr.cacheKey, reg([localEntry(2)]), { configuredAddress: bAddr.normalized })
-    const result = await commitActiveSource(bAddr, 'host')
+    const result = await commitActiveSource(bAddr, 'host', SCOPE)
     assert.equal(result.metadataCommitted, true)
     assert.equal(result.pruned, true)
     assert.equal(result.warning, null)
@@ -672,10 +674,10 @@ describe('Task 2：远程加载与 cache 回退', () => {
     const aUrl = server.url('/a.json')
     const aAddr = parseRegistryAddress(aUrl)
     writeCacheFixture('host', aAddr.cacheKey, reg([localEntry(1)]))
-    await commitActiveSource(parseRegistryAddress(server.url('/b.json')), 'host')
+    await commitActiveSource(parseRegistryAddress(server.url('/b.json')), 'host', SCOPE)
     assert.ok(!existsSync(cacheFile('host', aAddr.cacheKey)))
     await server.close()
-    const loaded = await loadRegistry({ registryUrl: aUrl }, { force: true })
+    const loaded = await loadRegistry({ registryUrl: aUrl }, { scope: SCOPE,  force: true })
     assert.equal(loaded.status, 'unavailable')
     assert.equal(loaded.source, 'custom-unavailable')
   })
@@ -686,7 +688,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     writeCacheFixture('host', aAddr.cacheKey, reg([localEntry(1)]))
     writeCacheFixture('cli', aAddr.cacheKey, reg([localEntry(1)]))
 
-    const cliLoad = await loadRegistry({ registryUrl: server.url('/b.json') }, { force: true, namespace: 'cli' })
+    const cliLoad = await loadRegistry({ registryUrl: server.url('/b.json') }, { scope: { profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }, namespace: 'cli' }, force: true })
     assert.equal(cliLoad.status, 'ready')
     assert.ok(existsSync(cacheFile('host', aAddr.cacheKey)), 'host namespace 的 A cache 不得被 CLI 读取删除')
     assert.ok(!existsSync(cacheFile('cli', aAddr.cacheKey)), 'cli namespace 的旧 cache 被清理')
@@ -698,7 +700,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     mkdirSync(cacheRoot, { recursive: true })
     writeFileSync(join(cacheRoot, 'registry.json'), JSON.stringify({ fetchedAt: new Date().toISOString(), source: 'raw', registry: reg([localEntry(1)]) }))
     const deadPort = await getDeadPort()
-    const loaded = await loadRegistry({ registryUrl: `http://127.0.0.1:${deadPort}/a.json` }, { force: true })
+    const loaded = await loadRegistry({ registryUrl: `http://127.0.0.1:${deadPort}/a.json` }, { scope: SCOPE, force: true })
     assert.equal(loaded.status, 'unavailable')
     assert.equal(loaded.source, 'custom-unavailable')
 
@@ -706,13 +708,13 @@ describe('Task 2：远程加载与 cache 回退', () => {
     const deadAddr = parseRegistryAddress(`http://127.0.0.1:${deadPort}/a.json`)
     mkdirSync(nsDir('host'), { recursive: true })
     writeFileSync(cacheFile('host', deadAddr.cacheKey), '{broken json')
-    const corrupt = await loadRegistry({ registryUrl: deadAddr.normalized }, { force: true })
+    const corrupt = await loadRegistry({ registryUrl: deadAddr.normalized }, { scope: SCOPE,  force: true })
     assert.equal(corrupt.status, 'unavailable')
 
     // default TTL 命中走 default cache，不产生 custom cache
     const defAddr = parseRegistryAddress(undefined)
     writeCacheFixture('host', defAddr.cacheKey, reg([localEntry(7)]), { source: 'default-cache' })
-    const defLoaded = await loadRegistry({ cacheTtlMin: 60 }, {})
+    const defLoaded = await loadRegistry({ cacheTtlMin: 60 }, { scope: SCOPE })
     assert.equal(defLoaded.status, 'stale')
     assert.equal(defLoaded.source, 'default-cache')
     assert.equal(defLoaded.isDefault, true)
@@ -723,7 +725,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     const deadPort = await getDeadPort()
     const addr = parseRegistryAddress(`http://127.0.0.1:${deadPort}/a.json`)
     writeCacheFixture('cli', addr.cacheKey, reg([localEntry(1)]))
-    const loaded = await loadRegistry({ registryUrl: addr.normalized }, { force: true, namespace: 'host' })
+    const loaded = await loadRegistry({ registryUrl: addr.normalized }, { scope: SCOPE,  force: true, namespace: 'host' })
     assert.equal(loaded.status, 'unavailable')
   })
 
@@ -739,7 +741,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
       if (err?.code === 'EPERM') return t.skip('当前环境无符号链接权限（Windows 未开开发者模式/非管理员）')
       throw err
     }
-    const loaded = await loadRegistry({ registryUrl: server.url('/a.json') }, { force: true })
+    const loaded = await loadRegistry({ registryUrl: server.url('/a.json') }, { scope: SCOPE,  force: true })
     assert.equal(loaded.status, 'ready')
     assert.ok(existsSync(target))
     assert.equal(readFileSync(target, 'utf8'), 'KEEP')
@@ -748,7 +750,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
   it('并发写同一 cache key 不产生半写 JSON', async () => {
     server = await startRegistryServer()
     const url = server.url('/a.json')
-    const results = await Promise.all(Array.from({ length: 10 }, () => loadRegistry({ registryUrl: url }, { force: true })))
+    const results = await Promise.all(Array.from({ length: 10 }, () => loadRegistry({ registryUrl: url }, { scope: SCOPE,  force: true })))
     assert.ok(results.every((r) => r.status === 'ready'))
     const addr = parseRegistryAddress(url)
     const raw = JSON.parse(readFileSync(cacheFile('host', addr.cacheKey), 'utf8'))
@@ -763,7 +765,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     // active-source.json 变成目录 → metadata rename 失败
     mkdirSync(nsDir('host'), { recursive: true })
     mkdirSync(join(nsDir('host'), 'active-source.json'), { recursive: true })
-    const result = await commitActiveSource(bAddr, 'host')
+    const result = await commitActiveSource(bAddr, 'host', SCOPE)
     assert.equal(result.metadataCommitted, false)
     assert.equal(result.pruned, false)
     assert.ok(result.warning)
@@ -778,7 +780,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     // 不可删除的占位目录（.json 后缀目录）让 prune 失败
     mkdirSync(join(nsDir('host'), 'zz-blocker.json'), { recursive: true })
     mkdirSync(join(nsDir('host'), 'zz-blocker.json', 'inner'))
-    const result = await commitActiveSource(bAddr, 'host')
+    const result = await commitActiveSource(bAddr, 'host', SCOPE)
     assert.equal(result.metadataCommitted, true)
     assert.equal(result.pruned, false)
     assert.ok(result.warning)
@@ -789,7 +791,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     const defAddr = parseRegistryAddress(undefined)
     writeCacheFixture('host', customAddr.cacheKey, reg([localEntry(1)]))
     writeCacheFixture('host', defAddr.cacheKey, reg([localEntry(2)]), { source: 'default-cache' })
-    const result = await commitActiveSource(defAddr, 'host')
+    const result = await commitActiveSource(defAddr, 'host', SCOPE)
     assert.equal(result.metadataCommitted, true)
     assert.equal(result.pruned, true)
     assert.ok(!existsSync(cacheFile('host', customAddr.cacheKey)))
@@ -803,7 +805,7 @@ describe('Task 2：远程加载与 cache 回退', () => {
     writeCacheFixture('host', defAddr.cacheKey, reg([localEntry(5)]), { source: 'default-cache' })
     const customAddr = parseRegistryAddress('https://example.com/a.json')
     writeCacheFixture('host', customAddr.cacheKey, reg([localEntry(6)]))
-    const loaded = await loadDefaultRegistry({ cacheTtlMin: 60 })
+    const loaded = await loadDefaultRegistry({ cacheTtlMin: 60 }, { scope: SCOPE })
     assert.equal(loaded.source, 'default-cache')
     assert.ok(existsSync(cacheFile('host', customAddr.cacheKey)), 'loadDefaultRegistry 不做 prune')
     await rm(cacheFile('host', defAddr.cacheKey))
@@ -899,7 +901,7 @@ describe('M2 Task 4：registry 全失败三要素文案', () => {
       await new Promise((r) => dead.listen(0, '127.0.0.1', r))
       const port = dead.address().port
       await new Promise((r) => dead.close(r))
-      const candidate = await loadRegistryCandidate({ registryUrl: `http://127.0.0.1:${port}/registry.json` })
+      const candidate = await loadRegistryCandidate({ registryUrl: `http://127.0.0.1:${port}/registry.json` }, { scope: SCOPE })
       assert.equal(candidate.status, 'unavailable')
       assert.ok(candidate.errors.length > 0)
       const joined = candidate.errors.join('\n')
@@ -937,9 +939,22 @@ describe('0.9.0 双 profile：cacheRoot 与缓存段隔离', () => {
     assert.equal(cacheRootOf('desktop'), join(base, 'desktop'))
   })
 
+  it('陷阱 #18 钉例：显式 web scope 的缓存文件路径与旧缺省形态逐字节同（cacheRoot(\'web\')/host/<key>.json）', async () => {
+    const file = writeLocalRegistry(join(tmpdir(), `dshm-trap18-${Date.now()}.json`), [entry()])
+    try {
+      const addr = parseRegistryAddress(`file://${file}`)
+      const loaded = await loadRegistry({ registryUrl: file }, { scope: makeScope('/any/dir', { profile: 'web', namespace: 'host' }), force: true })
+      assert.equal(loaded.status, 'ready')
+      const expected = join(cacheRoot, 'host', `${addr.cacheKey}.json`)
+      assert.ok(existsSync(expected), `显式 web scope 落盘路径必须等于旧缺省形态 ${expected}（nsDir 键无漂移）`)
+    } finally {
+      rmSync(file, { force: true })
+    }
+  })
+
   it('commitActiveSource(addr, host, desktop)：metadata 落 desktop 段，web 路径零写入', async () => {
     const address = parseRegistryAddress('https://example.test/registry.json')
-    const res = await commitActiveSource(address, 'host', 'desktop')
+    const res = await commitActiveSource(address, 'host', { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' })
     assert.equal(res.metadataCommitted, true)
     const meta = JSON.parse(readFileSync(join(cacheRoot, 'desktop', 'host', 'active-source.json'), 'utf8'))
     assert.equal(meta.configuredAddress, address.normalized)
@@ -950,7 +965,7 @@ describe('0.9.0 双 profile：cacheRoot 与缓存段隔离', () => {
   it('loadRegistry(profile=desktop)：cache 读写走 desktop 段，web/host 目录零创建', async () => {
     const file = writeLocalRegistry(join(tmpdir(), `dshm-prof-${Date.now()}.json`), [entry()])
     try {
-      const loaded = await loadRegistry({ registryUrl: file, cacheTtlMin: 60 }, { namespace: 'host', profile: 'desktop', prune: false })
+      const loaded = await loadRegistry({ registryUrl: file, cacheTtlMin: 60 }, { scope: { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' }, prune: false })
       assert.equal(loaded.status, 'ready')
       const desktopNs = join(cacheRoot, 'desktop', 'host')
       const entries = existsSync(desktopNs) ? readdirSync(desktopNs) : []
@@ -986,13 +1001,13 @@ describe('default 链线路粘性', () => {
     try {
       const dead = await getDeadPort()
       // 暖机：raw 死、jsdelivr 活 → cache 写入 source=default-jsdelivr
-      await loadRegistry({}, { force: true, defaultRoutes: [
+      await loadRegistry({}, { scope: SCOPE, force: true, defaultRoutes: [
         { source: 'default-raw', url: `http://127.0.0.1:${dead}/dead.json` },
         { source: 'default-jsdelivr', url: `${srv.base}/b.json` },
       ] })
       paths.length = 0
       // 观测：force 同步走链，粘性应把 jsdelivr 排前
-      await loadRegistry({}, { force: true, defaultRoutes: [
+      await loadRegistry({}, { scope: SCOPE, force: true, defaultRoutes: [
         { source: 'default-raw', url: `${srv.base}/a.json` },
         { source: 'default-jsdelivr', url: `${srv.base}/b.json` },
       ] })
@@ -1004,7 +1019,7 @@ describe('default 链线路粘性', () => {
     const paths = []
     const srv = await startOrderingServer(paths)
     try {
-      await loadRegistry({}, { force: true, defaultRoutes: [
+      await loadRegistry({}, { scope: SCOPE, force: true, defaultRoutes: [
         { source: 'default-raw', url: `${srv.base}/a.json` },
         { source: 'default-jsdelivr', url: `${srv.base}/b.json` },
       ] })
@@ -1043,14 +1058,14 @@ describe('loadRegistry SWR（过期先回 stale）', () => {
     const srv = await startSlowRegistryServer(800)   // /a.json 延迟 800ms 返回合法 registry（reg([localEntry(1)]) 同构 1 条）
     try {
       const t0 = Date.now()
-      const stale = await loadRegistry({ cacheTtlMin: 0 }, { defaultRoutes: [{ source: 'default-raw', url: srv.url('/a.json') }] })
+      const stale = await loadRegistry({ cacheTtlMin: 0 }, { scope: SCOPE,  defaultRoutes: [{ source: 'default-raw', url: srv.url('/a.json') }] })
       assert.ok(Date.now() - t0 < 500, '过期 cache 应同步返回，不等网络')
       assert.equal(stale.status, 'stale')
       assert.equal(stale.source, 'default-cache')
       assert.equal(srv.hits.count, 0, '同步路径零网络')
       await _waitForRegistryBackgroundForTests()
       assert.equal(srv.hits.count, 1, '后台恰好刷新一次')
-      const fresh = await loadRegistry({ cacheTtlMin: 60 }, {})
+      const fresh = await loadRegistry({ cacheTtlMin: 60 }, { scope: SCOPE })
       assert.equal(fresh.count, 1)
       assert.equal(srv.hits.count, 1, '二次读取零网络')
     } finally { await srv.close() }
@@ -1062,7 +1077,7 @@ describe('loadRegistry SWR（过期先回 stale）', () => {
     const srv = await startSlowRegistryServer(600)
     try {
       const t0 = Date.now()
-      const loaded = await loadRegistry({ cacheTtlMin: 0 }, { force: true, defaultRoutes: [{ source: 'default-raw', url: srv.url('/a.json') }] })
+      const loaded = await loadRegistry({ cacheTtlMin: 0 }, { scope: SCOPE,  force: true, defaultRoutes: [{ source: 'default-raw', url: srv.url('/a.json') }] })
       assert.ok(Date.now() - t0 >= 550, 'force 同步等网络')
       assert.equal(loaded.status, 'ready')
       assert.equal(srv.hits.count, 1)
@@ -1080,7 +1095,7 @@ describe('latest 目录 × prune 交互', () => {
     assert.ok(existsSync(latestFile), '前置：latest 信封文件已自植')
     server = await startRegistryServer()
     const dead = await getDeadPort()
-    const loaded = await loadRegistry({}, { force: true, defaultRoutes: [
+    const loaded = await loadRegistry({}, { scope: SCOPE, force: true, defaultRoutes: [
       { source: 'default-raw', url: `http://127.0.0.1:${dead}/dead.json` },
       { source: 'default-jsdelivr', url: server.url('/a.json') },
     ] })

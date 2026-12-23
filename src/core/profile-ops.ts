@@ -1106,7 +1106,7 @@ async function desktopUpgradeLocked(
       listInstalled: deps.listInstalled,
     })
   }
-  const loaded = await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
+  const loaded = await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: { profile: { name: opts.profile ?? 'web', kind: 'web' as const, dir: opts.profileDir ?? webProfileDir(), source: 'fallback' as const }, namespace: opts.namespace ?? 'host' } })
   const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir ?? webProfileDir())
   const target = items.find((it) => it.pkg === pkg)
   if (!target) throw new DesktopOpsError('install-refused', `desktop profile 未安装该插件: ${pkg}（升级目标必须是已装插件）`)
@@ -1120,7 +1120,7 @@ async function desktopUpgradeLocked(
   // （'upgrade-unsupported' + 完整 message，字节与原 synthesize 抛出经 catch 翻译链一致）；
   // web/desktop 共享单一判定产地。
   // ADR-0043 T3a 过渡形态：读侧解析收必填 scope，desktop opts（T4/T5 收 scope 后直通）
-  const resolution = await resolveUpgradeTarget(target, cfg, { scope: { profile: { name: opts.profile ?? 'web', kind: 'web', dir: opts.profileDir ?? webProfileDir(), source: 'fallback' }, namespace: opts.namespace ?? 'host' }, signal: opts.signal }, { loaded, loadRegistry: deps.loadRegistry, fetchCommunityCatalog: deps.fetchCommunityCatalog }).catch((err) => {
+  const resolution = await resolveUpgradeTarget(target, cfg, { scope: { profile: { name: opts.profile ?? 'web', kind: 'web' as const, dir: opts.profileDir ?? webProfileDir(), source: 'fallback' as const }, namespace: opts.namespace ?? 'host' }, signal: opts.signal }, { loaded, loadRegistry: deps.loadRegistry, fetchCommunityCatalog: deps.fetchCommunityCatalog }).catch((err) => {
     // ADR-0028 评审 W2：信封保真——desktop 的 unsupported 对外形态恒为 DesktopOpsError('upgrade-unsupported')。
     // 正常路径 unsupported 经判别联合返回（下方翻译）；此 catch 兜住任何 future UpgradePathUnsupportedError
     // （如判据原子 GITHUB_SPEC_RE 被改坏使壳内不可达兜底变得可达），与旧梯 catch-all 翻译深度等价。

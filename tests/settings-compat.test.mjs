@@ -2,6 +2,8 @@
  * settings-compat：DSH settings 服务双代兼容层（0.1.7-rc.1 / rc.2 新 API vs ≤0.1.5 旧 API）。
  * 运行：npm run build && node --test tests/settings-compat.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, mkdtempSync } from 'node:fs'
@@ -275,7 +277,7 @@ describe('wireRegistrySettings × createRegistryController 集成', () => {
       loaderEntries: [{ options: { id: 'dshm', name: 'dsh-m', disabled: null }, fiber: { id: 'f' } }],
     })
     const settings = fakeFormsSettings()
-    const controller = createRegistryController(unwrapConfig({ registryUrl: ref }))
+    const controller = createRegistryController(unwrapConfig({ registryUrl: ref }), { scope: SCOPE })
 
     const outcome = wireRegistrySettings({
       ctx,
@@ -314,7 +316,7 @@ describe('wireRegistrySettings × createRegistryController 集成', () => {
     const fileA = localRegistryFile([1])
     const fileB = localRegistryFile([1, 2, 3, 4])
     const legacy = fakeLegacyScope({ registryUrl: fileA })
-    const controller = createRegistryController({})
+    const controller = createRegistryController({}, { scope: SCOPE })
     const registered = []
     const outcome = wireRegistrySettings({
       ctx: {},
@@ -353,7 +355,7 @@ describe('wireRegistrySettings × createRegistryController 集成', () => {
     const fileA = localRegistryFile([1, 2])
     const ref = makeRef(fileA)
     const warnings = []
-    const controller = createRegistryController(unwrapConfig({ registryUrl: ref }))
+    const controller = createRegistryController(unwrapConfig({ registryUrl: ref }), { scope: SCOPE })
     let attached = null
     const outcome = wireRegistrySettings({
       ctx: fakeCtx(),

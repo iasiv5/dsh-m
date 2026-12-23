@@ -2,6 +2,8 @@
  * 0.9.0 Task 7/8：/dshm 宿主信任检查委派（fail-closed）+ profile 能力表路由 + ping.profile。
  * 运行：npm run build && node --test tests/host-api-profile.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -71,7 +73,7 @@ async function callApi(dispatcher, args) {
 /** 独立 setup：trust/profile/desktop 行为全可编排；业务 deps 为记录型桩。 */
 function setupTrust({ trust, profile, overrides = {} } = {}) {
   // round-2 遗留外网清偿 A 类：default 双线路指环回源（controller defaultRoutes 测试缝）
-  const controller = createRegistryController({}, { defaultRoutes: LB_ROUTES })
+  const controller = createRegistryController({}, { scope: SCOPE, defaultRoutes: LB_ROUTES })
   const calls = { listInstalled: [], scheduleRestart: [], upgrade: [], uninstall: [], selfUpgrade: [], desktopInstall: [], desktopToggle: [], desktopUpgrade: [], desktopUninstall: [], desktopSelfUpgrade: [], toggle: [], existingIds: [], install: [] }
   const dispatcher = createApiDispatcher({
     controller,
@@ -456,8 +458,8 @@ describe('issue #107：registry 社区摘要读路径消费 active profile（des
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry', force: true } })
     assert.equal(res.status, 200)
     assert.equal(rec.seen.length, 1)
-    assert.equal(rec.seen[0].profile, 'desktop', '社区摘要缓存段必须按 active profile 分段（缺省即落回 web 段：issue #107）')
-    assert.equal(rec.seen[0].namespace, 'host')
+    assert.equal(rec.seen[0].scope.profile.name, 'desktop', '社区摘要缓存段必须按 active profile 分段（缺省即落回 web 段：issue #107）')
+    assert.equal(rec.seen[0].scope.namespace, 'host')
     assert.equal(rec.seen[0].force, false, '强制刷新只属精选链，不连坐社区 summary（0.9.11 契约不变）')
     assert.equal(typeof rec.seen[0].signal?.aborted, 'boolean', '请求 signal 照常透传')
   })
@@ -477,8 +479,8 @@ describe('issue #107：registry 社区摘要读路径消费 active profile（des
       const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry' } })
       assert.equal(res.status, 200, label)
       assert.equal(rec.seen.length, 1, label)
-      assert.equal(rec.seen[0].profile, expected, `${label}：profile 段 = active profile 名`)
-      assert.equal(rec.seen[0].namespace, 'host', label)
+      assert.equal(rec.seen[0].scope.profile.name, expected, `${label}：profile 段 = active profile 名`)
+      assert.equal(rec.seen[0].scope.namespace, 'host', label)
     }
   })
 

@@ -1527,9 +1527,9 @@ packages:
       // host-api install 臂通道形态：namespace 'host' + channel 'panel' + profile + signal 缺省
       const res = await installFromRegistry('o--pkg-b', cfg, { namespace: 'host', channel: 'panel', profile: 'aqua' }, deps)
       assert.equal(res.pkg, '@scope/pkg-b', '夹具前提：主清单 miss → 社区命中完成安装')
-      assert.equal(regCalls[0].profile, 'aqua', 'loadRegistry 读侧按 opts.profile 分段缓存')
-      assert.equal(regCalls[0].namespace, 'host', 'namespace 通道键不受本次修复影响')
-      assert.equal(communityCalls[0].profile, 'aqua', 'fetchCommunityCatalog 同段缓存（mergedOutcome 物化代）')
+      assert.equal(regCalls[0].scope.profile.name, 'aqua', 'loadRegistry 读侧按 scope.profile.name 分段缓存（T3b：opts 形态改 scope）')
+      assert.equal(regCalls[0].scope.namespace, 'host', 'namespace 通道键不受本次修复影响')
+      assert.equal(communityCalls[0].scope.profile.name, 'aqua', 'fetchCommunityCatalog 同段缓存（mergedOutcome 物化代）')
     } finally {
       rmSync(profileDir, { recursive: true, force: true })
     }
@@ -1575,8 +1575,8 @@ packages:
       }
       const res = await upgradePlugin('@scope/pkg-b', cfg, { namespace: 'host', channel: 'panel', profile: 'aqua' }, deps)
       assert.equal(res.id, 'o--pkg-b', '夹具前提：主清单 miss → 社区命中完成升级')
-      assert.equal(regCalls[0].profile, 'aqua', 'upgradePlugin 壳层 loadRegistry 读 opts.profile')
-      assert.equal(communityCalls[0].profile, 'aqua', 'resolveUpgradeTarget 梯内 fetchCommunityCatalog 同收（upgrade-target :185）')
+      assert.equal(regCalls[0].scope.profile.name, 'aqua', 'upgradePlugin 壳层 loadRegistry 读 scope.profile.name（T3b）')
+      assert.equal(communityCalls[0].scope.profile.name, 'aqua', 'resolveUpgradeTarget 梯内 fetchCommunityCatalog 同收（T3b scope 形态）')
       assert.equal(calls.add.length, 1)
     } finally {
       rmSync(profileDir, { recursive: true, force: true })
@@ -1594,6 +1594,6 @@ packages:
     // desktopInstallLocked（profile-ops）解析收录条目形态：opts 带 profile，deps 只接线 loadRegistry
     const entry = await resolveRegistryEntry('target', cfg, { namespace: 'host', profile: 'desktop' }, deps)
     assert.equal(entry.id, 'target', '夹具前提：主清单命中短路')
-    assert.equal(calls[0].profile, 'desktop', 'desktop 形态无 profileDir/Name deps 也不得丢 profile（core 无条件透传）')
+    assert.equal(calls[0].scope.profile.name, 'desktop', 'desktop 形态无 profileDir/Name deps 也不得丢 profile（core 无条件透传，T3b scope 形态）')
   })
 })

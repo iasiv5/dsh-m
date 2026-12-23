@@ -642,8 +642,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             force: false,
             signal,
             deadlineAt: Date.now() + 3_000,
-            namespace: 'host',
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
           })
           payload = { plugins: snap.loaded.registry.plugins, registryState: snap.loaded, community }
           break

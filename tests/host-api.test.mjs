@@ -2,6 +2,8 @@
  * Task 5：/dshm Host API dispatcher（method 响应、4xx 映射、同源/JSON 防护、分页转发）。
  * 运行：npm run build && node --test tests/host-api.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -85,7 +87,7 @@ async function callApi(dispatcher, args) {
 function setup(overrides = {}, controllerInitial = {}, installedResult = null) {
   // round-2 遗留外网清偿 A 类：default 双线路指环回源（controller defaultRoutes 测试缝），
   // ensureReady/snapshot/registry-method 的真实 controller 装载零外网；断言面不变。
-  const controller = createRegistryController(controllerInitial, { defaultRoutes: LB_ROUTES })
+  const controller = createRegistryController(controllerInitial, { scope: SCOPE, defaultRoutes: LB_ROUTES })
   const calls = { listMarket: [], listInstalled: [], selfInstalled: [], diagnose: [], npm: [] }
   const dispatcher = createApiDispatcher({
     controller,
@@ -1057,7 +1059,7 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
   const TOGGLE_RESTART = { pkg: 'demo-pkg', enabled: false, applied: 'restart-required', via: 'fallback', warnings: [] }
 
   function setupToggle({ toggleImpl, installImpl } = {}) {
-    const controller = createRegistryController({})
+    const controller = createRegistryController({}, { scope: SCOPE })
     const seen = { toggle: [], install: null }
     const dispatcher = createApiDispatcher({
       controller,
@@ -1510,7 +1512,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
   it('install web/desktop 两臂：body.approvedBuilds 原样进 opts；缺席不出现显式键（零漂移）', async () => {
     const seenWeb = []
     const webDispatcher = createApiDispatcher({
-      controller: createRegistryController({}),
+      controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
       deps: {
@@ -1526,7 +1528,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
 
     const seenDesktop = []
     const desktopDispatcher = createApiDispatcher({
-      controller: createRegistryController({}),
+      controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' },
       deps: {
@@ -1543,7 +1545,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
   it('upgrade web/desktop 两臂与 self-upgrade web 臂：同一透传语义', async () => {
     const seenUpgradeWeb = []
     const webDispatcher = createApiDispatcher({
-      controller: createRegistryController({}),
+      controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
       deps: {
@@ -1560,7 +1562,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
 
     const seenDesktop = []
     const desktopDispatcher = createApiDispatcher({
-      controller: createRegistryController({}),
+      controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' },
       deps: {
