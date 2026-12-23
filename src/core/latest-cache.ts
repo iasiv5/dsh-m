@@ -13,7 +13,7 @@
  */
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { WEB_PROFILE, cacheRoot } from './env.js'
+import { cacheRoot } from './env.js'
 import type { RegistryCacheNamespace, RegistryEntry } from './registry.js'
 import { onRouteSwitch } from './npm-route.js'
 
@@ -110,9 +110,9 @@ export function invalidateLatestCache(namespace: RegistryCacheNamespace, itemId:
 const swept = new Map<string, Promise<void>>()
 
 /** 探测段前调用：删除遗留 `<cacheRoot>/latest/<ns>.json`（退役后的惰性文件，删失败静默）；每 (namespace,profile) 记忆化一次。 */
-export async function ensureLatestCacheSwept(opts: { namespace?: RegistryCacheNamespace; profile?: string } = {}): Promise<void> {
-  const namespace = opts.namespace ?? 'host'
-  const profile = opts.profile ?? WEB_PROFILE
+export async function ensureLatestCacheSwept(opts: { namespace: RegistryCacheNamespace; profile: string }): Promise<void> {
+  const namespace = opts.namespace
+  const profile = opts.profile
   const memoKey = `${namespace}§${profile}`
   let task = swept.get(memoKey)
   if (!task) {

@@ -728,11 +728,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
             force: boolArg(body.force),
             withLatest: true,
             probeMode: probeModeRaw,
-            namespace: 'host',
-            // 0.9.5 双 profile 读路径接线（实机回归 2026-10-01）：desktop 下市场「已安装」
-            // 徽标此前漏传 profile → listMarket 内部落回 webProfileDir，已装徽标恒空。
-            profileDir: profile.dir,
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
             signal,
           })
           payload = { ...result }
@@ -756,8 +752,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           }
           const ids = (rawIds as string[]).map((v) => v.trim())
           const result = await d.existingMarketIds(ids, cfg(), {
-            namespace: 'host',
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
             signal,
           })
           // 收藏头像修复（2026-10-31）：icons 随 membership 同批透传（core 既有字段零新 IO）；
@@ -776,9 +771,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           // 两段加载（ADR-0008）：body.probe === false → 跳过探测段（面板第一段快列表）；
           // 缺省 'full'——工具/CLI/旧客户端行为不变。
           const result = await d.listInstalledWithMeta(cfg(), {
-            namespace: 'host',
-            profileDir: profile.dir,
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
             probeMode: body.probe === false ? 'none' : 'full',
             icon: true,
             signal,
@@ -794,9 +787,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           // 项（latestError 项也在——client 的「检查未完成」依赖它），不携带 items/others 全量负载。
           await ctx.controller.ensureReady()
           const result = await d.listInstalledWithMeta(cfg(), {
-            namespace: 'host',
-            profileDir: profile.dir,
-            profile: profile.name,
+            scope: { profile, namespace: 'host' },
             probeMode: 'only',
             icon: false,
             signal,

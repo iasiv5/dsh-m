@@ -11,7 +11,6 @@
  */
 import { open, readFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { webProfileDir } from './env.js'
 import { declaredBundlePatchFiles, mergeBundlePatchRows, readBundlePatchRows, type BundlePatchRows } from './patch-yaml.js'
 import { fail } from './api-fail.js'
 
@@ -277,7 +276,7 @@ async function classifyDep(root: string, pkg: string, spec: string, wantPatch: b
  * 产出的 item 不带 patchRows 字段——仅供不需要开关粒度原料的调用方（市场查询）使用。
  */
 export async function listInstalledPlugins(
-  profileDir: string = webProfileDir(),
+  profileDir: string,
   opts?: { patchRows?: boolean },
 ): Promise<InstalledPluginsResult> {
   const root = resolve(profileDir)
@@ -345,7 +344,7 @@ async function readTextLimited(path: string, limit: number): Promise<{ text: str
 /** 读取单个已安装插件的 README（UTF-8，≤64KB，超限截断）。pkg 必须来自 profile 依赖。profileName 仅用于错误文案（0.9.50：desktop 等 profile 不再误报「web profile」，形态对齐 profile-ops 先例）。 */
 export async function readInstalledPluginReadme(
   pkg: string,
-  profileDir: string = webProfileDir(),
+  profileDir: string,
   profileName: string = 'web',
 ): Promise<PluginReadme> {
   const key = String(pkg || '').trim()

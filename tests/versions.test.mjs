@@ -4,6 +4,8 @@
  * wire 层以 mock globalThis.fetch 计数（每个物理 fetch 一次，重定向跳由 fetchLimited 循环自然触发）。
  * 运行：npm run build && node --test tests/versions.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
@@ -302,7 +304,7 @@ describe('listInstalledWithMeta 预算集成（request-scoped ≤25）', () => {
         catalog: null,
       }),
     }
-    const res = await listInstalledWithMeta({ timeoutMs: 20_000, cacheTtlMin: 0 }, {}, deps)
+    const res = await listInstalledWithMeta({ timeoutMs: 20_000, cacheTtlMin: 0 }, { scope: SCOPE }, deps)
     assert.equal(fetchCalls.length, 25, '13 repo × 2 = 26 → 第 26 个 wire 请求被预算拒绝（收录匹配通道）')
     const errored = res.items.filter((it) => it.latestError !== undefined)
     assert.equal(errored.length, 1)

@@ -21,6 +21,7 @@ import { precheckNpmCompat, IncompatibleError, type CompatIssue } from './compat
 import { PROTECTED_MODULES } from './enablement.js'
 import {
   loadRegistry as defaultLoadRegistry,
+  type RegistryCacheNamespace,
   type RegistryConfig,
   type RegistryEntry,
 } from './registry.js'
@@ -49,9 +50,16 @@ import {
   npmLatest as defaultNpmLatest,
   npmVersion,
 } from './versions.js'
-import { invalidateLatestForEntry, DEFAULT_DEADLINE_MS, type MarketDeps, type RegistryRuntimeOptions } from './market.js'
+import { invalidateLatestForEntry, DEFAULT_DEADLINE_MS, type MarketDeps } from './market.js'
 
 // ---------- 安装 / 升级 ----------
+
+/** 写侧运行时选项（ADR-0043 T3a 过渡形态：自有可选字段；T4 收必填 scope 后删除本类型）。 */
+type MutationRuntimeOptions = {
+  namespace?: RegistryCacheNamespace
+  profile?: string
+  signal?: AbortSignal
+}
 
 /** 安装/升级路径可注入依赖（测试用；生产走真实实现）。Task 9 起事务注入走 `transaction`。 */
 export interface InstallDeps extends Partial<MarketDeps> {
@@ -136,7 +144,7 @@ function buildApprovalPendingOf(result: FailedTransactionResult, id: string, pkg
 export async function resolveRegistryEntry(
   id: string,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<InstallableEntry> {
   const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
@@ -170,7 +178,7 @@ export async function resolveRegistryEntry(
 export async function installFromRegistry(
   id: string,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
   // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，成功与失败都记；append 失败被钩子吞（R1-1）
@@ -573,7 +581,7 @@ function guardManualRequired(message: string, violations: GuardViolation[]): Ins
 export async function installEntry(
   entry: InstallableEntry,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[] } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[] } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
   return withMutationSession(() => installEntryLocked(entry, cfg, opts, deps))
@@ -584,7 +592,7 @@ export async function installEntry(
 async function installEntryLocked(
   entry: InstallableEntry,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[] } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[] } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
   const timeoutMs = cfg.timeoutMs ?? 20_000
@@ -865,7 +873,7 @@ export interface UninstallDeps {
 export function uninstallPlugin(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: { channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { channel?: OperationChannel } & MutationRuntimeOptions = {},
   deps: UninstallDeps = {},
 ): Promise<UninstallResult> {
   // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，session 区间内保持单写者
@@ -889,7 +897,7 @@ export function uninstallPlugin(
 async function uninstallPluginLocked(
   pkg: string,
   _cfg: RegistryConfig = {},
-  opts: RegistryRuntimeOptions = {},
+  opts: MutationRuntimeOptions = {},
   deps: UninstallDeps = {},
 ): Promise<UninstallResult> {
   // 保护门（Task 12，grilling Q3）：dsh-m 自身与官方宿主命脉拒绝卸载（升级不受影响）
@@ -932,7 +940,7 @@ export interface UpgradeResult extends InstallResult {
 export function upgradePlugin(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: { forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<UpgradeResult | (BuildApprovalPending & { fromVersion?: string })> {
   // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，session 区间内保持单写者
@@ -972,14 +980,14 @@ export function upgradePlugin(
 async function upgradePluginLocked(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: { forceIncompatible?: boolean; approvedBuilds?: string[] } & RegistryRuntimeOptions = {},
+  opts: { forceIncompatible?: boolean; approvedBuilds?: string[] } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<UpgradeResult | (BuildApprovalPending & { fromVersion?: string })> {
   const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
   // ADR-0030 读侧接线（issue #42）：已装枚举与同文件三兄弟（installEntryLocked/uninstall/selfUpgrade）
-  // 同形态——实参恒走 deps 接线（transaction 优先），不读 opts；未接线时保持 undefined 落
-  // listInstalledPlugins 缺省 webProfileDir()，调用零漂移。
-  const { items: installed } = await (deps?.listInstalledPlugins ?? defaultListInstalledPlugins)(deps?.transaction?.profileDir ?? deps?.profileDir)
+  // 同形态——实参恒走 deps 接线（transaction 优先），不读 opts；未接线时显式落
+  // webProfileDir()（ADR-0043 T3a：listInstalledPlugins 缺省已删，行为零漂移）。
+  const { items: installed } = await (deps?.listInstalledPlugins ?? defaultListInstalledPlugins)(deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir())
   const target = installed.find((it) => it.pkg === pkg)
   if (!target) {
     const profileLabel = deps?.profileName ?? opts.profile ?? WEB_PROFILE
@@ -989,7 +997,8 @@ async function upgradePluginLocked(
   // → 主清单匹配 → 物化合并市场全量域 lookupInstalledAll（窄 catch 吞 miss）→ 合成/unsupported；
   // registry unavailable 不阻断升级的 ADR-0026 语义由壳继承）。unsupported 在边缘重抛既有错误
   // （message 字节不变）；web/desktop 共享单一判定产地。
-  const resolution = await resolveUpgradeTarget(target, cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile, signal: opts.signal }, { loaded, loadRegistry: deps?.loadRegistry, fetchCommunityCatalog: deps?.fetchCommunityCatalog })
+  // ADR-0043 T3a 过渡形态：读侧解析收必填 scope，写侧 opts（T4 收 scope 后直通）
+  const resolution = await resolveUpgradeTarget(target, cfg, { scope: { profile: { name: opts.profile ?? WEB_PROFILE, kind: 'web', dir: deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir(), source: 'fallback' }, namespace: opts.namespace ?? 'host' }, signal: opts.signal }, { loaded, loadRegistry: deps?.loadRegistry, fetchCommunityCatalog: deps?.fetchCommunityCatalog })
   if (resolution.kind === 'unsupported') {
     // #35：结构化 reason（{code,detail} 为 resolution.reason 的结构子类型）直传，message 字节不变。
     throw new UpgradePathUnsupportedError(target.pkg, resolution.reason)
@@ -1018,7 +1027,7 @@ export async function selfUpgrade(
   pkgName: string,
   currentVersion: string,
   cfg: RegistryConfig = {},
-  opts: { approvedBuilds?: string[]; channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { approvedBuilds?: string[]; channel?: OperationChannel } & MutationRuntimeOptions = {},
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
   return withMutationSession(async () => {

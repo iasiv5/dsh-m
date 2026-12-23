@@ -924,7 +924,6 @@ describe('0.9.0 双 profile：cacheRoot 与缓存段隔离', () => {
       assert.equal(cacheRootOf('web'), base)
       assert.equal(cacheDir(), base)
       assert.equal(cacheRootOf('desktop'), join(base, 'desktop'))
-      assert.equal(cacheRootOf(), base)
     } finally {
       delete process.env.DSHM_CACHE_DIR
     }

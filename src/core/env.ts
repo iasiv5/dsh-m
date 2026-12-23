@@ -67,7 +67,7 @@ export function isCmdSafeProfileName(profile: string): boolean {
  * （`<root>/<profile>`），实现 profile 专属缓存互不污染。
  * 测试经 DSHM_CACHE_DIR 指到临时目录（红线路径与既有用例一致）。
  */
-export function cacheRoot(profile: string = WEB_PROFILE): string {
+export function cacheRoot(profile: string): string {
   const base = process.env.DSHM_CACHE_DIR || join(dshHome(), 'dshm', 'cache')
   if (profile === WEB_PROFILE) return base
   return join(base, profile)

@@ -36,6 +36,7 @@ import { describeReleaseAgeFailure, releaseAgePrecheck, type ReleaseAgePrecheckD
 import { governExcludeBlock, registerExclusion } from './exclude-governance.js'
 import { journalExternalOperation, type OperationChannel, type AppendExternalOperation } from './external-journal.js'
 import type { RegistryConfig, RegistryCacheNamespace } from './registry.js'
+import { webProfileDir } from './env.js'
 
 /** 官方 pluginManager 的 Desktop 超集投影（运行时探测，缺方法按不可用处理）。 */
 export interface DesktopManagerLike {
@@ -1093,7 +1094,7 @@ async function desktopUpgradeLocked(
   // remove+add 对调用者自身是破坏性路径，绝不落入通用两步；host-api `case 'upgrade'`、tools
   // `dshm_upgrade` 与一切经 core 的入口在此自动获得同语义（客户端与工具层零特判）。
   if (pkg === SELF_PKG) {
-    const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir)
+    const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir ?? webProfileDir())
     const selfTarget = items.find((it) => it.pkg === pkg)
     if (!selfTarget) throw new DesktopOpsError('install-refused', `desktop profile 未安装该插件: ${pkg}（升级目标必须是已装插件）`)
     return desktopSelfUpgradeViaTarballLocked(pkg, selfTarget.version, { timeoutMs, signal: opts.signal, profileDir: opts.profileDir }, {
@@ -1106,7 +1107,7 @@ async function desktopUpgradeLocked(
     })
   }
   const loaded = await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
-  const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir)
+  const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir ?? webProfileDir())
   const target = items.find((it) => it.pkg === pkg)
   if (!target) throw new DesktopOpsError('install-refused', `desktop profile 未安装该插件: ${pkg}（升级目标必须是已装插件）`)
   // #35（评审 #2 修订/交接 impl-review 建议 1）：unsupported 信封单点映射——联合臂与 W2 边缘
@@ -1118,7 +1119,8 @@ async function desktopUpgradeLocked(
   // 不阻断升级的 ADR-0026 语义由壳继承）。unsupported 在边缘翻译为既有 DesktopOpsError 信封
   // （'upgrade-unsupported' + 完整 message，字节与原 synthesize 抛出经 catch 翻译链一致）；
   // web/desktop 共享单一判定产地。
-  const resolution = await resolveUpgradeTarget(target, cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile, signal: opts.signal }, { loaded, loadRegistry: deps.loadRegistry, fetchCommunityCatalog: deps.fetchCommunityCatalog }).catch((err) => {
+  // ADR-0043 T3a 过渡形态：读侧解析收必填 scope，desktop opts（T4/T5 收 scope 后直通）
+  const resolution = await resolveUpgradeTarget(target, cfg, { scope: { profile: { name: opts.profile ?? 'web', kind: 'web', dir: opts.profileDir ?? webProfileDir(), source: 'fallback' }, namespace: opts.namespace ?? 'host' }, signal: opts.signal }, { loaded, loadRegistry: deps.loadRegistry, fetchCommunityCatalog: deps.fetchCommunityCatalog }).catch((err) => {
     // ADR-0028 评审 W2：信封保真——desktop 的 unsupported 对外形态恒为 DesktopOpsError('upgrade-unsupported')。
     // 正常路径 unsupported 经判别联合返回（下方翻译）；此 catch 兜住任何 future UpgradePathUnsupportedError
     // （如判据原子 GITHUB_SPEC_RE 被改坏使壳内不可达兜底变得可达），与旧梯 catch-all 翻译深度等价。

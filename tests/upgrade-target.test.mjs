@@ -4,6 +4,8 @@
  * 投影 upgradePathFor 五分支（自 market.test.mjs 同口径）、合成条目 synthesizeInstallableEntry
  * 五分支（自 tests/market-mutation.test.mjs ADR-0026 describe 整体迁移，断言原文照搬）。
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { upgradePathFor, synthesizeInstallableEntry, UpgradePathUnsupportedError, unsupportedReasonFor, resolveUpgradeTarget, UPGRADE_COMMUNITY_DEADLINE_MS, stampUpgradeProjection } from '../lib/core/upgrade-target.js'
@@ -96,14 +98,14 @@ describe('resolveUpgradeTarget（ADR-0028 async 壳）', () => {
 
   it('① primary 命中 → resolved/primary，社区依赖零调用', async () => {
     const entry = { id: 'p-1', name: 'Foo', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'foo' }
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, {}, { loaded: readyLoaded([entry]), fetchCommunityCatalog: communityMustNotBeCalled })
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, { loaded: readyLoaded([entry]), fetchCommunityCatalog: communityMustNotBeCalled })
     assert.equal(r.kind, 'resolved')
     assert.equal(r.matchPath, 'primary')
     assert.deepEqual(r.entry, entry)
   })
 
   it('② primary miss + 社区命中 → resolved/community（社区条目经物化合并市场全量域）', async () => {
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, {}, {
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, {
       loaded: readyLoaded([]),
       fetchCommunityCatalog: async () => communityReady([communityRawNpm('foo', 'own')]),
     })
@@ -114,14 +116,14 @@ describe('resolveUpgradeTarget（ADR-0028 async 壳）', () => {
   })
 
   it('③ 双 miss + npm 已装 → resolved/synthesized，entry 等于现行合成形态', async () => {
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, {}, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
     assert.equal(r.kind, 'resolved')
     assert.equal(r.matchPath, 'synthesized')
     assert.deepEqual(r.entry, { id: 'installed:foo', source: 'npm', npm: 'foo' })
   })
 
   it('④ local spec → unsupported（code/detail/message 逐字）', async () => {
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'baz', spec: 'file:../baz' }), {}, {}, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'baz', spec: 'file:../baz' }), {}, { scope: SCOPE }, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
     assert.deepEqual(r, {
       kind: 'unsupported',
       reason: {
@@ -133,21 +135,21 @@ describe('resolveUpgradeTarget（ADR-0028 async 壳）', () => {
   })
 
   it('⑤ github spec 不解析 → unsupported（message 逐字）', async () => {
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'qux', source: 'github', spec: 'not-a-github-spec' }), {}, {}, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'qux', source: 'github', spec: 'not-a-github-spec' }), {}, { scope: SCOPE }, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
     assert.equal(r.kind, 'unsupported')
     assert.equal(r.reason.code, 'github-spec-unparseable')
     assert.equal(r.reason.message, '「qux」无法自动升级：github 安装的 spec（not-a-github-spec）解析不出 owner/repo，拒绝臆测来源')
   })
 
   it('⑥ loaded unavailable → 跳过条目查找直接合成，社区依赖零调用', async () => {
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, {}, { loaded: unavailableLoaded(), fetchCommunityCatalog: communityMustNotBeCalled })
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, { loaded: unavailableLoaded(), fetchCommunityCatalog: communityMustNotBeCalled })
     assert.equal(r.kind, 'resolved')
     assert.equal(r.matchPath, 'synthesized')
     assert.deepEqual(r.entry, { id: 'installed:foo', source: 'npm', npm: 'foo' })
   })
 
   it('⑦ 社区 fetch reject → 吞为 miss → synthesized（窄 catch 语义）', async () => {
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, {}, {
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, {
       loaded: readyLoaded([]),
       fetchCommunityCatalog: async () => {
         throw new Error('cdn down')
@@ -159,7 +161,7 @@ describe('resolveUpgradeTarget（ADR-0028 async 壳）', () => {
 
   it('⑧ 未注入 loaded → 壳内经 deps.loadRegistry 自取', async () => {
     const entry = { id: 'p-1', name: 'Foo', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'foo' }
-    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, {}, {
+    const r = await resolveUpgradeTarget(mkTarget({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, {
       loadRegistry: async () => readyLoaded([entry]),
       fetchCommunityCatalog: communityMustNotBeCalled,
     })
@@ -303,27 +305,27 @@ describe('localUpgradeAllow 白名单（issue #76）', () => {
 
   it('R2 解析：primary 同名命中 × file: spec 无名单 → unsupported（今日 resolved/primary 静默装错包，红）', async () => {
     const entry = { id: 'p-1', name: 'Foo', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'foo' }
-    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), {}, {}, { loaded: readyLoaded([entry]), fetchCommunityCatalog: communityMustNotBeCalled })
+    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, { loaded: readyLoaded([entry]), fetchCommunityCatalog: communityMustNotBeCalled })
     assert.equal(r.kind, 'unsupported')
     assert.equal(r.reason.code, 'local-spec')
   })
 
   it('R2b 解析：primary 命中 × file: spec 在名单 → resolved/primary（覆盖升级通路保住）', async () => {
     const entry = { id: 'p-1', name: 'Foo', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'foo' }
-    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), { localUpgradeAllow: ['foo'] }, {}, { loaded: readyLoaded([entry]), fetchCommunityCatalog: communityMustNotBeCalled })
+    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), { localUpgradeAllow: ['foo'] }, { scope: SCOPE }, { loaded: readyLoaded([entry]), fetchCommunityCatalog: communityMustNotBeCalled })
     assert.equal(r.kind, 'resolved')
     assert.equal(r.matchPath, 'primary')
   })
 
   it('R2c 解析：双 miss × file: spec 在名单 → resolved/synthesized adopt npm 同名（adopt-online）', async () => {
-    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), { localUpgradeAllow: ['foo'] }, {}, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
+    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), { localUpgradeAllow: ['foo'] }, { scope: SCOPE }, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
     assert.equal(r.kind, 'resolved')
     assert.equal(r.matchPath, 'synthesized')
     assert.deepEqual(r.entry, { id: 'installed:foo', source: 'npm', npm: 'foo' })
   })
 
   it('R2d 解析：双 miss × file: spec 无名单 → unsupported（既有④语义，名单机制不放宽默认）', async () => {
-    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), {}, {}, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
+    const r = await resolveUpgradeTarget(mkLocal({ pkg: 'foo', name: 'foo' }), {}, { scope: SCOPE }, { loaded: readyLoaded([]), fetchCommunityCatalog: communityDisabled })
     assert.equal(r.kind, 'unsupported')
   })
 

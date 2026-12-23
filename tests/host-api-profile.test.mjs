@@ -381,12 +381,12 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     })
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'installed' } })).status, 200)
     assert.equal(calls.listInstalled.length, 1)
-    assert.equal(calls.listInstalled[0].profileDir, '/d/profiles/desktop', 'installed 必须读 active profile 目录，不得落回 web')
-    assert.equal(calls.listInstalled[0].profile, 'desktop', 'registry/社区缓存必须按 profile 分段')
+    assert.equal(calls.listInstalled[0].scope.profile.dir, '/d/profiles/desktop', 'installed 必须读 active profile 目录，不得落回 web')
+    assert.equal(calls.listInstalled[0].scope.profile.name, 'desktop', 'registry/社区缓存必须按 profile 分段')
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market' } })).status, 200)
     assert.equal(marketOpts.length, 1)
-    assert.equal(marketOpts[0].profileDir, '/d/profiles/desktop', 'market 已装徽标必须读 active profile 目录')
-    assert.equal(marketOpts[0].profile, 'desktop')
+    assert.equal(marketOpts[0].scope.profile.dir, '/d/profiles/desktop', 'market 已装徽标必须读 active profile 目录')
+    assert.equal(marketOpts[0].scope.profile.name, 'desktop')
   })
 
   it('unknown profile：install / set-enabled 也拒绝', async () => {
@@ -695,10 +695,10 @@ describe('ADR-0030（issue #39）：web kind 自定义名写分支接线（读�
   })
 })
 
-describe('ADR-0030 源结构锚：host-api web 写分支接线计数（计划 T6.3 终值 13）', () => {
-  it("src/core/host-api.ts 中 'profileDir: profile.dir' 出现次数 = 13（出现次数语义，非行数）", () => {
+describe('ADR-0030 源结构锚：host-api web 写分支接线计数（计划 T6.3 终值 13；ADR-0043 T3a 读侧 3 处迁 scope 后 10，T5 flip 退役）', () => {
+  it("src/core/host-api.ts 中 'profileDir: profile.dir' 出现次数 = 10（出现次数语义，非行数）", () => {
     const src = readFileSync(new URL('../src/core/host-api.ts', import.meta.url), 'utf8')
-    assert.equal(src.split('profileDir: profile.dir').length - 1, 13, '读 5 + desktop 委派 4 + 市场读 4（基线 8 + web 写分支 5）')
+    assert.equal(src.split('profileDir: profile.dir').length - 1, 10, 'desktop 委派 4 + web 写 deps 6（T3a 读侧 3 处迁 scope：market/installed/installedUpdates；existingMarketIds 原无 profileDir 键）')
   })
 })
 

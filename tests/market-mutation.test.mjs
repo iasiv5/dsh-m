@@ -4,6 +4,8 @@
  * 自 market.test.mjs 整块迁出（ADR-0024 分册），夹具独立、可独立运行。
  * 运行：npm run build && node --test tests/market-mutation.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
@@ -472,7 +474,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
       ['pkg-1', { pkg: 'pkg-1', enabled: true, phase: 'active', granularity: 'row', toggleable: true }],
       ['dsh-m', { pkg: 'dsh-m', enabled: true, phase: 'active', granularity: 'bundle', toggleable: false, lockReason: 'self' }],
     ])
-    const res = await listInstalledWithMeta(cfg, {}, { ...base.deps, composeEnablement: async () => map })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, { ...base.deps, composeEnablement: async () => map })
     const byPkg = Object.fromEntries(res.items.map((it) => [it.pkg, it]))
     assert.equal(byPkg['pkg-1'].phase, 'active')
     assert.equal(byPkg['pkg-1'].toggleable, true)
@@ -482,7 +484,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
 
   it('Task 13：composeEnablement 缺省注入也工作（真实 compose，fake profileDir → no-entry 兜底不抛）', async () => {
     const { deps } = fakeDeps({ listInstalledPlugins: async () => installed })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items.length >= 1, true)
     assert.equal(res.items[0].enabled, false, '/tmp/profile 无 bundles → 推断未启用')
     assert.equal(res.items[0].toggleable, false)
@@ -1185,17 +1187,17 @@ describe('0.9.20 mutation → latest 缓存定向失效', () => {
 
   it('② 重启语义：reset（模拟重启，无磁盘 seed）后同名 key 重探', async () => {
     const { deps, calls } = fakeDeps()
-    await listMarket(cfg, { limit: 5 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 5 }, deps)
     assert.equal(calls.npm.length, 5)
     resetLatestCacheForTest()
-    await listMarket(cfg, { limit: 5 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 5 }, deps)
     assert.equal(calls.npm.length, 10, '重启后重探（0.9.14 会 seed 免重探）')
   })
 
   it('② 探测不再落盘：listMarket 后 cacheRoot 无 latest 信封文件', async () => {
     const { existsSync } = await import('node:fs')
     const { deps } = fakeDeps()
-    await listMarket(cfg, { limit: 5 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 5 }, deps)
     assert.equal(existsSync(join(marketTestCacheRoot, 'latest', 'host.json')), false)
   })
 })
@@ -1473,14 +1475,14 @@ describe('ADR-0030 读侧接线：upgradePluginLocked 已装枚举目录', () =>
     }
   })
 
-  it('③ 零漂移钉：deps 无任何 profileDir → 桩实参保持 undefined，消息恒 web profile', async () => {
+  it('③ 零漂移钉：deps 无任何 profileDir → 桩实参显式落 webProfileDir()，消息恒 web profile（ADR-0043 T3a：installed 缺省已删，兜底显式化到调用点）', async () => {
     const captured = []
     const deps = {
       loadRegistry: async () => readyLoaded([{ id: 'p', name: 'P', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'p' }]),
       listInstalledPlugins: capturingListInstalled(captured),
     }
     await assert.rejects(() => upgradePlugin('p', cfg, {}, deps), /web profile 未安装该插件/)
-    assert.equal(captured[0], undefined, '调用方未接线时实参保持 undefined（由 installed 层缺省兜底），不得显式传推导值')
+    assert.equal(captured[0], webProfileDir(), '调用方未接线时显式落 webProfileDir()（T3a 起不再经 installed 层缺省），行为与旧 undefined 兜底等值')
   })
 })
 

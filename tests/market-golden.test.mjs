@@ -7,6 +7,8 @@
  * 重生成：UPDATE_GOLDEN=1 npm run build && node --test tests/market-golden.test.mjs
  * 运行：npm run build && node --test tests/market-golden.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -161,14 +163,14 @@ describe('Task 0：golden 等价基线（ADR-0016 行为零变化）', () => {
   it('listMarket / listInstalledWithMeta 全量输出与 golden 逐字节等价', async () => {
     const deps = goldDeps()
     const captures = [
-      await capture('market-browse', () => listMarket(cfg, { withLatest: false }, deps)),
-      await capture('market-paged', () => listMarket(cfg, { withLatest: false, offset: 1, limit: 2 }, deps)),
-      await capture('market-search', () => listMarket(cfg, { query: 'gold', withLatest: false }, deps)),
-      await capture('market-community-sorted', () => listMarket(cfg, { source: 'community', sort: { field: 'downloads', dir: 'desc' }, withLatest: false }, deps)),
-      await capture('market-badges-full', () => listMarket(cfg, {}, deps)),
-      await capture('market-badges-warm-cache-only', () => listMarket(cfg, { probeMode: 'cache-only' }, deps)),
-      await capture('installed-none', () => listInstalledWithMeta(cfg, { probeMode: 'none' }, deps)),
-      await capture('installed-full', () => listInstalledWithMeta(cfg, { probeMode: 'full' }, deps)),
+      await capture('market-browse', () => listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)),
+      await capture('market-paged', () => listMarket(cfg, { scope: SCOPE,  withLatest: false, offset: 1, limit: 2 }, deps)),
+      await capture('market-search', () => listMarket(cfg, { scope: SCOPE,  query: 'gold', withLatest: false }, deps)),
+      await capture('market-community-sorted', () => listMarket(cfg, { scope: SCOPE, source: 'community', sort: { field: 'downloads', dir: 'desc' }, withLatest: false }, deps)),
+      await capture('market-badges-full', () => listMarket(cfg, { scope: SCOPE }, deps)),
+      await capture('market-badges-warm-cache-only', () => listMarket(cfg, { scope: SCOPE,  probeMode: 'cache-only' }, deps)),
+      await capture('installed-none', () => listInstalledWithMeta(cfg, { scope: SCOPE,  probeMode: 'none' }, deps)),
+      await capture('installed-full', () => listInstalledWithMeta(cfg, { scope: SCOPE,  probeMode: 'full' }, deps)),
     ]
     const actual = Object.fromEntries(captures)
 

@@ -464,7 +464,7 @@ describe('host-api：method 响应', () => {
     assert.equal(res.status, 200)
     assert.equal(res.body.total, 2)
     const opts = calls.listMarket[0]
-    assert.equal(opts.namespace, 'host')
+    assert.equal(opts.scope.namespace, 'host')
     assert.equal(opts.withLatest, true, 'withLatest 固定 true')
     assert.equal(opts.limit, 96, '超 96 clamp 到 96')
     assert.equal(opts.offset, 50)
@@ -568,7 +568,7 @@ describe('host-api：method 响应', () => {
     const { dispatcher, calls } = setup()
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'installed' } })
     assert.equal(res.status, 200)
-    assert.equal(calls.listInstalled[0].namespace, 'host')
+    assert.equal(calls.listInstalled[0].scope.namespace, 'host')
     assert.equal(res.body.registryState.status, 'stale')
   })
 

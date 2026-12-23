@@ -126,8 +126,8 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'list 已装枚举不得落 webProfileDir()')
-    assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
+    assert.equal(captured[0].scope.profile.dir, join(dshHome(), 'profiles', 'aqua'), 'list 已装枚举不得落 webProfileDir()')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'registry/社区缓存按 profile 分段')
   })
 
   it('--profile aqua outdated → listInstalledWithMeta opts 收 profileDir/profile', async () => {
@@ -139,8 +139,8 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'outdated 已装枚举不得落 webProfileDir()')
-    assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
+    assert.equal(captured[0].scope.profile.dir, join(dshHome(), 'profiles', 'aqua'), 'outdated 已装枚举不得落 webProfileDir()')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'registry/社区缓存按 profile 分段')
   })
 
   it('--profile aqua search kw → listMarket opts 收 profileDir/profile', async () => {
@@ -152,8 +152,8 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'search 已装徽标不得落 webProfileDir()')
-    assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
+    assert.equal(captured[0].scope.profile.dir, join(dshHome(), 'profiles', 'aqua'), 'search 已装徽标不得落 webProfileDir()')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'registry/社区缓存按 profile 分段')
   })
 
   // ---------- web 梯 profile 漏传修复（0.13.5 前置）：写命令 opts 与 registry 读命令同段缓存 ----------

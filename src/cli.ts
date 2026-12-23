@@ -251,6 +251,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
   // CLI 目标 profile 唯一解析点（ADR-0030）：写命令与 doctor 共用；desktop 名仅 doctor 可达（门禁已拦写命令）。
   const cliProfileName = profileFlag !== '' ? profileFlag : WEB_PROFILE
   const cliProfileDir = dshProfileDirByName(cliProfileName)
+  // CLI 读侧作用域（ADR-0043 T3a）：fallback 形态（CLI 无 profileContext）；T5 flip 起为唯一受理 scope
+  const cliScope = { profile: { name: cliProfileName, kind: 'web', dir: cliProfileDir, source: 'fallback' }, namespace: 'cli' } as const
 
   switch (cmd) {
     case 'help':
@@ -277,10 +279,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         limit: intake.limit,
         withLatest: false,
         withPublishedAt: true, // ADR-0031（B5）：维护信号进 CLI 输出
-        namespace: 'cli',
+        scope: cliScope,
         deadlineMs: SEARCH_CORE_DEADLINE_MS,
-        profileDir: cliProfileDir,
-        profile: cliProfileName,
       })
       if (result.registryState.status === 'unavailable') {
         if (result.community.status !== 'ready' && result.community.status !== 'stale') {
@@ -323,7 +323,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     case 'list': {
       // ADR-0030 读侧接线（issue #42）：与写命令消费同一对 cliProfileDir/cliProfileName，
       // 已装枚举/缓存分段不再静默落 webProfileDir()。
-      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { namespace: 'cli', profileDir: cliProfileDir, profile: cliProfileName })
+      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { scope: cliScope })
       if (result.registryState.status === 'unavailable') {
         for (const line of unavailableLines(result.registryState)) out(line)
         out('(registry unavailable; listing installed plugins only)')
@@ -346,7 +346,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     case 'outdated': {
       // 双源判定（Task 7 ⑧）：主 unavailable + 社区 ready → 正常输出 + warning；
       // 社区 stale → 「缓存快照」行；两层皆不可用 → exit 1
-      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { namespace: 'cli', deadlineMs: INSTALLED_CORE_DEADLINE_MS, profileDir: cliProfileDir, profile: cliProfileName })
+      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { scope: cliScope, deadlineMs: INSTALLED_CORE_DEADLINE_MS })
       if (result.registryState.status === 'unavailable') {
         if (result.community.status !== 'ready' && result.community.status !== 'stale') {
           for (const line of unavailableLines(result.registryState)) err(line)

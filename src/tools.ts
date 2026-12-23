@@ -209,11 +209,9 @@ export function registerTools(
         limit,
         withLatest: false,
         withPublishedAt: true,
-        namespace: 'host',
+        scope: { profile, namespace: 'host' },
         deadlineMs: SEARCH_CORE_DEADLINE_MS,
         signal: exec?.signal,
-        profileDir: profile.dir,
-        profile: profile.name,
       })
       // 安装标注唯一来源：listMarket 的单次 profile 快照。
       // 状态不完整且存在可被误标的条目时 fail-closed——不把未知安装状态呈现成未安装；
@@ -280,11 +278,9 @@ export function registerTools(
     timeoutMs: INSTALLED_TOOL_TIMEOUT_MS,
     async execute(args, exec) {
       const result: InstalledResult = await m.listInstalledWithMeta(cfg, {
-        namespace: 'host',
+        scope: { profile, namespace: 'host' },
         deadlineMs: INSTALLED_CORE_DEADLINE_MS,
         signal: exec?.signal,
-        profileDir: profile.dir,
-        profile: profile.name,
         force: args.refresh === true,
       })
       const unavailable = result.registryState.status === 'unavailable'
