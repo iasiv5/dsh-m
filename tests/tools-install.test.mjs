@@ -120,6 +120,27 @@ describe('ADR-0030（issue #39）：agent 工具 web 写分支接线（四工具
     assert.equal(captured[0].deps.profileName, 'aqua')
   })
 
+  it('dshm_install / dshm_upgrade web 分支 opts 收 profile 名（web 梯 profile 漏传修复）', async () => {
+    const captured = []
+    const resultShape = { buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
+    const registered = await registerWithProfile(aquaCtx, {
+      installFromRegistry: async (id, cfg, opts, deps) => {
+        captured.push({ fn: 'install', id, opts, deps })
+        return { id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', ...resultShape }
+      },
+      upgradePlugin: async (pkg, cfg, opts, deps) => {
+        captured.push({ fn: 'upgrade', pkg, opts, deps })
+        return { id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', ...resultShape }
+      },
+    })
+    await registered.find((t) => t.name === 'dshm_install').execute({ id: 'pkg-a' })
+    await registered.find((t) => t.name === 'dshm_upgrade').execute({ pkg: 'pkg-g' })
+    assert.equal(captured[0].opts.profile, 'aqua', 'dshm_install web 臂 opts.profile 与 desktop 臂同键同形态（registry/社区缓存按 profile 分段）')
+    assert.equal(captured[0].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(captured[1].opts.profile, 'aqua', 'dshm_upgrade web 臂 opts.profile 同透传')
+    assert.equal(captured[1].deps.profileName, 'aqua', 'deps 原样不动')
+  })
+
   it('dshm_toggle web 分支 → togglePlugin deps 收 profileDir+profileName（issue #43 标签透传）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
