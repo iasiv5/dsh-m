@@ -2214,3 +2214,67 @@ describe('issue #76 本地部署探测边界', () => {
     assert.deepEqual(calls.npm.filter((n) => n === 'pkg-orphan'), ['pkg-orphan'], 'npm-only 探测发起')
   })
 })
+
+describe('GitHub 本地已领先最新 tag（issue #116 消解，probeLatest 与市场查询两路径）', () => {
+  // 报告人形态（iasiv5/dsh-m#116 dsh-boot-animation）：收录条目命中（有探测 cacheKey），
+  // 本地 pin 领先最新 release/tag 的 commit——修复前 outdated:true（假徽标 + 全部更新收录降级）
+  const ghEntry = { id: 'boot-anim', name: 'BootAnim', description: 'd', category: 'tools', tags: [], source: 'github', github: 'lxj5820/dsh-boot-animation' }
+  const ghInstalled = {
+    items: [{
+      pkg: 'dsh-boot-anim',
+      name: 'BootAnim',
+      version: '0.3.0',
+      description: '',
+      homepage: '',
+      spec: 'github:lxj5820/dsh-boot-animation#6c2ef4b1d5ca4b791323d247fea5b7f6e272cc71',
+      source: 'github',
+      dsh: true,
+      path: '/tmp/node_modules/dsh-boot-anim',
+    }],
+    others: 0,
+    complete: true,
+    profileDir: '/tmp/profile',
+  }
+  const ghDeps = (tag, sha) => fakeDeps({
+    loadRegistry: async () => readyLoaded([ghEntry]),
+    listInstalledPlugins: async () => ghInstalled,
+    githubLatestTag: async (repo) => {
+      assert.equal(repo, 'lxj5820/dsh-boot-animation')
+      return { tag, sha }
+    },
+  })
+
+  it('probeLatest（已装页探测）：领先 tag → outdated:false，latestTag/latestSha 照常透出', async () => {
+    const { deps } = ghDeps('v0.2.0', '161d9abdace38430042df5ed0380c5e37031581b')
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    const it0 = res.items[0]
+    assert.equal(it0.outdated, false, '本地已领先最新 tag → 不标可升级（底线锚：不许报可升级）')
+    assert.equal(it0.latestTag, 'v0.2.0')
+    assert.equal(it0.latestSha, '161d9abdace38430042df5ed0380c5e37031581b')
+  })
+
+  it('probeLatest 回归：正常落后（tag semver 更高）→ outdated:true（原语义不变）', async () => {
+    // 独立收录条目与仓库：与领先用例的探测缓存隔离（latest-cache TTL 内同 key 命中旧值）
+    const behindEntry = { id: 'behind-anim', name: 'BehindAnim', description: 'd', category: 'tools', tags: [], source: 'github', github: 'o/behind-repo' }
+    const behindInstalled = {
+      items: [{ pkg: 'dsh-behind', name: 'BehindAnim', version: '2.0.0', description: '', homepage: '', spec: 'github:o/behind-repo#aaa', source: 'github', dsh: true, path: '/tmp/node_modules/dsh-behind' }],
+      others: 0, complete: true, profileDir: '/tmp/profile',
+    }
+    const { deps } = fakeDeps({
+      loadRegistry: async () => readyLoaded([behindEntry]),
+      listInstalledPlugins: async () => behindInstalled,
+      githubLatestTag: async () => ({ tag: 'v3.0.0', sha: 'b'.repeat(40) }),
+    })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    assert.equal(res.items[0].outdated, true)
+  })
+
+  it('市场查询路径：收录 github 条目 × 已装领先 tag → item.outdated:false（同一判定原子）', async () => {
+    const { deps } = ghDeps('v0.2.0', '161d9abdace38430042df5ed0380c5e37031581b')
+    const res = await listMarket(cfg, { scope: SCOPE, limit: 50 }, deps)
+    const item = res.items.find((i) => i.id === 'boot-anim')
+    assert.ok(item, '收录条目在场')
+    assert.equal(item.installed, true)
+    assert.equal(item.outdated, false, '市场查询路径经同一判定原子消解')
+  })
+})

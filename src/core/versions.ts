@@ -10,7 +10,7 @@
  * npmLatest/extractGithubRepo/isExactVersion 及其类型）实现已迁入 packument 访问器属主模块；
  * 本文件原名 re-export 保全部 import 位零改动，自身只留 GitHub 族。
  */
-import { gt } from 'semver'
+import { gt, lt } from 'semver'
 import { fetchJsonLimited, HttpError } from './httpx.js'
 import { isExactVersion } from './packument.js'
 import { fail } from './api-fail.js'
@@ -259,4 +259,42 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   } catch {
     return false
   }
+}
+
+export interface OutdatedProbeInput {
+  /** npm 源探测到的最新版本（GitHub 源无此字段） */
+  latestVersion?: string
+  latestTag?: string
+  latestSha?: string
+  /** 已装包内 package.json 的 version */
+  version?: string
+  /** 已装安装 spec（github 形态含 #sha 锁定，如 github:owner/repo#<40hex>） */
+  spec: string
+}
+
+/**
+ * 已装项 outdated 判定原子（issue #116 单一产地；market.ts 市场查询与 probeLatest
+ * 两处判定共用）。latestVersion（npm 源）→ semver 前进比较，原语义不变；否则 sha
+ * 比较 + 「本地已领先」消解（issue #116）：githubLatestTag 只跟 release/tag（不跟
+ * main HEAD，稳定点设计），sha 比较只判「异同」不判「新旧」——本地 pin 领先最新
+ * tag 时被误报可升级，升级梯重锁 tag commit 反而构成静默降级。消解：latestTag 剥
+ * v 前缀可解析为精确 semver 且**严格低于**已装 version → 探测目标是降级不是升级，
+ * 不标可升级（零新增 wire 请求：tag 名与已装版本均已在手）。tag 不可解析（'HEAD'/
+ * 非 semver 名）、已装 version 缺失或非法 → 维持 sha 比较，不臆测。严格 <（不含
+ * ==）：tag==version 且 sha 异（同版本换 commit）维持现状。
+ */
+export function outdatedOfProbe(input: OutdatedProbeInput): boolean {
+  if (input.latestVersion !== undefined && input.version) {
+    return isNewerVersion(input.latestVersion, input.version)
+  }
+  if (input.latestSha !== undefined) {
+    if (input.version !== undefined && input.latestTag !== undefined) {
+      const tagVersion = input.latestTag.replace(/^v/, '')
+      if (isExactVersion(tagVersion) && isExactVersion(input.version) && lt(tagVersion, input.version)) {
+        return false
+      }
+    }
+    return !input.spec.includes(input.latestSha)
+  }
+  return false
 }

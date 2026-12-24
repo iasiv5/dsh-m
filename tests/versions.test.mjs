@@ -24,6 +24,7 @@ import {
   githubLatestTag,
   githubTagSha,
   GithubBudgetExhaustedError,
+  outdatedOfProbe,
   _backdateGithubHourlyWindowForTests,
   _resetGithubHourlyWindowForTests,
 } from '../lib/core/versions.js'
@@ -863,5 +864,56 @@ describe('npmVersion 履约阶梯 kill switch 与 via（评审 R1-2/R1-4）', ()
       _setWireFetchForTests(null)
       delete process.env.DSHM_NPM_REGISTRY
     }
+  })
+})
+
+describe('outdatedOfProbe：outdated 判定原子（issue #116「本地已领先」消解）', () => {
+  // 报告人两案实值形态（iasiv5/dsh-m#116）：本地 pin 领先最新 tag，旧判定误报可升级、
+  // 升级梯重锁 tag commit 构成静默降级——消解后不标可升级
+  const bootAnim = { latestTag: 'v0.2.0', latestSha: '161d9abdace38430042df5ed0380c5e37031581b', version: '0.3.0', spec: 'github:lxj5820/dsh-boot-animation#6c2ef4b1d5ca4b791323d247fea5b7f6e272cc71' }
+  const dropAnyFile = { latestTag: 'v1.0.0', latestSha: '959a233cfa65060e3de315fdfd36bb7627fc2568', version: '1.0.1', spec: 'github:Zenjibad/dsh-drop-any-file#80a7b703a0696c710e32ebd23deed365e12afa2e' }
+
+  it('报告人两案实值：本地领先 tag（tag semver 严格低于已装 version）→ outdated:false', () => {
+    assert.equal(outdatedOfProbe(bootAnim), false)
+    assert.equal(outdatedOfProbe(dropAnyFile), false)
+  })
+
+  it('正常落后：tag semver 高于已装 version 且 sha 异 → outdated:true（原语义不变）', () => {
+    assert.equal(outdatedOfProbe({ latestTag: 'v3.0.0', latestSha: 'b'.repeat(40), version: '2.0.0', spec: 'github:o/r#aaa' }), true)
+  })
+
+  it('tag==version 且 sha 异：维持现状 outdated:true（严格 <，同版本换 commit 不消解）', () => {
+    assert.equal(outdatedOfProbe({ latestTag: 'v2.0.0', latestSha: 'b'.repeat(40), version: '2.0.0', spec: 'github:o/r#aaa' }), true)
+  })
+
+  it('tag==version 且 sha 同：已最新 → outdated:false（includes 命中）', () => {
+    assert.equal(outdatedOfProbe({ latestTag: 'v2.0.0', latestSha: 'aaa', version: '2.0.0', spec: 'github:o/r#aaa' }), false)
+  })
+
+  it('tag 不可解析（HEAD / 非 semver 名）→ 维持 sha 比较，不臆测', () => {
+    assert.equal(outdatedOfProbe({ latestTag: 'HEAD', latestSha: 'b'.repeat(40), version: '9.9.9', spec: 'github:o/r#aaa' }), true)
+    assert.equal(outdatedOfProbe({ latestTag: 'release-1.0', latestSha: 'b'.repeat(40), version: '9.9.9', spec: 'github:o/r#aaa' }), true)
+  })
+
+  it('已装 version 缺失/非法 → 维持 sha 比较', () => {
+    assert.equal(outdatedOfProbe({ latestTag: 'v0.2.0', latestSha: 'b'.repeat(40), spec: 'github:o/r#aaa' }), true)
+    assert.equal(outdatedOfProbe({ latestTag: 'v0.2.0', latestSha: 'b'.repeat(40), version: '', spec: 'github:o/r#aaa' }), true)
+    assert.equal(outdatedOfProbe({ latestTag: 'v0.2.0', latestSha: 'b'.repeat(40), version: 'not-semver', spec: 'github:o/r#aaa' }), true)
+  })
+
+  it('已最新（sha 同）不受消解判据影响 → outdated:false', () => {
+    assert.equal(outdatedOfProbe({ latestTag: 'v0.2.0', latestSha: 'aaa', version: '0.3.0', spec: 'github:o/r#aaa' }), false)
+  })
+
+  it('npm 源回归：latestVersion 路径 isNewerVersion 原语义（前进 true、落后/相等 false、非法 false）', () => {
+    assert.equal(outdatedOfProbe({ latestVersion: '2.0.0', version: '1.0.0', spec: 'pkg@1.0.0' }), true)
+    assert.equal(outdatedOfProbe({ latestVersion: '1.0.0', version: '2.0.0', spec: 'pkg@2.0.0' }), false)
+    assert.equal(outdatedOfProbe({ latestVersion: '1.0.0', version: '1.0.0', spec: 'pkg@1.0.0' }), false)
+    assert.equal(outdatedOfProbe({ latestVersion: 'beta', version: '1.0.0', spec: 'pkg@1.0.0' }), false)
+  })
+
+  it('探测失败（latestVersion/latestSha 均缺席）→ false，不构成可升级（等价旧「不覆写初始 false」）', () => {
+    assert.equal(outdatedOfProbe({ version: '1.0.0', spec: 'pkg@1.0.0' }), false)
+    assert.equal(outdatedOfProbe({ spec: 'github:o/r#aaa' }), false)
   })
 })
