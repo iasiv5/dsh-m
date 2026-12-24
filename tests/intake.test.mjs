@@ -263,8 +263,10 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
 
 /** 真 intake（web binding，desktopLadder 恒 stub——分臂断言只看调用序）。 */
 function t6Intake(ladderScripts) {
+  // execGate spawn hermetic 缺省（评审 H1：CI/残局环境真 execRoute 判 delegate/refuse，
+  // web 臂断言会被分臂到空脚本 desktop 梯——本钉例只关心会话串行，不关心门）
   return createIntake(
-    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder(ladderScripts).ladder, desktopLadder: recordingLadder({}).ladder },
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder(ladderScripts).ladder, desktopLadder: recordingLadder({}).ladder, execGate: async () => ({ route: 'spawn' }) },
     { profile: SCOPE.profile, namespace: 'host', channel: 'panel', policy: 'host' },
   )
 }
