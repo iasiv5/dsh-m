@@ -16,13 +16,13 @@
       "id": "cli-registry-profile-dropped",
       "file": "src/cli.ts",
       "needle": "d.loadRegistry(cfg, { scope: cliScope, force: flags.force === true })",
-      "replacement": "d.loadRegistry(cfg, { force: flags.force === true })",
+      "replacement": "d.loadRegistry(cfg, { scope: { profile: { name: 'web', kind: 'web', dir: cliScope.profile.dir, source: 'fallback' }, namespace: 'cli' }, force: flags.force === true })",
       "suite": [
         "tests/cli-custom-profile.test.mjs"
       ],
       "expect": "loadRegistry opts.profile === 'aqua'",
       "build": true,
-      "why": "ADR-0043 T5：dshm registry 摘除 scope 后回退 web 段缓存（读侧不再落 web 段的回归锚）"
+      "why": "ADR-0043 T5：dshm registry 的 scope 被伪造成 web 段后回退 web 缓存（--profile aqua 读侧不再落 web 段的回归锚；「摘除」在 TS 必填下即编译红，变异取可运行的伪装形态）"
     },
     {
       "id": "peer-not-forwarded",
@@ -477,14 +477,14 @@
     {
       "id": "registry-summary-profile-dropped",
       "file": "src/core/host-api.ts",
-      "needle": "            deadlineAt: Date.now() + 3_000,\n            scope: { profile, namespace: 'host' },\n          })",
-      "replacement": "            deadlineAt: Date.now() + 3_000,\n          })",
+      "needle": "deadlineAt: Date.now() + 3_000,\n            scope: { profile, namespace: 'host' },\n          })",
+      "replacement": "deadlineAt: Date.now() + 3_000,\n            scope: { profile: { name: 'web', kind: 'web', dir: profile.dir, source: profile.source }, namespace: 'host' },\n          })",
       "suite": [
         "tests/host-api-profile.test.mjs"
       ],
       "expect": "registry 社区摘要收 active profile 名",
       "build": true,
-      "why": "ADR-0043 T5：registry case 社区摘要摘除 scope 后回退 web 段（issue #107 回归锚）"
+      "why": "ADR-0043 T5：registry case 社区摘要 scope 伪造 web 段后回退 web 缓存（issue #107 回归锚；「摘除」在 TS 必填下即编译红，变异取可运行的伪装形态）"
     },
     {
       "id": "offline-guard-loopback-hole",
