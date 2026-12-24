@@ -10,9 +10,10 @@ import {
   createNullManagerPort,
   createWebLadder,
   createDesktopLadder,
+  createIntake,
 } from '../lib/core/intake.js'
 import { makeScope } from './helpers/scope.mjs'
-import { scriptedNetPort, fakeManagerPort } from './helpers/intake-fakes.mjs'
+import { scriptedNetPort, fakeManagerPort, recordingLadder } from './helpers/intake-fakes.mjs'
 
 const SCOPE = makeScope('/tmp/dshm-intake-test-profile')
 
@@ -273,7 +274,6 @@ const sleep6 = (ms) => new Promise((r) => setTimeout(r, ms))
 describe('ADR-0043 T6 串行化钉例', () => {
   it('① desktop uninstall/toggle 与 install 串行：并发发起按 FIFO 次序进梯（行为变化②）', async () => {
     const seq = []
-    const release = []
     const ladderScripts = {
       install: async () => { seq.push('install:start'); await sleep6(30); seq.push('install:end'); return { id: 'x', pkg: 'p', spec: 'p@1', version: '1', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } },
       uninstall: async (req) => { seq.push(`uninstall:start:${req.pkg}`); seq.push(`uninstall:end:${req.pkg}`); return { pkg: req.pkg, liveDisabled: false, needsRestart: true, leftovers: [] } },
