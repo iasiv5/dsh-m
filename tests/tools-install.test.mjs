@@ -115,7 +115,7 @@ describe('ADR-0030（issue #39）：agent 工具 web 写分支接线（四工具
         net: createLiveNetPort(),
         ladder: recordingLadder(ladderScripts).ladder,
         desktopLadder: recordingLadder(desktopLadderScripts).ladder,
-        ...(execGate !== undefined ? { execGate } : {}),
+        execGate: execGate ?? (async () => ({ route: 'spawn' })),
       },
       { profile, namespace: 'host', channel: 'host-tool', policy: 'host' },
     )
@@ -302,7 +302,7 @@ describe('ADR-0034：web 执行能力门接线（install/upgrade/uninstall 三�
         net: createLiveNetPort(),
         ladder: recordingLadder(ladderScripts).ladder,
         desktopLadder: recordingLadder(desktopLadderScripts).ladder,
-        ...(execGate !== undefined ? { execGate } : {}),
+        execGate: execGate ?? (async () => ({ route: 'spawn' })),
       },
       { profile, namespace: 'host', channel: 'host-tool', policy: 'host' },
     )

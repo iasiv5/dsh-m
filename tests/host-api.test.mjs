@@ -107,8 +107,10 @@ function setup(overrides = {}, controllerInitial = {}, installedResult = null, {
     'set-enabled': desktopLadderScripts?.['set-enabled'] ?? (async (req) => ({ pkg: req.pkg, enabled: req.enabled, applied: 'live', via: 'delegate', warnings: [] })),
     'self-upgrade': desktopLadderScripts?.['self-upgrade'] ?? (async (req) => ({ pkg: req.pkg, version: '9.9.9', needsRestart: true })),
   }).ladder
+  // ADR-0034 hermetic 缺省（评审 H1：端侧无 PATH dsh 环境本套件必须绿——CI 上真 execRoute 判 refuse）
+  const execGateDefault = execGate ?? (async () => ({ route: 'spawn' }))
   const intake = createIntake(
-    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ ...builtinScripts, ...ladderScripts }).ladder, desktopLadder, ...(execGate !== undefined ? { execGate } : {}) },
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ ...builtinScripts, ...ladderScripts }).ladder, desktopLadder, execGate: execGateDefault },
     { profile: webProfileShape, namespace: 'host', channel: 'panel', policy: 'host' },
   )
   const dispatcher = createApiDispatcher({
@@ -1071,7 +1073,7 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
         upgrade: async () => { throw new Error('不应触达') },
         uninstall: async () => { throw new Error('不应触达') },
         'self-upgrade': async () => { throw new Error('不应触达') },
-      }).ladder },
+      }).ladder, execGate: async () => ({ route: 'spawn' }) },
       { profile: profileShape, namespace: 'host', channel: 'panel', policy: 'host' },
     )
     const dispatcher = createApiDispatcher({
@@ -1519,7 +1521,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
       intake: createIntake(
-        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seenWeb.push(req); return { ...APPROVAL_OK_RESULT } } }).ladder },
+        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seenWeb.push(req); return { ...APPROVAL_OK_RESULT } } }).ladder, execGate: async () => ({ route: 'spawn' }) },
         { profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
       ),
       deps: { rejectRequest: () => undefined },
@@ -1535,7 +1537,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' },
       intake: createIntake(
-        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seenDesktop.push(req); return { ...APPROVAL_OK_RESULT, via: 'desktop-manager' } } }).ladder },
+        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seenDesktop.push(req); return { ...APPROVAL_OK_RESULT, via: 'desktop-manager' } } }).ladder, execGate: async () => ({ route: 'spawn' }) },
         { profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
       ),
       deps: { rejectRequest: () => undefined },
@@ -1556,7 +1558,7 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
         { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({
           upgrade: async (req) => { seenUpgradeWeb.push(req); return { ...APPROVAL_OK_RESULT, fromVersion: '0.9.9' } },
           'self-upgrade': async (req) => { seenUpgradeWeb.push({ selfUpgrade: req }); return { ...APPROVAL_OK_RESULT } },
-        }).ladder },
+        }).ladder, execGate: async () => ({ route: 'spawn' }) },
         { profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
       ),
       deps: { rejectRequest: () => undefined },

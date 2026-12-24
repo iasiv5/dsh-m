@@ -104,8 +104,10 @@ function setupTrust({ trust, profile, overrides = {}, ladderScripts = {}, execGa
     },
   }
   const merged = { ...builtinScripts, ...ladderScripts }
+  // ADR-0034 hermetic 缺省（评审 H1：CI/端侧无 PATH dsh 时真 execRoute 判 refuse，本套件必须绿）
+  const execGateDefault = execGate ?? (async () => ({ route: 'spawn' }))
   const intake = createIntake(
-    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder(merged).ladder, ...(execGate !== undefined ? { execGate } : {}) },
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder(merged).ladder, execGate: execGateDefault },
     { profile: effectiveProfile, namespace: 'host', channel: 'panel', policy: 'host' },
   )
   const dispatcher = createApiDispatcher({
