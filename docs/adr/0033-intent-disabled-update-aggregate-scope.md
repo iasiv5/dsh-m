@@ -32,3 +32,13 @@ userDisabled = (!inBundles && hasPatchLayer)                          // Bundle 
 - GitHub 预算与探测成本零变化（探测面不动）；#59 的耗时治理走 ADR-0008 修订（第二段 TTL 化），与本决策互为独立的两半。
 - GLOSSARY 入库三术语：「意图停用」「未运行」「更新聚合口径」；「运行相位」条目同步修正（无 fiber = 未运行，非已停用）。
 - dshmarket 的 heldUpdate/maturity/restoreRequired/sourceMigration 等更新语义不在本决策范围（多数是 desktop pnpm 特有，web profile 无对应痛点）。
+
+## 追记（2026-12-24，issue #123 / #122：行挂载形态的判据修正）
+
+本决策的 `userDisabled = (!inBundles && hasPatchLayer) || disabledByOverride` 隐含假设「不在 bundles 的有补丁层包 = 曾被选入 bundles 后退选」。**行挂载形态**（插件不在 bundles、由 profile `cordis.patch.yml` insert 行直接挂载运行；issue #122 报告人环境的主流形态）恰好同形且常在运行：`dshm_list` 把它们误标「意图停用」，连带被排除出红点聚合与「全部更新」——升级自愈通道对这些在运行的插件关闭，正是本决策要保住的通道被误伤。守护红例 (a)（`loaderEntries:[]` 退选态）无法区分「真退选」与「行挂载在运行」两形态。
+
+修正（issue #123）：活体分支（有 loader）下 loader 启用行是「非退选」的正证据——`bundleRetired = !inBundles && hasPatchLayer && (loaderEntries === null || !enabled)`，正证据与持久层推断矛盾时正证据优先；真退选（树无启用行）与 CLI 无 loader（无活体正证据）维持原判据。意图/活体分离原则不变：`userDisabled` 仍只由持久层记录（与活体正证据的合取）决定，门控挡下、加载失败、no-entry 永不构成意图停用（红例 (c)(d) 不变；(f)「意图与活体正交」形态不变）。
+
+同根的写路径盲点（issue #122）在 toggle 写臂同步修正（Rev2.2）：官方 `setBundleEnabled`→`selectBundle` 只写 bundles 数组，对行挂载插件是 no-op，委派复读还会把「行仍在运行」误报成 restart-required 假成功——委派收窄到 bundles 已选形态，行挂载态（不在 bundles 且 loader 有条目）停/启用双向走行覆盖（启用也不把包塞进 bundles，防形态侵蚀），落盘失败如实上报不谎报成功。
+
+守护红例变化：enablement 套件增 (g) 行挂载在运行（`userDisabled` 缺席）、(h) 退选残行（条目全禁维持意图停用）、(i) 行挂载加载失败（缺席）、(j) CLI 行挂载（维持现口径，CLI enabled 推断不认行挂载是同一局限，二期统一）；toggle 套件增行挂载分流组（官方服务零调用、全行覆盖落盘、形态侵蚀锚、退选态两向、落盘失败 reject 底线锚）。变异登记 `enablement-liveness-dissolve-dropped` / `toggle-delegate-unconditional` / `toggle-row-targets-single-only`。

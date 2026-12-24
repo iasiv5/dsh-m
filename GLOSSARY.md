@@ -61,8 +61,12 @@ _Avoid_: 版本号分支（按 API 形态探测，不判 DSH 版本）、设置�
 对已装插件运行状态的可逆切换；内部按插件形态路由到行覆盖或 Bundle 选择两种粒度，对外始终呈现为一个开关。不经 Profile 变更事务，自带文件锁的轻量编辑。
 _Avoid_: 启用/禁用按钮（指 UI 控件时才这么叫）、开关功能
 
+**行挂载（Row-Mounted）**:
+不在 `dsh.profile.bundles`、由 profile `cordis.patch.yml` 的 insert 行直接挂载运行的插件形态（与 Bundle 选择安装并列）；判据是 loader 树里有本包合成条目而 bundles 未选。它的意图停用只认行覆盖，Bundle 退选信号对它不适用（issue #123：`!inBundles && hasPatchLayer` 推断不出它被停用）；开关写路径对它走行覆盖，不走 `setBundleEnabled`（issue #122）。
+_Avoid_: 单行插件（granularity 粒度概念，多行补丁也可行挂载）、行级插件
+
 **行覆盖（Row Override）**:
-写入 profile `cordis.patch.yml` 的单条目 `disabled` 覆盖，单 insert 行插件的开关持久化形态；启用写显式 `disabled: false` 以压过更低层。
+写入 profile `cordis.patch.yml` 的单条目 `disabled` 覆盖，行挂载插件（含单 insert 行插件）的开关持久化形态；启用写显式 `disabled: false` 以压过更低层。
 _Avoid_: 补丁开关、disabled 条目
 
 **Bundle 选择（Bundle Selection）**:
@@ -86,7 +90,7 @@ _Avoid_: 四态（不可达态不是态）、半开
 _Avoid_: 级联关闭（暗示存储被覆写）、强制同步
 
 **意图停用（Intent Disabled）**:
-持久层用户意图记录的并集：Bundle 退选（有补丁层但不在 `dsh.profile.bundles`）∪ 行覆盖 `disabled: true`。更新聚合口径唯一认可的排除判据；宿主门控拦截、加载失败、loader 未挂载都不写这两类记录，故永不构成意图停用。
+持久层用户意图记录的并集：Bundle 退选（有补丁层但不在 `dsh.profile.bundles`，且活体无启用行——行挂载在运行时 loader 启用行消解退选推断，issue #123）∪ 行覆盖 `disabled: true`。更新聚合口径唯一认可的排除判据；宿主门控拦截、加载失败、loader 未挂载都不写这两类记录，故永不构成意图停用。
 _Avoid_: 已停用（含混——enabled:false 有多种成因，不可混称）、disabled（裸词）
 
 **未运行（Not Running）**:
