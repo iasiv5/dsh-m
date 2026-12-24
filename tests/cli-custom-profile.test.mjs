@@ -5,7 +5,8 @@
  */
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, readdirSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -206,6 +207,58 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
     assert.equal(code, 0)
     assert.equal(captured[0].scope.profile.name, 'aqua', 'dshm registry 读侧按 --profile 分段（与写命令同段）')
     assert.equal(captured[0].scope.namespace, 'cli', 'namespace 通道键不受影响')
+  })
+
+  it('陷阱 #23（ADR-0043 T5 收口）：--profile aqua 跑 registry 后缓存落 tmp/cli/ 段且无 tmp/host/ 段（段漂移 typecheck 不可检，fs 断言补位）', async () => {
+    // 真 loadRegistry（无假件）+ 环回线路成功（DSHM_REGISTRY_URL env 注入位）：writeCacheFile
+    // 真实落盘（bundled 兜底形态不写缓存，故必须走线路成功通路）；DSHM_CACHE_DIR 指 tmp 根
+    // （文件既有 env 隔离纪律）。namespace 段的落盘位置是本用例唯一断言面——对偶 T3b
+    // 「显式 web 同键」钉例（那边钉 web 段同键，这边钉 cli 段不漂向 host）。
+    const regFile = join(cacheRoot, 'loopback-registry.json')
+    writeFileSync(regFile, JSON.stringify({
+      version: 1,
+      plugins: [{ id: 'trap23', name: 'Trap23', description: 'd', category: 'essentials', tags: [], source: 'npm', npm: 'trap23-pkg' }],
+    }))
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(readFileSync(regFile))
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = server.address().port
+    const prevCache = process.env.DSHM_CACHE_DIR
+    const prevUrl = process.env.DSHM_REGISTRY_URL
+    process.env.DSHM_CACHE_DIR = cacheRoot
+    process.env.DSHM_REGISTRY_URL = `http://127.0.0.1:${port}/registry.json`
+    try {
+      // 形态一：--profile aqua（非 web 名 → cacheRoot 加 profile 段）→ cache/aqua/cli/
+      const ra = await runCapture(['registry', '--profile', 'aqua'], {})
+      assert.equal(ra.code, 0, `registry --profile aqua 应 exit 0（环回线路 ready）：${ra.errText.slice(0, 200)}`)
+      assert.match(ra.text, /Trap23|trap23/, '环回 registry 的条目应出现在输出（线路确实走到环回源）')
+      const aquaCliDir = join(cacheRoot, 'aqua', 'cli')
+      assert.ok(existsSync(aquaCliDir), 'cache/aqua/cli/ 段目录应存在（profile 段 × cli namespace 段）')
+      const aquaFiles = existsSync(aquaCliDir) ? readdirSync(aquaCliDir) : []
+      assert.ok(aquaFiles.filter((f) => f.endsWith('.json')).length >= 1, `cache/aqua/cli/ 段应有缓存产物，实际：${aquaFiles.join(',')}`)
+
+      // 形态二：默认（web 名 → cacheRoot 旧路径基座）→ cache/cli/
+      const rw = await runCapture(['registry'], {})
+      assert.equal(rw.code, 0, `registry（默认 web）应 exit 0：${rw.errText.slice(0, 200)}`)
+      const webCliDir = join(cacheRoot, 'cli')
+      assert.ok(existsSync(webCliDir), 'cache/cli/ 段目录应存在（web 名走旧路径基座 × cli namespace 段）')
+      const webFiles = existsSync(webCliDir) ? readdirSync(webCliDir) : []
+      assert.ok(webFiles.filter((f) => f.endsWith('.json')).length >= 1, `cache/cli/ 段应有缓存产物，实际：${webFiles.join(',')}`)
+
+      // 段漂移防线：两种形态全程不得出现 host 段（cli 通道 namespace 恒 cli）
+      assert.ok(
+        !existsSync(join(cacheRoot, 'host')) && !existsSync(join(cacheRoot, 'aqua', 'host')),
+        '不得出现 cache/host/ 段（cli 通道 namespace 不得漂向 host）',
+      )
+    } finally {
+      server.close()
+      if (prevCache === undefined) delete process.env.DSHM_CACHE_DIR
+      else process.env.DSHM_CACHE_DIR = prevCache
+      if (prevUrl === undefined) delete process.env.DSHM_REGISTRY_URL
+      else process.env.DSHM_REGISTRY_URL = prevUrl
+    }
   })
 })
 
