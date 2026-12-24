@@ -299,3 +299,18 @@ describe('聚合口径排除意图停用（ADR-0033，issue #53/#59）', () => {
     assert.equal(installedUpdateStats(items).outdatedCount, 0)
   })
 })
+
+describe('批量收录只看 outdated（issue #116 底线锚：领先 tag 形态不许纳入降级目标）', () => {
+  // core 消解（outdatedOfProbe）后领先 tag 形态 outdated=false——批量收录判据只看 outdated，
+  // latestTag/latestSha 在场也不得构成收录理由（防未来改 batchUpgradeOrder 过滤条件时重开降级面）
+  it('领先 tag 形态（outdated:false + latestTag/latestSha 在场）不入 targets 也不入 unsupported', () => {
+    const items = [{ pkg: 'lead', name: 'Lead', version: '0.3.0', outdated: false, latestTag: 'v0.2.0', latestSha: '161d9abdace38430042df5ed0380c5e37031581b', upgradePath: 'catalog' }]
+    const batch = batchUpgradeOrder(items)
+    assert.equal(batch.targets.length, 0)
+    assert.equal(batch.unsupported.length, 0)
+  })
+  it('红点统计同口径：领先形态不计入 outdatedCount', () => {
+    const items = [{ pkg: 'lead', name: 'Lead', version: '0.3.0', outdated: false, latestTag: 'v0.2.0', latestSha: 'a', userDisabled: true }]
+    assert.equal(installedUpdateStats(items).outdatedCount, 0)
+  })
+})

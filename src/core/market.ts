@@ -68,8 +68,8 @@ import { fetchPublishedAt } from './published-at.js'
 import { ensureLatestCacheSwept, invalidateLatestCache, latestCacheKey, latestItemId, peekLatestCache, readLatestCache, readLatestCacheStamped, writeLatestCache, type LatestValue } from './latest-cache.js'
 import {
   githubLatestTag as defaultGithubLatestTag,
-  isNewerVersion,
   npmLatest as defaultNpmLatest,
+  outdatedOfProbe,
 } from './versions.js'
 
 // ---------- 契约类型 ----------
@@ -823,11 +823,15 @@ export async function listMarket(
     for (const item of items) {
       const inst = item.installedPkg !== undefined ? instByPkg.get(item.installedPkg) : undefined
       if (!inst) continue
-      if (item.latestVersion !== undefined && inst.version) {
-        item.outdated = isNewerVersion(item.latestVersion, inst.version)
-      } else if (item.latestSha !== undefined) {
-        item.outdated = !inst.spec.includes(item.latestSha)
-      }
+      // outdated 判定原子（issue #116）：npm 源 semver 前进比较原语义；GitHub 源含「本地
+      // 已领先最新 tag」消解（tag semver 严格低于已装 version → 不标可升级，防降级假徽标）
+      item.outdated = outdatedOfProbe({
+        latestVersion: item.latestVersion,
+        latestTag: item.latestTag,
+        latestSha: item.latestSha,
+        version: inst.version,
+        spec: inst.spec,
+      })
     }
   }
 
@@ -1177,8 +1181,15 @@ async function probeLatest(
         item.latestErrorCode = 'timeout'
       }
     }
-    if (item.latestVersion !== undefined && item.version) item.outdated = isNewerVersion(item.latestVersion, item.version)
-    else if (item.latestSha !== undefined) item.outdated = !item.spec.includes(item.latestSha)
+    // outdated 判定原子（issue #116，市场查询路径同源）：探测失败（latestVersion/
+    // latestSha 均缺席）不覆写 outdated 初始 false——与旧 if/else 形状等价
+    item.outdated = outdatedOfProbe({
+      latestVersion: item.latestVersion,
+      latestTag: item.latestTag,
+      latestSha: item.latestSha,
+      version: item.version,
+      spec: item.spec,
+    })
   })
 }
 

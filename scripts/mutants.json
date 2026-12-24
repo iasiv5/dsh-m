@@ -593,6 +593,30 @@
       "expect": "行挂载多行停用",
       "build": true,
       "why": "issue #122：行覆盖目标解析回退单行后，多行行挂载的次行不落覆盖——多行停用例的 row-b 与计数断言必须红"
+    },
+    {
+      "id": "outdated-probe-lead-dissolve-dropped",
+      "file": "src/core/versions.ts",
+      "needle": "if (isExactVersion(tagVersion) && isExactVersion(input.version) && lt(tagVersion, input.version)) {",
+      "replacement": "if (false) {",
+      "suite": [
+        "tests/versions.test.mjs"
+      ],
+      "expect": "报告人两案实值",
+      "build": true,
+      "why": "issue #116：领先消解判据删除后，本地已领先最新 tag 的 GitHub 插件重新被误报可升级（升级梯重锁 tag commit 即静默降级）——两案实值用例必须红"
+    },
+    {
+      "id": "outdated-probe-strict-less-relaxed",
+      "file": "src/core/versions.ts",
+      "needle": "lt(tagVersion, input.version)",
+      "replacement": "!gt(tagVersion, input.version)",
+      "suite": [
+        "tests/versions.test.mjs"
+      ],
+      "expect": "tag==version 且 sha 异：维持现状",
+      "build": true,
+      "why": "issue #116：严格 < 放宽为 ≤ 后，tag==version 且 sha 异（同版本换 commit）形态被消解——现状锚用例必须红（钉「严格低于」边界）"
     }
   ]
 }

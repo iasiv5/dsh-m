@@ -35,3 +35,11 @@ dsh-m issue #30（chenjiang2025，2026-10-27）：「不是经 dsh-m 收录的�
 ## 修订（2026-10-29，实施评审终审建议落地）
 
 **投影/合成判据完全对齐**：`upgradePathFor` 对 github 源补 spec 可解析性判据——spec 不匹配 `GITHUB_SPEC_RE` 的项投影 `unsupported`（此前判 `synthesized`，实际升级会在合成步抛 target 级不支持）。对齐后批量排除对该类项零请求生效，投影如实。判据单源不变：`GITHUB_SPEC_RE` 与 `isLocalSpec` 均出自 merged-market。v0.11.0 发布后的独立小修订，不影响已发布语义（畸形 github 项本就不会被判 outdated——`probeLatest` 对不匹配 spec 的 github 项不探测）。
+
+## 追记（2026-12-24，issue #116：检测侧「本地已领先」消解）
+
+本决策的检测侧（最新版探测）一直与升级侧同守「来源自证」：GitHub 源探测与升级目标都经 `githubLatestTag` 锁最新 release/tag 的 commit。但检测判据比较「tag commit 是否等于本地 pin」**只判异同、不判新旧**——本地 pin 领先最新 tag（作者发新版未打 tag 的常见形态）时被误报可升级，用户点升级/「全部更新」后升级侧忠实重锁旧 tag commit，构成**静默降级**（报告人两案：0.3.0 本地 vs v0.2.0 tag、1.0.1 本地 vs v1.0.0 tag）。
+
+修正（判定原子 `versions.ts outdatedOfProbe` 单一产地，market.ts 市场查询与 `probeLatest` 两处接线）：latestTag 剥 `v` 前缀可解析为精确 semver 且**严格低于**已装 version → 本地已领先，不标可升级（徽标、红点、「全部更新」收录、卡片更新按钮全部下游收敛）；零新增 wire 请求（tag 名与已装版本均已在探测结果与已装清单中）。tag 不可解析（'HEAD'/非 semver 名）或已装 version 缺失时维持异同比较，不臆测；严格 `<`（不含 `==`）——tag==version 且 sha 异（同版本换 commit）维持现状。npm 源 latestVersion 路径原语义不变。
+
+「来源自证」原则不变：修正只发生在检测侧的**该不该提示**层，升级侧目标解析（ADR-0028 单源）不动；想装旧版仍可卸载后按 spec 显式安装（显式动作，不属误降级面）。commit 祖先判定（compare API）可精确覆盖「tag semver ≥ version 但 commit 领先」形态，但每仓 +1 wire 请求挤占被动预算，列二期候选。GLOSSARY「来源自证更新」词条同轮修订（「重锁 HEAD」旧语对齐实现现状：锁最新 release/tag，tagless 才 HEAD）。
