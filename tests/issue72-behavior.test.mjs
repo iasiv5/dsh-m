@@ -40,7 +40,9 @@ afterEach(() => {
 function installCustomPathPkg(pkg, { insertId, insertName = './index.js', patchRel = './dist/deepseek-harness/cordis.patch.yml' } = {}) {
   writeFileSync(
     join(dir, 'package.json'),
-    JSON.stringify({ name: 'profile', private: true, dependencies: { [pkg]: '2.7.13' } }),
+    // 本 describe 全组测委派路径语义（file:// 归属、行覆盖清理）——委派自 issue #122 收窄到
+    // bundles 已选形态，fixture 显式选入 bundles（与 toggle.test.mjs 委派组同一姿势）
+    JSON.stringify({ name: 'profile', private: true, dependencies: { [pkg]: '2.7.13' }, dsh: { profile: { bundles: [pkg] } } }),
   )
   const pkgDir = join(dir, 'node_modules', pkg)
   const patchAbs = join(pkgDir, patchRel)

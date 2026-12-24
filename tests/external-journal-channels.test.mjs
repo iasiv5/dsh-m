@@ -11,7 +11,7 @@
 import { makeScope } from './helpers/scope.mjs'
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -246,6 +246,10 @@ describe('外部操作直落 × 通道插桩（Task 3）', () => {
     toggleDir = mkdtempSync(join(tmpdir(), 'dshm-extchan-tgl-'))
     dirs.push(toggleDir)
     installFixture('demo-pkg')
+    // 委派自 issue #122 收窄到 bundles 已选形态——fixture 显式选入（与 toggle.test.mjs 委派组同一姿势）
+    const manifest = JSON.parse(readFileSync(join(toggleDir, 'package.json'), 'utf8'))
+    manifest.dsh = { profile: { bundles: ['demo-pkg'] } }
+    writeFileSync(join(toggleDir, 'package.json'), JSON.stringify(manifest, null, 2))
     // 有状态官方服务模拟器（转写 toggle.test.mjs mkService）：退选后 listPlugins 不再列出 → 复读 live
     const rows = [{ entryId: 'demo-row', moduleName: 'demo-pkg', enabled: true }]
     let bundleOn = true
