@@ -143,10 +143,9 @@ export function composeEnablement(input: ComposeEnablementInput): Map<string, Pl
     const entry = matches[0] ?? null
     const inBundles = bundles.includes(pkg)
     // 用户意图停用的持久层信号（ADR-0033）：行覆盖 disabled:true（活体/CLI 两分支共用）；
-    // hasPatchLayer 提前（Bundle 退选判据要用了）——有补丁层却不在 bundles = 用户退选，非纯依赖
+    // hasPatchLayer 提前（Bundle 退选判据要用了）——有补丁层却不在 bundles，疑似用户退选，非纯依赖
     const disabledByOverride = rowIds.some((id) => overrideIndex.get(id) === true)
     const hasPatchLayer = Boolean(item.patchRows?.readable && item.patchRows.inserts.length)
-    const userDisabled = (!inBundles && hasPatchLayer) || disabledByOverride
 
     let enabled: boolean
     let phase: LivePhase = null
@@ -162,6 +161,12 @@ export function composeEnablement(input: ComposeEnablementInput): Map<string, Pl
       // CLI 无 loader 形态：在 bundles 且其补丁行无 disabled 覆盖 → 视为启用
       enabled = inBundles && !disabledByOverride
     }
+    // Bundle 退选判据（ADR-0033）+ 行挂载活体消解（issue #123）：「有补丁层却不在 bundles」
+    // 原判用户退选，但行挂载形态（cordis.patch.yml insert 行挂载、从未进 bundles）同形且可能
+    // 正在运行——活体分支下 loader 启用行是「非退选」的正证据，消解持久层推断（矛盾时正证据
+    // 优先）；退选态（树无启用行）与 CLI 无 loader（无活体正证据）维持 ADR-0033 原口径。
+    const bundleRetired = !inBundles && hasPatchLayer && (loaderEntries === null || !enabled)
+    const userDisabled = bundleRetired || disabledByOverride
 
     let lockReason: PluginEnablement['lockReason']
     if (pkg === 'dsh-m') lockReason = 'self'

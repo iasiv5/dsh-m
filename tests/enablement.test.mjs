@@ -516,4 +516,62 @@ describe('composeEnablement：userDisabled 派生（ADR-0033）', () => {
       userDisabled: true,
     })
   })
+
+  // (g) 行挂载在运行（issue #123 修复红例）：不在 bundles + 有补丁层 + loader 有启用行
+  // → 活体正证据消解「Bundle 退选」推断，userDisabled 缺席（此前误标，连带被排除出更新聚合）
+  it('(g) 行挂载在运行：不在 bundles + 有补丁层 + loader 启用行 → userDisabled 缺席', () => {
+    const rows = composeEnablement({
+      items: [item('row-mounted-pkg', SINGLE)],
+      loaderEntries: [entry('row-mounted-pkg', { state: 2 })],
+      bundles: [],
+      profileOverrides: [],
+    })
+    const row = rows.get('row-mounted-pkg')
+    assert.equal(row.enabled, true)
+    assert.equal('userDisabled' in row, false)
+    assert.equal(row.toggleable, true)
+  })
+
+  // (h) 退选残行：不在 bundles + loader 条目存在但全禁用（官方退选后「行消失或全禁用」形态）
+  // → 无启用行即无活体正证据 → 维持 ADR-0033 口径 userDisabled:true
+  it('(h) 退选残行：不在 bundles + loader 条目全禁用 → userDisabled:true 维持', () => {
+    const rows = composeEnablement({
+      items: [item('retired-live-pkg', SINGLE)],
+      loaderEntries: [entry('retired-live-pkg', { disabled: true })],
+      bundles: [],
+      profileOverrides: [],
+    })
+    const row = rows.get('retired-live-pkg')
+    assert.equal(row.enabled, false)
+    assert.equal(row.userDisabled, true)
+  })
+
+  // (i) 行挂载加载失败：行声明启用但 fiber failed → enabled:true（活体观察）
+  // → 非「意图停用」（ADR-0033：加载失败永不构成意图停用；修复后行挂载形态同样成立）
+  it('(i) 行挂载加载失败：行启用 + fiber failed → userDisabled 缺席', () => {
+    const rows = composeEnablement({
+      items: [item('failed-row-pkg', SINGLE)],
+      loaderEntries: [entry('failed-row-pkg', { state: 3 })],
+      bundles: [],
+      profileOverrides: [],
+    })
+    const row = rows.get('failed-row-pkg')
+    assert.equal(row.enabled, true)
+    assert.equal(row.phase, 'failed')
+    assert.equal('userDisabled' in row, false)
+  })
+
+  // (j) CLI 无 loader 形态维持现口径（本批范围外）：无活体正证据可消解，「有补丁层却不在
+  // bundles」的退选推断保持——行挂载 CLI 误标与 CLI enabled 不认行挂载是同一局限，二期统一
+  it('(j) CLI 无 loader：不在 bundles + 有补丁层 → userDisabled:true（现口径维持）', () => {
+    const rows = composeEnablement({
+      items: [item('cli-row-mounted-pkg', SINGLE)],
+      loaderEntries: null,
+      bundles: [],
+      profileOverrides: [],
+    })
+    const row = rows.get('cli-row-mounted-pkg')
+    assert.equal(row.enabled, false)
+    assert.equal(row.userDisabled, true)
+  })
 })
