@@ -12,17 +12,20 @@ import { DesktopOpsError } from '../lib/core/profile-ops.js'
 import { webProfileDir } from '../lib/core/env.js'
 
 /** ADR-0034 hermetic 桩：既有用例的 gate 恒 spawn（迁移表落点，真探测只在生产）。 */
-const spawnRouteStub = async () => ({ route: 'spawn' })
 
 async function registerWith(installBehavior) {
+  // ADR-0043 T5：写路径经真 intake + recordingLadder（install/upgrade 同一抛错脚本）
   const { registerTools } = await import('../lib/tools.js')
+  const { createIntake, createLiveNetPort } = await import('../lib/core/intake.js')
+  const { recordingLadder, fakeManagerPort } = await import('./helpers/intake-fakes.mjs')
   const registered = []
   const ctx = { tools: { register: (t) => registered.push(t) }, inject: () => {} }
-  registerTools(ctx, { timeoutMs: 50 }, {
-    installFromRegistry: installBehavior,
-    upgradePlugin: installBehavior,
-    routeWebMutation: spawnRouteStub,
-  })
+  const profile = { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }
+  const intake = createIntake(
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: installBehavior, upgrade: installBehavior }).ladder },
+    { profile, namespace: 'host', channel: 'host-tool', policy: 'host' },
+  )
+  registerTools(ctx, { timeoutMs: 50 }, {}, profile, intake)
   return registered
 }
 
@@ -97,114 +100,108 @@ describe('M2 Task 3：dshm_install / dshm_upgrade 守卫拦截', () => {
 describe('ADR-0030（issue #39）：agent 工具 web 写分支接线（四工具）', () => {
   const aquaCtx = { name: 'aqua', dir: '/h/profiles/aqua' }
 
-  async function registerWithProfile(profileContext, coreOverrides = {}) {
+  async function registerWithProfile(profileContext, { ladderScripts = {}, desktopLadderScripts = {}, execGate } = {}) {
+    // ADR-0043 T5：写路径经真 intake + recordingLadder（写假件退役）；manager 端口 null 占位
     const { registerTools } = await import('../lib/tools.js')
+    const { createIntake, createLiveNetPort } = await import('../lib/core/intake.js')
+    const { recordingLadder, fakeManagerPort } = await import('./helpers/intake-fakes.mjs')
     const registered = []
     const ctx = { tools: { register: (t) => registered.push(t) }, inject: () => {}, get: (n) => (n === 'profileContext' ? profileContext : undefined) }
-    registerTools(ctx, { timeoutMs: 50 }, { routeWebMutation: spawnRouteStub, ...coreOverrides })
+    const { resolveActiveProfile } = await import('../lib/core/active-profile.js')
+    const profile = resolveActiveProfile(ctx)
+    const intake = createIntake(
+      {
+        manager: fakeManagerPort().port,
+        net: createLiveNetPort(),
+        ladder: recordingLadder(ladderScripts).ladder,
+        desktopLadder: recordingLadder(desktopLadderScripts).ladder,
+        execGate: execGate ?? (async () => ({ route: 'spawn' })),
+      },
+      { profile, namespace: 'host', channel: 'host-tool', policy: 'host' },
+    )
+    registerTools(ctx, { timeoutMs: 50 }, {}, profile, intake)
     return registered
   }
 
-  it('dshm_install web 分支 → installFromRegistry deps 收 profileDir+profileName', async () => {
+  it('dshm_install web 分支 → installFromRegistry opts.scope 收 dir+name（T4 scope 单源）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      installFromRegistry: async (id, cfg, opts, deps) => {
-        captured.push({ id, deps })
-        return { id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
-      },
+      ladderScripts: { install: async (req) => { captured.push({ id: req.id, opts: req }); return { id: req.id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } } },
     })
     const tool = registered.find((t) => t.name === 'dshm_install')
     const out = await tool.execute({ id: 'pkg-a' })
     assert.equal(out.version, '1.0.0')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('dshm_install / dshm_upgrade web 分支 opts 收 profile 名（web 梯 profile 漏传修复）', async () => {
+  it('dshm_install / dshm_upgrade web 分支 opts.scope 收 profile 名（T4 scope 单源）', async () => {
     const captured = []
     const resultShape = { buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
     const registered = await registerWithProfile(aquaCtx, {
-      installFromRegistry: async (id, cfg, opts, deps) => {
-        captured.push({ fn: 'install', id, opts, deps })
-        return { id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', ...resultShape }
-      },
-      upgradePlugin: async (pkg, cfg, opts, deps) => {
-        captured.push({ fn: 'upgrade', pkg, opts, deps })
-        return { id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', ...resultShape }
+      ladderScripts: {
+        install: async (req) => { captured.push({ fn: 'install', id: req.id, opts: req }); return { id: req.id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', ...resultShape } },
+        upgrade: async (req) => { captured.push({ fn: 'upgrade', pkg: req.pkg, opts: req }); return { id: 'x', pkg: req.pkg, spec: `${req.pkg}@2.0.0`, version: '2.0.0', ...resultShape } },
       },
     })
     await registered.find((t) => t.name === 'dshm_install').execute({ id: 'pkg-a' })
     await registered.find((t) => t.name === 'dshm_upgrade').execute({ pkg: 'pkg-g' })
-    assert.equal(captured[0].opts.profile, 'aqua', 'dshm_install web 臂 opts.profile 与 desktop 臂同键同形态（registry/社区缓存按 profile 分段）')
-    assert.equal(captured[0].deps.profileName, 'aqua', 'deps 原样不动')
-    assert.equal(captured[1].opts.profile, 'aqua', 'dshm_upgrade web 臂 opts.profile 同透传')
-    assert.equal(captured[1].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua', 'dshm_install web 臂 opts.scope 单源（T4：registry/社区缓存按 profile 分段）')
+    assert.equal(captured[1].opts.scope.profile.name, 'aqua', 'dshm_upgrade web 臂 opts.scope 同透传')
   })
 
-  it('dshm_toggle web 分支 → togglePlugin deps 收 profileDir+profileName（issue #43 标签透传）', async () => {
+  it('dshm_toggle web 分支 → 受理请求 scope 收 dir+name（issue #43 标签透传，T5）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      togglePlugin: async (pkg, enabled, deps) => {
-        captured.push({ pkg, enabled, deps })
-        return { pkg, enabled, applied: 'restart-required', via: 'fallback', warnings: [] }
-      },
+      ladderScripts: { 'set-enabled': async (req) => { captured.push({ pkg: req.pkg, enabled: req.enabled, opts: req }); return { pkg: req.pkg, enabled: req.enabled, applied: 'restart-required', via: 'fallback', warnings: [] } } },
     })
     const tool = registered.find((t) => t.name === 'dshm_toggle')
     const out = await tool.execute({ pkg: 'pkg-t', enabled: true })
     assert.equal(out.applied, 'restart-required')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('dshm_uninstall web 分支 → uninstallPlugin deps 收 profileDir+profileName', async () => {
+  it('dshm_uninstall web 分支 → uninstallPlugin opts.scope 收 dir+name（T4）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      uninstallPlugin: async (pkg, cfg, opts, deps) => {
-        captured.push({ pkg, deps })
-        return { pkg, liveDisabled: false, needsRestart: true, leftovers: [] }
-      },
+      ladderScripts: { uninstall: async (req) => { captured.push({ pkg: req.pkg, opts: req }); return { pkg: req.pkg, liveDisabled: false, needsRestart: true, leftovers: [] } } },
     })
     const tool = registered.find((t) => t.name === 'dshm_uninstall')
     const out = await tool.execute({ pkg: 'pkg-u' })
     assert.equal(out.pkg, 'pkg-u')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('dshm_upgrade web 分支 → upgradePlugin deps 收 profileDir+profileName', async () => {
+  it('dshm_upgrade web 分支 → upgradePlugin opts.scope 收 dir+name（T4）', async () => {
     const captured = []
     const registered = await registerWithProfile(aquaCtx, {
-      upgradePlugin: async (pkg, cfg, opts, deps) => {
-        captured.push({ pkg, deps })
-        return { id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
-      },
+      ladderScripts: { upgrade: async (req) => { captured.push({ pkg: req.pkg, opts: req }); return { id: 'x', pkg: req.pkg, spec: `${req.pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } } },
     })
     const tool = registered.find((t) => t.name === 'dshm_upgrade')
     const out = await tool.execute({ pkg: 'pkg-g' })
     assert.equal(out.version, '2.0.0')
-    assert.equal(captured[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('零漂移锚：web 名 profile 不传 deps 时行为不变（fallback profile，缺省目录）', async () => {
+  it('零漂移锚：web 名 profile（fallback）→ opts.scope 落 fallback web 目录与 web 名（T4 scope 单源，行为等值）', async () => {
     const captured = []
     const registered = await registerWithProfile(undefined, {
-      installFromRegistry: async (id, cfg, opts, deps) => {
-        captured.push({ deps })
-        return { id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
-      },
+      ladderScripts: { install: async (req) => { captured.push({ opts: req }); return { id: req.id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } } },
     })
     const tool = registered.find((t) => t.name === 'dshm_install')
     await tool.execute({ id: 'pkg-a' })
-    assert.equal(captured[0].deps.profileDir, webProfileDir(), '无 profileContext → fallback web 目录（旧行为）')
-    assert.equal(captured[0].deps.profileName, 'web')
+    assert.equal(captured[0].opts.scope.profile.dir, webProfileDir(), '无 profileContext → fallback web 目录（旧行为）')
+    assert.equal(captured[0].opts.scope.profile.name, 'web')
   })
 })
 
-describe('ADR-0030 源结构锚：tools 四工具 web 写分支接线计数（计划 T7.3 终值 11；ADR-0039 删除 dshm_outdated 读分支后为 10）', () => {
-  it("src/tools.ts 中 'profileDir: profile.dir' 出现次数 = 10（出现次数语义，非行数；ADR-0039 删除 dshm_outdated 读分支 -1）", () => {
+describe('ADR-0030 源结构锚：tools 四工具 web 写分支接线计数（计划 T7.3 终值 11；ADR-0043 T4 写臂 scope 化后归零，T5 flip 退役换 purity 反向锚）', () => {
+  it("src/tools.ts 中 'profileDir: profile.dir' 出现次数 = 0（出现次数语义，非行数）", () => {
     const src = readFileSync(new URL('../src/tools.ts', import.meta.url), 'utf8')
-    assert.equal(src.split('profileDir: profile.dir').length - 1, 10, 'desktop 4 + 读分支 2（dshm_search/dshm_list）+ web 写分支 4（基线 7 + 4；ADR-0039 删除 dshm_outdated 读分支）')
+    assert.equal(src.split('profileDir: profile.dir').length - 1, 0, 'T4 起 desktop 臂与 web 写分支全部读 scope 单源，profileDir: profile.dir 形态归零')
   })
 })
 
@@ -212,13 +209,24 @@ describe('issue #41：desktop needsBuildApproval 未遂——诚实渲染 + appr
   // 夹具形态对照生产调用点（tools.ts:312/:480）：desktop 分支顶层 opts + getService/ensureService deps；
   // profile 经 registerTools 第四参直注（:113），不走 ctx.get 解析。
   async function registerDesktopWith(stubs = {}) {
+    // ADR-0043 T5：desktop 分臂走 desktopLadder 脚本（needsBuildApproval 形态回放）
     const { registerTools } = await import('../lib/tools.js')
+    const { createIntake, createLiveNetPort } = await import('../lib/core/intake.js')
+    const { recordingLadder, fakeManagerPort } = await import('./helpers/intake-fakes.mjs')
     const registered = []
     const ctx = { tools: { register: (t) => registered.push(t) }, inject: () => {} }
-    registerTools(ctx, { timeoutMs: 50 }, {
-      desktopInstall: stubs.install ?? (async () => ({ ok: false, needsBuildApproval: true, id: 'dsh-x', pkg: 'plug-a', spec: 'plug-a@1.2.3', pendingBuilds: ['plug-a@1.2.3'], message: '该插件需要执行构建脚本（plug-a@1.2.3）。确认后带同样的包名名单重试（approvedBuilds）；dsh-m 不做全量放行（ADR-0002 同语义）' })),
-      desktopUpgrade: stubs.upgrade ?? (async () => ({ ok: false, needsBuildApproval: true, id: 'dsh-x', pkg: 'plug-a', spec: 'plug-a@1.2.3', pendingBuilds: ['plug-a@1.2.3'], message: '该插件需要执行构建脚本（plug-a@1.2.3）。确认后带同样的包名名单重试（approvedBuilds）；dsh-m 不做全量放行（ADR-0002 同语义）' })),
-    }, { kind: 'desktop', name: 'desktop', dir: '/tmp/dsh-m-test-profile' })
+    const profile = { kind: 'desktop', name: 'desktop', dir: '/tmp/dsh-m-test-profile', source: 'host' }
+    const pendingShape = async (_req) => ({ ok: false, needsBuildApproval: true, id: 'dsh-x', pkg: 'plug-a', spec: 'plug-a@1.2.3', pendingBuilds: ['plug-a@1.2.3'], message: '该插件需要执行构建脚本（plug-a@1.2.3）。确认后带同样的包名名单重试（approvedBuilds）；dsh-m 不做全量放行（ADR-0002 同语义）' })
+    const intake = createIntake(
+      {
+        manager: fakeManagerPort().port,
+        net: createLiveNetPort(),
+        ladder: recordingLadder({ install: pendingShape, upgrade: pendingShape }).ladder,
+        desktopLadder: recordingLadder({ install: stubs.install ?? pendingShape, upgrade: stubs.upgrade ?? pendingShape }).ladder,
+      },
+      { profile, namespace: 'host', channel: 'host-tool', policy: 'host' },
+    )
+    registerTools(ctx, { timeoutMs: 50 }, {}, profile, intake)
     return registered
   }
 
@@ -263,7 +271,7 @@ describe('issue #41：desktop needsBuildApproval 未遂——诚实渲染 + appr
   it('⑦ 透传与零漂移：名单原样进 opts；不传/空数组 → opts 无该键（core :515 length>0 门同构）', async () => {
     const calls = []
     const registered = await registerDesktopWith({
-      upgrade: async (target, cfg, opts) => { calls.push(opts); return { ok: true, pkg: target, version: '9.9.9' } },
+      upgrade: async (req) => { calls.push(req); return { ok: true, pkg: req.pkg, version: '9.9.9' } },
     })
     const tool = registered.find((t) => t.name === 'dshm_upgrade')
     await tool.execute({ pkg: 'plug-a', approvedBuilds: ['plug-a@1.2.3'] })
@@ -279,20 +287,35 @@ describe('ADR-0034：web 执行能力门接线（install/upgrade/uninstall 三�
   const ondeviceCtx = { name: 'ondevice', dir: '/h/profiles/ondevice' }
 
   // 本 describe 自带夹具（不引用兄弟 describe 闭包——CODING-STANDARDS 纪律）
-  async function registerGateWith(profileContext, coreOverrides = {}) {
+  async function registerGateWith(profileContext, { ladderScripts = {}, desktopLadderScripts = {}, execGate } = {}) {
+    // ADR-0043 T5：门经 IntakeEnv.execGate 注入；写臂走梯脚本（overrides.routeWebMutation/写假件退役）
     const { registerTools } = await import('../lib/tools.js')
+    const { createIntake, createLiveNetPort } = await import('../lib/core/intake.js')
+    const { recordingLadder, fakeManagerPort } = await import('./helpers/intake-fakes.mjs')
     const registered = []
     const ctx = { tools: { register: (t) => registered.push(t) }, inject: () => {}, get: (n) => (n === 'profileContext' ? profileContext : undefined) }
-    registerTools(ctx, { timeoutMs: 50 }, { routeWebMutation: spawnRouteStub, ...coreOverrides })
+    const { resolveActiveProfile } = await import('../lib/core/active-profile.js')
+    const profile = resolveActiveProfile(ctx)
+    const intake = createIntake(
+      {
+        manager: fakeManagerPort().port,
+        net: createLiveNetPort(),
+        ladder: recordingLadder(ladderScripts).ladder,
+        desktopLadder: recordingLadder(desktopLadderScripts).ladder,
+        execGate: execGate ?? (async () => ({ route: 'spawn' })),
+      },
+      { profile, namespace: 'host', channel: 'host-tool', policy: 'host' },
+    )
+    registerTools(ctx, { timeoutMs: 50 }, {}, profile, intake)
     return registered
   }
 
   it('install delegate → desktopInstall 接管，installFromRegistry 未被调', async () => {
     const markers = { desktop: 0, web: 0 }
     const registered = await registerGateWith(ondeviceCtx, {
-      routeWebMutation: async () => ({ route: 'delegate', manager: { installBundle: async () => ({}) } }),
-      desktopInstall: async () => { markers.desktop += 1; return { ok: true, pkg: 'p', via: 'delegate-marker' } },
-      installFromRegistry: async () => { markers.web += 1; throw new Error('web 臂不应被调') },
+      execGate: async () => ({ route: 'delegate', manager: { installBundle: async () => ({}) } }),
+      desktopLadderScripts: { install: async () => { markers.desktop += 1; return { ok: true, pkg: 'p', via: 'delegate-marker' } } },
+      ladderScripts: { install: async () => { markers.web += 1; throw new Error('web 臂不应被调') } },
     })
     const tool = registered.find((t) => t.name === 'dshm_install')
     const out = await tool.execute({ id: 'pkg-a' })
@@ -304,9 +327,9 @@ describe('ADR-0034：web 执行能力门接线（install/upgrade/uninstall 三�
   it('uninstall delegate → desktopUninstall 接管，uninstallPlugin 未被调', async () => {
     const markers = { desktop: 0, web: 0 }
     const registered = await registerGateWith(ondeviceCtx, {
-      routeWebMutation: async () => ({ route: 'delegate', manager: { removeBundle: async () => ({}) } }),
-      desktopUninstall: async () => { markers.desktop += 1; return { pkg: 'pkg-u', via: 'delegate-marker' } },
-      uninstallPlugin: async () => { markers.web += 1; throw new Error('web 臂不应被调') },
+      execGate: async () => ({ route: 'delegate', manager: { removeBundle: async () => ({}) } }),
+      desktopLadderScripts: { uninstall: async () => { markers.desktop += 1; return { pkg: 'pkg-u', via: 'delegate-marker' } } },
+      ladderScripts: { uninstall: async () => { markers.web += 1; throw new Error('web 臂不应被调') } },
     })
     const tool = registered.find((t) => t.name === 'dshm_uninstall')
     const out = await tool.execute({ pkg: 'pkg-u' })
@@ -318,8 +341,8 @@ describe('ADR-0034：web 执行能力门接线（install/upgrade/uninstall 三�
   it('upgrade refuse → 结构化 DesktopOpsError 透出，upgradePlugin 未被调', async () => {
     let web = 0
     const registered = await registerGateWith(ondeviceCtx, {
-      routeWebMutation: async () => ({ route: 'refuse', error: new DesktopOpsError('no-exec-capability', '环境不可执行子进程（测试注入）') }),
-      upgradePlugin: async () => { web += 1; throw new Error('web 臂不应被调') },
+      execGate: async () => ({ route: 'refuse', error: new DesktopOpsError('no-exec-capability', '环境不可执行子进程（测试注入）') }),
+      ladderScripts: { upgrade: async () => { web += 1; throw new Error('web 臂不应被调') } },
     })
     const tool = registered.find((t) => t.name === 'dshm_upgrade')
     await assert.rejects(
@@ -329,11 +352,11 @@ describe('ADR-0034：web 执行能力门接线（install/upgrade/uninstall 三�
     assert.equal(web, 0)
   })
 
-  it('spawn 桩 → web 臂照常；routeWebMutation 收到 op 实参', async () => {
+  it('spawn 路由 → web 臂照常；execGate 收到 op 实参（T5）', async () => {
     const ops = []
     const registered = await registerGateWith(ondeviceCtx, {
-      routeWebMutation: async (deps) => { ops.push(deps.op); return { route: 'spawn' } },
-      installFromRegistry: async (id, _cfg, _opts, _deps) => ({ id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }),
+      execGate: async (deps) => { ops.push(deps.op); return { route: 'spawn' } },
+      ladderScripts: { install: async (req) => ({ id: req.id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }) },
     })
     const tool = registered.find((t) => t.name === 'dshm_install')
     await tool.execute({ id: 'pkg-a' })

@@ -2,6 +2,8 @@
  * Task 8：npm exact metadata、pnpm lock integrity 与失败回滚。
  * 运行：npm run build && node --test tests/npm-integrity.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, existsSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
@@ -302,7 +304,7 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
       writeMarkerPkg(profile, 'pkg-a', '1.2.3')
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
-    const res = await installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
     assert.equal(res.version, '1.2.3')
     assert.equal(res.needsRestart, true)
   })
@@ -314,7 +316,7 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
       writeMarkerPkg(profile, 'pkg-a', '1.2.3')
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
-    const res = await installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
     assert.equal(res.version, '1.2.3')
     assert.ok(res.healActions?.some((h) => h.code === 'RANGE_ANCHOR_ACCEPTED'), 'range 锚定放行记录在案')
     assert.ok(res.healActions.some((h) => h.note.includes('^1.2.3')), 'note 点名实际写入的 range')
@@ -331,10 +333,10 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
       writeMarkerPkg(profile, 'pkg-a', '1.2.3')
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
-    const res = await installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
     assert.equal(res.version, '1.2.3')
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } })),
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } })),
       txFailure({
         '版本漂移 fail closed': (r) => r.failure.code === 'DEP_VERSION_MISMATCH',
         '原文在案': (r) => r.failure.note.includes('1.2.4 与目标 1.2.3 不一致'),
@@ -356,7 +358,7 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         runnerOps: {
           add: wrapAdd(fakeAdd),
           frozenInstall: wrapInstall(async () => {
@@ -378,7 +380,7 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
   it('npm metadata 缺 integrity → 拒绝安装且不触碰 profile', async () => {
     let touched = false
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         npmLatest: async () => ({ version: '1.2.3' }),
         runnerOps: {
           add: wrapAdd(async () => {
@@ -399,7 +401,7 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         runnerOps: {
           add: wrapAdd(fakeAdd),
           frozenInstall: wrapInstall(async () => {
@@ -433,7 +435,7 @@ describe('installEntry：integrity fail-closed 与回滚', () => {
       writeMarkerPkg(profile, 'pkg-a', '1.0.5')
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
-    const res = await installFromRegistry('p', {}, { version: '1.0.5' }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
+    const res = await installFromRegistry('p', {}, { version: '1.0.5', scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } }))
     assert.equal(res.version, '1.0.5')
     _setWireFetchForTests(null)
   })

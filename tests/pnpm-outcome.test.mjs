@@ -105,6 +105,7 @@ function ladderOf(run, resolveBuilds, overrides = {}) {
   const decision = resolveBuilds ?? (() => ({ approvals: ['node-sass'], needsApproval: false, pendingBuilds: [] }))
   return makeAddViaLadder({
     runDshPlugin: run,
+    profile: overrides.profile ?? 'web',
     resolveBuilds: decision,
     govern: overrides.govern ?? (async () => ({ ok: true, changed: false })),
     register: overrides.register ?? (async () => ({ applied: false })),
@@ -372,7 +373,7 @@ describe('makeDshRunner.frozenInstall：生产进程树终止（F1-R/B）', () =
     try {
       const ac = new AbortController()
       const startedAt = Date.now()
-      const pending = makeDshRunner(profileDir).frozenInstall(ac.signal)
+      const pending = makeDshRunner(profileDir, 'aqua').frozenInstall(ac.signal)
       // round-2 P14 就绪门（评审开题）：原固定 start+150ms abort 隐含「子进程启动快于 150ms」
       // 前提——载荷下（探针模块图开销/双全量并发实录）grandchild 未及武装即 abort → 组空快
       // settle → 下界断言假红。改就绪门：ready 出现后 abort（组已武装，下界确定性成立）；

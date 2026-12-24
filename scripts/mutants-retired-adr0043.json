@@ -1,0 +1,83 @@
+{
+  "retired_by": "ADR-0043 T5 flip（2026-12-24）：六枚 profile 穿线变异的对象行随受理点塌缩删除——受理请求不再携带 scope（accept 自 binding 派生；测试注入 intake 时构造位不可达，变异不可红）。防线承接：tests/channel-profile-purity.test.mjs 反向锚 + registry-summary-profile-dropped + cli-registry-profile-dropped 两枚有效变异。逐条：host-api-install/upgrade-web-profile-dropped、tools-install/upgrade-web-profile-dropped、cli-install/upgrade-web-profile-dropped。",
+  "mutants": [
+    {
+      "id": "host-api-install-web-profile-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "scope: { profile, namespace: 'host' },\n            signal,\n            channel: 'panel',\n          })\n          payload = { ...outcome }",
+      "replacement": "signal,\n            channel: 'panel',\n          })\n          payload = { ...outcome }",
+      "suite": [
+        "tests/host-api-profile.test.mjs"
+      ],
+      "expect": "install / upgrade web 臂 opts 收 profile 名",
+      "build": true,
+      "why": "ADR-0043 T5：host-api install 受理请求摘除 scope 后受理点回退 web 段缓存——自定义名 profile 断网时误报「registry 中没有该条目」，接线用例必须红",
+      "retired": "ADR-0043 T5 flip：受理请求不再携带 scope 穿线行（accept 内部自 binding 派生；测试注入 intake 时构造位不可达）——变异对象消失，由 tests/channel-profile-purity.test.mjs 反向锚 + registry-summary-profile-dropped + cli-registry-profile-dropped 承接防线"
+    },
+    {
+      "id": "host-api-upgrade-web-profile-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "scope: { profile, namespace: 'host' },\n            signal,\n            channel: 'panel',\n          })\n          payload = { ...outcome }",
+      "replacement": "signal,\n            channel: 'panel',\n          })\n          payload = { ...outcome }",
+      "suite": [
+        "tests/host-api-profile.test.mjs"
+      ],
+      "expect": "install / upgrade web 臂 opts 收 profile 名",
+      "build": true,
+      "why": "ADR-0043 T5：host-api upgrade 受理请求摘除 scope 后 resolveUpgradeTarget 梯回退 web 段缓存，接线用例必须红",
+      "retired": "ADR-0043 T5 flip：受理请求不再携带 scope 穿线行（accept 内部自 binding 派生；测试注入 intake 时构造位不可达）——变异对象消失，由 tests/channel-profile-purity.test.mjs 反向锚 + registry-summary-profile-dropped + cli-registry-profile-dropped 承接防线"
+    },
+    {
+      "id": "tools-install-web-profile-dropped",
+      "file": "src/tools.ts",
+      "needle": "return cloneJson(await writeIntake.accept({\n          action: 'install',\n          cfg,\n          id,\n          ...(version !== undefined ? { version } : {}),\n          ...(force ? { forceIncompatible: true } : {}),",
+      "replacement": "return cloneJson(await writeIntake.accept({\n          action: 'install',\n          cfg,\n          id,",
+      "suite": [
+        "tests/tools-install.test.mjs"
+      ],
+      "expect": "dshm_install / dshm_upgrade web 分支 opts.scope 收 profile 名",
+      "build": true,
+      "why": "ADR-0043 T5：tools install 受理请求摘除 scope 后受理点回退 web 段缓存，接线用例必须红",
+      "retired": "ADR-0043 T5：tools install 受理请求摘除 scope 后受理点回退 web 段缓存，接线用例必须红；ADR-0043 T5 flip：tools 受理请求不再携带 scope（同上），防线由 purity 反向锚 + registry-summary-profile-dropped 承接"
+    },
+    {
+      "id": "tools-upgrade-web-profile-dropped",
+      "file": "src/tools.ts",
+      "needle": "return cloneJson(await writeIntake.accept({\n          action: 'upgrade',\n          cfg,\n          pkg: target,\n          ...(force ? { forceIncompatible: true } : {}),",
+      "replacement": "return cloneJson(await writeIntake.accept({\n          action: 'upgrade',\n          cfg,\n          pkg: target,",
+      "suite": [
+        "tests/tools-install.test.mjs"
+      ],
+      "expect": "dshm_install / dshm_upgrade web 分支 opts.scope 收 profile 名",
+      "build": true,
+      "why": "ADR-0043 T5：tools upgrade 受理请求摘除 scope 后 resolveUpgradeTarget 梯回退 web 段缓存，接线用例必须红",
+      "retired": "ADR-0043 T5：tools upgrade 受理请求摘除 scope 后 resolveUpgradeTarget 梯回退 web 段缓存，接线用例必须红；ADR-0043 T5 flip：tools 受理请求不再携带 scope（同上），防线由 purity 反向锚 + registry-summary-profile-dropped 承接"
+    },
+    {
+      "id": "cli-install-web-profile-dropped",
+      "file": "src/cli.ts",
+      "needle": "        res = await writeIntake.accept({\n          action: 'install',\n          cfg,\n          id,\n          ...(version !== undefined ? { version } : {}),\n          ...(flags.force === true ? { forceIncompatible: true } : {}),",
+      "replacement": "        res = await writeIntake.accept({\n          action: 'install',\n          cfg,\n          id,",
+      "suite": [
+        "tests/cli-custom-profile.test.mjs"
+      ],
+      "expect": "--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts.scope 收 aqua（T4 scope 单源）",
+      "build": true,
+      "why": "ADR-0043 T5：cli install 受理请求摘除 scope 后受理点回退 web 段缓存，接线用例必须红",
+      "retired": "ADR-0043 T5 flip：受理请求不再携带 scope 穿线行（accept 内部自 binding 派生；测试注入 intake 时构造位不可达）——变异对象消失，由 tests/channel-profile-purity.test.mjs 反向锚 + registry-summary-profile-dropped + cli-registry-profile-dropped 承接防线"
+    },
+    {
+      "id": "cli-upgrade-web-profile-dropped",
+      "file": "src/cli.ts",
+      "needle": "        res = await writeIntake.accept({\n          action: 'upgrade',\n          cfg,\n          pkg: target,\n          ...(flags.force === true ? { forceIncompatible: true } : {}),",
+      "replacement": "        res = await writeIntake.accept({\n          action: 'upgrade',\n          cfg,\n          pkg: target,",
+      "suite": [
+        "tests/cli-custom-profile.test.mjs"
+      ],
+      "expect": "--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts.scope 收 aqua（T4 scope 单源）",
+      "build": true,
+      "why": "ADR-0043 T5：cli upgrade 受理请求摘除 scope 后 resolveUpgradeTarget 梯回退 web 段缓存，接线用例必须红",
+      "retired": "ADR-0043 T5 flip：受理请求不再携带 scope 穿线行（accept 内部自 binding 派生；测试注入 intake 时构造位不可达）——变异对象消失，由 tests/channel-profile-purity.test.mjs 反向锚 + registry-summary-profile-dropped + cli-registry-profile-dropped 承接防线"
+    }
+  ]
+}

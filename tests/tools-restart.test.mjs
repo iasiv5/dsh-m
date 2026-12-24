@@ -13,10 +13,12 @@ import { join } from 'node:path'
 const BASELINE_TEXT = 'Restart of DSH web requested (via helper). DSH Web reconnects in the background after the service comes back. Reply to the user with at most one short sentence.'
 
 async function registerRestartWith(behavior) {
+  // ADR-0043 T5：restart 工具的能力表判定经 intake.assertAllowed（本夹具传最小桩——restart 仅能力表、零梯调用）
   const { registerTools } = await import('../lib/tools.js')
   const registered = []
   const ctx = { tools: { register: (t) => registered.push(t) }, inject: () => {} }
-  registerTools(ctx, { timeoutMs: 50 }, { restart: behavior })
+  const intake = { scope: { profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host' }, assertAllowed: () => {}, accept: async () => { throw new Error('restart 夹具不应受理') } }
+  registerTools(ctx, { timeoutMs: 50 }, { restart: behavior }, undefined, intake)
   return registered.find((t) => t.name === 'dshm_restart')
 }
 

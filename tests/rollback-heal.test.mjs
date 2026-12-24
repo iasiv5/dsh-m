@@ -6,6 +6,8 @@
  * 另覆盖：B1 成功路径 manifest 顶层键找回、B2 no-frozen 重建降级、人工修复兜底保留。
  * 运行：npm run build && node --test tests/rollback-heal.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
@@ -159,7 +161,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } })),
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd) } })),
       txFailure({
         '回滚完成 rolled-back': (r) => r.status === 'rolled-back',
         'integrity 校验失败': (r) => r.failure.code === 'LOCK_INTEGRITY_MISMATCH',
@@ -188,7 +190,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
     }
     const fakeAdd = async () => { throw new Error(NO_MATCHING) }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd), frozenInstall: wrapInstall(restoreInstall) } })),
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd), frozenInstall: wrapInstall(restoreInstall) } })),
       txFailure({
         '安装失败（rolled-back）': (r) => r.status === 'rolled-back',
         'B3 重试耗尽': (r) => r.failure.code === 'ADD_RETRY_EXHAUSTED',
@@ -211,7 +213,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
     }
     const fakeAdd = async () => { throw new Error(NO_MATCHING) }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         runnerOps: {
           add: wrapAdd(fakeAdd),
           frozenInstall: wrapInstall(async () => { throw new Error(CONFIG_MISMATCH) }),
@@ -235,7 +237,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
     const rebuildInstall = async () => { rebuildCalls += 1 }
     const fakeAdd = async () => { throw new Error(NO_MATCHING) }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         runnerOps: {
           add: wrapAdd(fakeAdd),
           frozenInstall: wrapInstall(async () => { throw new Error('命令失败 (exit 1): ERR_PNPM_OUTDATED_LOCKFILE Cannot install with "frozen-lockfile" because pnpm-lock.yaml is not up to date with <ROOT>/package.json') }),
@@ -256,7 +258,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
     writeFileSync(lockPath(), lockFile({ pkg: 'existing', version: '1.0.0', integrity: sha512('old') }))
     const fakeAdd = async () => { throw new Error(NO_MATCHING) }
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         runnerOps: {
           add: wrapAdd(fakeAdd),
           frozenInstall: wrapInstall(async () => { throw new Error(CONFIG_MISMATCH) }),
@@ -288,7 +290,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
       writeGuardMarker(profile, 'pkg-a', '1.2.3')
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
-    const res = await installFromRegistry('p', {}, {}, baseDeps({
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
       runnerOps: {
         add: wrapAdd(fakeAdd),
         frozenInstall: wrapInstall(async () => { restoreInstallCalls += 1 }),
@@ -319,7 +321,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
     }
     let restoreInstallCalls = 0
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, baseDeps({
+      () => installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({
         runnerOps: {
           add: wrapAdd(fakeAdd),
           frozenInstall: wrapInstall(async () => { restoreInstallCalls += 1 }),
@@ -355,7 +357,7 @@ describe('rollback-heal：升级失败回滚与 frozen 自愈', () => {
       writeGuardMarker(profile, 'pkg-a', '1.2.3')
       return { output: 'ok', buildApprovals: [], fallbackAllBuilds: false }
     }
-    const res = await installFromRegistry('p', {}, {}, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd), frozenInstall: wrapInstall(restoreInstall) } }))
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, baseDeps({ runnerOps: { add: wrapAdd(fakeAdd), frozenInstall: wrapInstall(restoreInstall) } }))
     assert.equal(res.version, '1.2.3', '安装本身不受影响')
     assert.equal(verifyCalls, 1, '找回键后执行了一次 frozen 复验')
     assert.ok(res.healActions?.length > 0, '自愈动作非空（[dsh-m 自愈] 结构源）')

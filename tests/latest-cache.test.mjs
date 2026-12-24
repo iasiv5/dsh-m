@@ -53,7 +53,7 @@ describe('latest-cache 纯内存（ADR-0006）', () => {
 
   it('不落盘：写入后 latest/<ns>.json 不存在（磁盘信封已退役）', async () => {
     writeLatestCache(latestCacheKey('host', '', { source: 'npm', id: 'a', npm: 'a' }), { version: '1.2.3' })
-    await ensureLatestCacheSwept({ namespace: 'host' })
+    await ensureLatestCacheSwept({ namespace: 'host', profile: 'web' })
     assert.equal(existsSync(join(cacheRoot, 'latest', 'host.json')), false)
   })
 
@@ -63,11 +63,11 @@ describe('latest-cache 纯内存（ADR-0006）', () => {
     const cliFile = join(cacheRoot, 'latest', 'cli.json')
     writeFileSync(hostFile, '{"version":1,"namespace":"host","entries":{}}')
     writeFileSync(cliFile, '{"version":1,"namespace":"cli","entries":{}}')
-    await ensureLatestCacheSwept({ namespace: 'host' })
+    await ensureLatestCacheSwept({ namespace: 'host', profile: 'web' })
     assert.equal(existsSync(hostFile), false, '遗留 host 信封被清扫')
     assert.equal(existsSync(cliFile), true, 'cli 信封不受 host 清扫影响')
     writeFileSync(hostFile, '{}')                       // 清扫后重建
-    await ensureLatestCacheSwept({ namespace: 'host' }) // 记忆化：不再扫
+    await ensureLatestCacheSwept({ namespace: 'host', profile: 'web' }) // 记忆化：不再扫
     assert.equal(existsSync(hostFile), true, '每 (namespace,profile) 只清扫一次')
   })
 })

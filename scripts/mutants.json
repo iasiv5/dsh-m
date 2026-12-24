@@ -1,92 +1,37 @@
 {
-  "_doc": "单点变异清单（scripts/mutate.mjs 读取）。每项：needle 在 file 中须恰好出现一次；replacement 替换之；suite 为 node --test 参数；build=true 时变异后先 npm run build。expect 为「预期变红的用例标题子串」——只有它变红才算杀死（否则判 killed-unrelated：被无关失败误杀，守卫实际缺失）。新增守卫时在此登记对应变异，使守卫的判别力可复跑。",
   "mutants": [
     {
       "id": "restart-failed-toast-kind-regressed",
       "file": "src/client/main.jsx",
       "needle": "{ kind: \"err\", text: lookup(\"restart.done.failed\"",
       "replacement": "{ kind: \"error\", text: lookup(\"restart.done.failed\"",
-      "suite": ["tests/client-restart-wait.test.mjs"],
+      "suite": [
+        "tests/client-restart-wait.test.mjs"
+      ],
       "expect": "重启失败终态",
       "build": false,
       "why": "重启失败 toast 用词修复：失败臂回退 kind \"error\" 后渲染与超时判断均不识别——失败提示降级为中性横幅 6 秒消失，源锚用例必须红"
     },
     {
-      "id": "host-api-install-web-profile-dropped",
-      "file": "src/core/host-api.ts",
-      "needle": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段\n            profile: profile.name,",
-      "replacement": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段",
-      "suite": ["tests/host-api-profile.test.mjs"],
-      "expect": "web 臂 opts 收 profile 名",
-      "build": true,
-      "why": "web 梯 profile 漏传修复：host-api install web 臂摘除 opts.profile 后回退 web 段缓存——自定义名 profile 断网时误报「registry 中没有该条目」，接线用例必须红"
-    },
-    {
-      "id": "host-api-upgrade-web-profile-dropped",
-      "file": "src/core/host-api.ts",
-      "needle": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段\n            profile: profile.name,",
-      "replacement": "namespace: 'host',\n            // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段",
-      "suite": ["tests/host-api-profile.test.mjs"],
-      "expect": "web 臂 opts 收 profile 名",
-      "build": true,
-      "why": "web 梯 profile 漏传修复：host-api upgrade web 臂摘除 opts.profile 后 resolveUpgradeTarget 梯回退 web 段缓存，接线用例必须红"
-    },
-    {
-      "id": "tools-install-web-profile-dropped",
-      "file": "src/tools.ts",
-      "needle": "{ version, forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool'",
-      "replacement": "{ version, forceIncompatible: force, namespace: 'host', channel: 'host-tool'",
-      "suite": ["tests/tools-install.test.mjs"],
-      "expect": "web 分支 opts 收 profile 名",
-      "build": true,
-      "why": "web 梯 profile 漏传修复：dshm_install web 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
-    },
-    {
-      "id": "tools-upgrade-web-profile-dropped",
-      "file": "src/tools.ts",
-      "needle": "m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool'",
-      "replacement": "m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', channel: 'host-tool'",
-      "suite": ["tests/tools-install.test.mjs"],
-      "expect": "web 分支 opts 收 profile 名",
-      "build": true,
-      "why": "web 梯 profile 漏传修复：dshm_upgrade web 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
-    },
-    {
-      "id": "cli-install-web-profile-dropped",
-      "file": "src/cli.ts",
-      "needle": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段\n          profile: cliProfileName,",
-      "replacement": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段",
-      "suite": ["tests/cli-custom-profile.test.mjs"],
-      "expect": "installFromRegistry/upgradePlugin opts 收 profile 名",
-      "build": true,
-      "why": "web 梯 profile 漏传修复：CLI install 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
-    },
-    {
-      "id": "cli-upgrade-web-profile-dropped",
-      "file": "src/cli.ts",
-      "needle": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段\n          profile: cliProfileName,",
-      "replacement": "channel: 'cli',\n          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段",
-      "suite": ["tests/cli-custom-profile.test.mjs"],
-      "expect": "installFromRegistry/upgradePlugin opts 收 profile 名",
-      "build": true,
-      "why": "web 梯 profile 漏传修复：CLI upgrade 臂摘除 opts.profile 后回退 web 段缓存，接线用例必须红"
-    },
-    {
       "id": "cli-registry-profile-dropped",
       "file": "src/cli.ts",
-      "needle": "force: flags.force === true, profile: cliProfileName })",
-      "replacement": "force: flags.force === true })",
-      "suite": ["tests/cli-custom-profile.test.mjs"],
+      "needle": "d.loadRegistry(cfg, { scope: cliScope, force: flags.force === true })",
+      "replacement": "d.loadRegistry(cfg, { scope: { profile: { name: 'web', kind: 'web', dir: cliScope.profile.dir, source: 'fallback' }, namespace: 'cli' }, force: flags.force === true })",
+      "suite": [
+        "tests/cli-custom-profile.test.mjs"
+      ],
       "expect": "loadRegistry opts.profile === 'aqua'",
       "build": true,
-      "why": "web 梯 profile 漏传修复：dshm registry 读侧摘除 profile 后 --profile <名> 恒读 web 段缓存，读侧用例必须红"
+      "why": "ADR-0043 T5：dshm registry 的 scope 被伪造成 web 段后回退 web 缓存（--profile aqua 读侧不再落 web 段的回归锚；「摘除」在 TS 必填下即编译红，变异取可运行的伪装形态）"
     },
     {
       "id": "peer-not-forwarded",
       "file": "src/host.ts",
       "needle": "void handleApi(req, res, peer)",
       "replacement": "void handleApi(req, res)",
-      "suite": ["tests/host-wiring.test.mjs"],
+      "suite": [
+        "tests/host-wiring.test.mjs"
+      ],
       "expect": "准入 peer 被转发",
       "build": true,
       "why": "S-1：/dshm 的准入 peer 未转发给调度器，alpha 线面板整体 403"
@@ -96,7 +41,9 @@
       "file": "src/core/host-api.ts",
       "needle": "if (peer !== null && typeof peer === 'object') return undefined",
       "replacement": "return undefined",
-      "suite": ["tests/host-api.test.mjs"],
+      "suite": [
+        "tests/host-api.test.mjs"
+      ],
       "expect": "假值 peer",
       "build": true,
       "why": "准入分支不再校验 peer 形态，假值 peer 变为放行（fail-closed 失效）"
@@ -106,7 +53,9 @@
       "file": "src/client/market-state.js",
       "needle": "return errorCode === 'TRUST_REJECTED'",
       "replacement": "return errorCode === 'TRUST_DELEGATION_UNAVAILABLE'",
-      "suite": ["tests/issue86-trust-triage.test.mjs"],
+      "suite": [
+        "tests/issue86-trust-triage.test.mjs"
+      ],
       "expect": "真拒绝码判 rejected",
       "build": false,
       "why": "#104 Batch 1a：信任分流改判 errorCode 后，判据被改错（两码互换）会把真拒绝引到「修宿主版本」指引——issue86 判据矩阵（互斥断言）必须变红"
@@ -116,7 +65,9 @@
       "file": "scripts/release.mjs",
       "needle": "execSync('npm test', { cwd: root, stdio: 'inherit' })",
       "replacement": "void 0",
-      "suite": ["tests/release-gate-order.test.mjs"],
+      "suite": [
+        "tests/release-gate-order.test.mjs"
+      ],
       "expect": "恰好出现一次",
       "build": false,
       "why": "retro 第 1 项：发版前全量门禁被删除，顺序锚必须变红"
@@ -126,7 +77,11 @@
       "file": "src/client/main.jsx",
       "needle": "h(PanelBoundary, { onError: () => setOpen(false) }, h(MarketPanel, { onClose: () => setOpen(false) }))",
       "replacement": "h(MarketPanel, { onClose: () => setOpen(false) })",
-      "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "suite": [
+        "--test-name-pattern",
+        "渲染冒烟|SSR",
+        "tests/client-render-smoke.test.mjs"
+      ],
       "expect": "面板故障隔离与告警守卫",
       "build": false,
       "why": "B1：面板未被错误边界包裹，渲染崩溃将穿透宿主（独立复核 B-2 的前身）"
@@ -136,7 +91,11 @@
       "file": "src/client/main.jsx",
       "needle": "if (typeof this.props.onError === \"function\") this.props.onError();",
       "replacement": "void 0;",
-      "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "suite": [
+        "--test-name-pattern",
+        "渲染冒烟|SSR",
+        "tests/client-render-smoke.test.mjs"
+      ],
       "expect": "面板故障隔离与告警守卫",
       "build": false,
       "why": "B-2：崩溃后边界不再关闭面板（入口与宿主虽存活，面板会停留在崩溃状态）"
@@ -146,7 +105,11 @@
       "file": "src/client/main.jsx",
       "needle": "if (!hasPortal && !portalWarned) {",
       "replacement": "if (!hasPortal) {",
-      "suite": ["--test-name-pattern", "渲染冒烟|SSR", "tests/client-render-smoke.test.mjs"],
+      "suite": [
+        "--test-name-pattern",
+        "渲染冒烟|SSR",
+        "tests/client-render-smoke.test.mjs"
+      ],
       "expect": "面板故障隔离与告警守卫",
       "build": false,
       "why": "S-3：createPortal 缺席告警不再只发一次（每次渲染都刷屏）"
@@ -156,7 +119,9 @@
       "file": "src/client/hooks.js",
       "needle": "!/^[<{[]/.test(raw.trimStart()) && raw.trim().length <= 200;",
       "replacement": "true && raw.trim().length <= 200;",
-      "suite": ["tests/hooks-api.test.mjs"],
+      "suite": [
+        "tests/hooks-api.test.mjs"
+      ],
       "expect": "无 Content-Type 的 JSON 形态畸形正文",
       "build": false,
       "why": "S-d：无 Content-Type 的 JSON 形态畸形正文被当作框架原文外露"
@@ -166,7 +131,9 @@
       "file": "AGENTS.md",
       "needle": "`npm test` = `npm run lint && node scripts/check-client-imports.mjs && node --import ./tests/helpers/offline-guard.mjs --test tests/*.test.mjs`",
       "replacement": "`npm test` = `node --test tests/*.test.mjs`",
-      "suite": ["tests/doc-script-consistency.test.mjs"],
+      "suite": [
+        "tests/doc-script-consistency.test.mjs"
+      ],
       "expect": "AGENTS 声明 npm test",
       "build": false,
       "why": "retro 第 5 项：文档声明的 npm test 与 package.json 漂移，守卫必须变红"
@@ -176,7 +143,9 @@
       "file": "scripts/changelog-claims.mjs",
       "needle": "if (files.length > 0) {",
       "replacement": "if (false) {",
-      "suite": ["tests/changelog-claims.test.mjs"],
+      "suite": [
+        "tests/changelog-claims.test.mjs"
+      ],
       "expect": "祖先且之后运行时代码已变",
       "build": false,
       "why": "retro 第 2 项：实测条目之后运行时代码已变仍判通过（守卫失效）"
@@ -186,7 +155,9 @@
       "file": "src/core/packument.ts",
       "needle": "flight.promise.catch(() => {})",
       "replacement": "",
-      "suite": ["tests/packument.test.mjs"],
+      "suite": [
+        "tests/packument.test.mjs"
+      ],
       "expect": "不得成为 unhandledRejection",
       "build": true,
       "why": "#87 主修守卫：移除 flight 链落地即挂的 noop 拒绝观察者后，零观察者拓扑（signal/ctrl 预中止调用者经 raceWaiter 早退、未挂 p.then 即离开；或全部等待方离开后 ctrl.abort 命中活 wire）下 flight 终止拒绝泄漏为 unhandledRejection——宿主 fail-loud（installFailLoud）策略下整进程退出，#87-① 红驱动"
@@ -196,7 +167,9 @@
       "file": "src/core/packument.ts",
       "needle": "flight.promise.catch(() => {})",
       "replacement": "flight.promise = flight.promise.catch(() => undefined as unknown as NpmLatest)",
-      "suite": ["tests/packument.test.mjs"],
+      "suite": [
+        "tests/packument.test.mjs"
+      ],
       "expect": "不得弱化为 resolve(undefined)",
       "build": true,
       "why": "#87：把 noop 观察者写成链内桥（朴素 .catch(() => undefined) 直写 build-broke——赋回 Promise<NpmLatest> 字段 TS2322，类型层即不容；本变异为类型自洽的等价运行时形态）会将 waiter 可见的原始 rejection 弱化为 resolve 假值，probeLatest 处将变 TypeError——#87-② 反回归锚钉死不许"
@@ -206,7 +179,9 @@
       "file": "src/core/packument.ts",
       "needle": "(err) => settle(() => reject(err)),",
       "replacement": "",
-      "suite": ["tests/packument.test.mjs"],
+      "suite": [
+        "tests/packument.test.mjs"
+      ],
       "expect": "不得弱化为 resolve(undefined)",
       "build": true,
       "why": "#87：raceWaiter 的 p.then 丢 onErr 臂后，flight 失败时该派生 promise 自身成为新的无人观测拒绝（unhandledRejection），且 waiter 不再按原始错误结算——由 #87-② 捕获（该拓扑内 p.then 已附着；预中止早退拓扑不经 p.then，#87-① 那侧由 flight-noop-observer-removed 守卫）"
@@ -216,7 +191,9 @@
       "file": "src/core/packument.ts",
       "needle": "        onSelfAbort()\n        return",
       "replacement": "        onCtrlAbort()\n        return",
-      "suite": ["tests/packument.test.mjs"],
+      "suite": [
+        "tests/packument.test.mjs"
+      ],
       "expect": "以自身原因立即被拒",
       "build": true,
       "why": "#87：signal 预中止的早退分支改用 ctrl 臂结算后，早退方拿到 flight 错误而非自身中止原因（早退语义漂移），#87-③ 钉死不许"
@@ -226,7 +203,9 @@
       "file": "src/host.ts",
       "needle": "c.effect(registerRoute, 'dshm: /dshm route')",
       "replacement": "registerRoute()",
-      "suite": ["tests/host-wiring.test.mjs"],
+      "suite": [
+        "tests/host-wiring.test.mjs"
+      ],
       "expect": "停用撤 /dshm，再启用不撞重复",
       "build": true,
       "why": "#93：/dshm 路由的裸 disposer 未挂 inject 子 fiber——停用后旧实例照常应答，再启用撞 duplicate exact route（throw 落子 fiber，父 fiber 不报）"
@@ -236,7 +215,9 @@
       "file": "src/host.ts",
       "needle": "ctx.logger?.error?.('dsh-m: /dshm 路由注册失败（路径已被其他插件占用或 webServer 异常），市场面板将由他人应答或不可用：%s', err)",
       "replacement": "void err",
-      "suite": ["tests/host-wiring.test.mjs"],
+      "suite": [
+        "tests/host-wiring.test.mjs"
+      ],
       "expect": "路由注册失败不再静默",
       "build": true,
       "why": "#93 无头复现盲点：duplicate 的 throw 落在 inject 子 fiber，宿主默认日志零行、只有 GUI 插件管理器能看见 FAILED；注册点不记日志即静默失败"
@@ -246,7 +227,9 @@
       "file": "scripts/changelog-claims.mjs",
       "needle": "const MARKER_RE = /^- \\*\\*(实测|Verification)(\\s*[（(][^（）()]*[）)])?\\*\\*/",
       "replacement": "const MARKER_RE = /^- \\*\\*(实测|Verification)\\*\\*/",
-      "suite": ["tests/changelog-claims.test.mjs"],
+      "suite": [
+        "tests/changelog-claims.test.mjs"
+      ],
       "expect": "带括注的实测标签也识别",
       "build": false,
       "why": "#93 发版轮实录：标签写成 **实测（issue #93）** 时旧正则不匹配，门禁显示「无实测条目——跳过」，sha 绑定静默免检"
@@ -256,7 +239,9 @@
       "file": "scripts/changelog-claims.mjs",
       "needle": "throw new Error(`实测条目标记不规范（顶条第 ${i + 1} 行）：须为「- **实测**」或「- **实测（说明）**」——形似实测的标记不再静默跳过（issue #93 实录）`)",
       "replacement": "return",
-      "suite": ["tests/changelog-claims.test.mjs"],
+      "suite": [
+        "tests/changelog-claims.test.mjs"
+      ],
       "expect": "形似实测但不规范的标记不再静默跳过",
       "build": false,
       "why": "形似实测的不规范标记（如 **实测数据**）若静默跳过，sha 门对它永不执行（永真判据）；须响并指出顶条行号"
@@ -266,7 +251,9 @@
       "file": "scripts/release-range-coverage.mjs",
       "needle": "|修复|新增|重构|性能)[:(：]/",
       "replacement": ")[:(]/",
-      "suite": ["tests/release-range-coverage.test.mjs"],
+      "suite": [
+        "tests/release-range-coverage.test.mjs"
+      ],
       "expect": "中文前缀的行为提交计入覆盖",
       "build": false,
       "why": "#93 发版轮实录：仓库修复提交用中文前缀「修复：」，旧正则不认——两笔修复提交连 unverifiable 都不入，区间覆盖门只认了 2 笔"
@@ -276,7 +263,9 @@
       "file": "src/core/doctor.ts",
       "needle": "links.push({ linkPath: join(nmDir, ent.name), fullName: ent.name })",
       "replacement": "// farm-ignores-unscoped: unscoped links dropped",
-      "suite": ["tests/doctor.test.mjs"],
+      "suite": [
+        "tests/doctor.test.mjs"
+      ],
       "expect": "全作用域扩面",
       "build": true,
       "why": "农场扫描退回 @deepseek-ai 单 scope——第三方传递依赖层悬空再次隐形（know-how 060 §13 rc.2 轮实录 195 条）"
@@ -286,7 +275,9 @@
       "file": "src/client/locale-state.js",
       "needle": "return LOCALES.includes(primary) ? primary : \"en\";",
       "replacement": "return LOCALES.includes(primary) ? primary : \"zh\";",
-      "suite": ["tests/client-locale-state.test.mjs"],
+      "suite": [
+        "tests/client-locale-state.test.mjs"
+      ],
       "expect": "推断不出取英文",
       "build": false,
       "why": "ADR-0041 / issue #103：未命中语言回退中文而非英文"
@@ -296,7 +287,9 @@
       "file": "src/client/locale-state.js",
       "needle": "if (host && typeof host.getSnapshot === \"function\") {",
       "replacement": "if (false) {",
-      "suite": ["tests/client-locale-state.test.mjs"],
+      "suite": [
+        "tests/client-locale-state.test.mjs"
+      ],
       "expect": "宿主语言优先",
       "build": false,
       "why": "ADR-0041：忽略已挂接的宿主语言服务"
@@ -306,7 +299,9 @@
       "file": "src/client/i18n.js",
       "needle": "return interpolate(dict[key] ?? dicts.en[key] ?? key, params);",
       "replacement": "return interpolate(dict[key] ?? key, params);",
-      "suite": ["tests/client-locale-state.test.mjs"],
+      "suite": [
+        "tests/client-locale-state.test.mjs"
+      ],
       "expect": "回退链",
       "build": false,
       "why": "ADR-0041：回退链丢掉英文兜底"
@@ -316,7 +311,9 @@
       "file": "src/client/i18n.js",
       "needle": "return currentLocale() === \"zh\" ? \"zh\" : \"en\";",
       "replacement": "return \"en\";",
-      "suite": ["tests/client-locale-state.test.mjs"],
+      "suite": [
+        "tests/client-locale-state.test.mjs"
+      ],
       "expect": "界面语言为中文取中文内容",
       "build": false,
       "why": "ADR-0041：中文界面下内容语言误落英文"
@@ -326,7 +323,9 @@
       "file": "src/client/i18n.js",
       "needle": "return translateWith(DICTS, currentLocale(), key, params);",
       "replacement": "return translateWith(DICTS, \"en\", key, params);",
-      "suite": ["tests/client-locale-state.test.mjs"],
+      "suite": [
+        "tests/client-locale-state.test.mjs"
+      ],
       "expect": "每语 lookup 取到本语词典值",
       "build": false,
       "why": "ADR-0041：lookup 写死英文不跟随当前语种"
@@ -336,7 +335,9 @@
       "file": "src/client/main.jsx",
       "needle": "c.effect(() => attachHostLocale(c.locale), \"dshm-locale-handle\");",
       "replacement": "void 0;",
-      "suite": ["tests/client-locale-wiring.test.mjs"],
+      "suite": [
+        "tests/client-locale-wiring.test.mjs"
+      ],
       "expect": "挂接句柄",
       "build": false,
       "why": "ADR-0041：面板不再挂接宿主语言服务句柄"
@@ -346,7 +347,9 @@
       "file": "src/client/main.jsx",
       "needle": "return c.locale.register(\"dshm\", DICTS);",
       "replacement": "return c.locale.register(\"dshm\", { zh: DICTS.zh, en: DICTS.en });",
-      "suite": ["tests/client-locale-wiring.test.mjs"],
+      "suite": [
+        "tests/client-locale-wiring.test.mjs"
+      ],
       "expect": "注册八语词典",
       "build": false,
       "why": "ADR-0041：宿主侧只注册中英两语"
@@ -356,7 +359,9 @@
       "file": "src/client/main.jsx",
       "needle": "useLocaleRevision();",
       "replacement": "void 0;",
-      "suite": ["tests/client-locale-wiring.test.mjs"],
+      "suite": [
+        "tests/client-locale-wiring.test.mjs"
+      ],
       "expect": "面板根订阅语言修订号",
       "build": false,
       "why": "ADR-0041：面板根不再订阅语言修订号，切语言不实时重渲染"
@@ -366,7 +371,9 @@
       "file": "tests/helpers/scan-cjk.mjs",
       "needle": "const HAN = /\\p{Script=Han}/u",
       "replacement": "const HAN = /\\p{Script=Han}(?!x)x/u",
-      "suite": ["tests/client-hardcoded-cjk.test.mjs"],
+      "suite": [
+        "tests/client-hardcoded-cjk.test.mjs"
+      ],
       "expect": "扫描器红队自证",
       "build": false,
       "why": "ADR-0041：汉字字面量扫描器正则失效"
@@ -376,7 +383,9 @@
       "file": "src/client/dicts/ja.js",
       "needle": "\"market.title\": \"プラグインマーケット\",",
       "replacement": "\"market.title\": \"プラグインマーケット\", \"zz.probe\": \"x\",",
-      "suite": ["tests/client-i18n.test.mjs"],
+      "suite": [
+        "tests/client-i18n.test.mjs"
+      ],
       "expect": "八语键集逐键相等",
       "build": false,
       "why": "ADR-0041：日语词典多出未同步键"
@@ -386,7 +395,9 @@
       "file": "src/client/dicts/ru.js",
       "needle": "\"modal.daysAgo\": \"{n} дн. назад\",",
       "replacement": "\"modal.daysAgo\": \"{m} дн. назад\",",
-      "suite": ["tests/client-i18n.test.mjs"],
+      "suite": [
+        "tests/client-i18n.test.mjs"
+      ],
       "expect": "每键占位符集合八语一致",
       "build": false,
       "why": "ADR-0041：俄语词典占位符名漂移"
@@ -396,7 +407,9 @@
       "file": "src/client/dicts/en.js",
       "needle": "\"tab.installed\": \"Installed\",",
       "replacement": "\"tab.installed\": \"已装\",",
-      "suite": ["tests/client-i18n.test.mjs"],
+      "suite": [
+        "tests/client-i18n.test.mjs"
+      ],
       "expect": "非中文词典零汉字",
       "build": false,
       "why": "ADR-0041：英文词典漏翻汉字"
@@ -406,142 +419,144 @@
       "file": "src/core/host-api.ts",
       "needle": ": (err.status === 400 || err.status === 405) ? 'API_INVALID_PARAM' : undefined",
       "replacement": ": undefined",
-      "suite": ["tests/host-api.test.mjs"],
+      "suite": [
+        "tests/host-api.test.mjs"
+      ],
       "expect": "405 只接受 POST",
       "build": true,
-    "why": "#104 Batch 1b（ADR-0042 边缘②）：无码 ApiProtocolError 的 400/405 → API_INVALID_PARAM 派生被删后，缺席改判为在场的断言必须变红"
-  },
-  {
-    "id": "tx-failure-code-derivation-dropped",
-    "file": "src/core/host-api.ts",
-    "needle": "r.failure.code ? `TX_${r.failure.code}` : 'TX_FAILED'",
-    "replacement": "'TX_FAILED'",
-    "suite": [
-      "tests/host-api.test.mjs"
-    ],
-    "expect": "rolled-back（LOCK_INTEGRITY_MISMATCH）",
-    "build": true,
-    "why": "#104 Batch 2（ADR-0042 决策 4）：DomainFailure failure.code 随行派生 TX_<code> 被删后，rolled-back 用例的 TX_LOCK_INTEGRITY_MISMATCH 断言必须变红（expect 钉 it 标题，d4ec135 教训）"
-  },
-  {
-    "id": "registry-config-default-code-dropped",
-    "file": "src/core/host-api.ts",
-    "needle": "errorCode: err.errorCode ?? 'REGISTRY_CONFIG_INVALID'",
-    "replacement": "errorCode: err.errorCode",
-    "suite": [
-      "tests/host-api.test.mjs"
-    ],
-    "expect": "无效返回 422 + errors",
-    "build": true,
-    "why": "#104 Batch 2（ADR-0042 决策 3）：装载失败型 422 的 REGISTRY_CONFIG_INVALID 缺省兜底被删后，兜底断言必须变红（expect 钉 it 标题）"
-  },
-  {
-    "id": "internal-error-fallback-dropped",
-    "file": "src/core/host-api.ts",
-    "needle": "errorCode: 'INTERNAL_ERROR', failureClass: 'target'",
-    "replacement": "errorCode: undefined, failureClass: 'target'",
-    "suite": [
-      "tests/host-api.test.mjs"
-    ],
-    "expect": "未预期异常 → 500 兜底 errorCode INTERNAL_ERROR",
-    "build": true,
-    "why": "#104 Batch 2（ADR-0042 决策 2）：默认 500 臂 INTERNAL_ERROR 泛码兜底被删后（undefined 经 JSON 序列化不发键），未知异常码兜底断言必须变红（expect 钉 it 标题）"
-  },
-  {
-    "id": "doctor-finding-code-dropped",
-    "file": "src/core/doctor.ts",
-    "needle": "code: 'DOCTOR_FARM_LINK_DANGLING',",
-    "replacement": "",
-    "suite": [
-      "tests/doctor.test.mjs"
-    ],
-    "expect": "悬空 → error finding",
-    "build": true,
-    "why": "#104 Batch 2（ADR-0042 决策 6）：doctor finding 结构化码被删后，悬空用例的码在场断言必须变红（expect 钉 it 标题，d4ec135 教训）"
-  },
-  {
-    "id": "registry-summary-profile-dropped",
-    "file": "src/core/host-api.ts",
-    "needle": "deadlineAt: Date.now() + 3_000,\n            namespace: 'host',\n            profile: profile.name,",
-    "replacement": "deadlineAt: Date.now() + 3_000,\n            namespace: 'host',",
-    "suite": [
-      "tests/host-api-profile.test.mjs"
-    ],
-    "expect": "registry 社区摘要收 active profile 名",
-    "build": true,
-    "why": "issue #107：registry 臂漏传 profile → 社区摘要落回 web 缓存段，desktop 设置页社区卡「始终不可用」；接线钉（opts.profile）与真实 getCommunitySummary 的 desktop 段缓存命中钉任一必须红"
-  },
-  {
-    "id": "offline-guard-loopback-hole",
-    "file": "tests/helpers/offline-guard.mjs",
-    "needle": "if (h === '' || h === 'localhost' || h.endsWith('.localhost')) return true",
-    "replacement": "return true",
-    "suite": [
-      "tests/offline-guard.test.mjs"
-    ],
-    "expect": "公网与内网主机判为非 loopback",
-    "build": false,
-    "why": "retro 2026-12-18 S2：断网守卫把一切主机判为 loopback（守卫名存实亡）后，非 loopback 判定用例必须红"
-  },
-  {
-    "id": "offline-guard-wiring-dropped",
-    "file": "package.json",
-    "needle": "node --import ./tests/helpers/offline-guard.mjs --test tests/*.test.mjs",
-    "replacement": "node --test tests/*.test.mjs",
-    "suite": [
-      "tests/offline-guard.test.mjs"
-    ],
-    "expect": "均预载守卫",
-    "build": false,
-    "why": "retro 2026-12-18 S2：npm test 拆掉守卫预载后接线锚必须红（mutate 自带 --import，故由接线锚而非在场断言承接）"
-  },
-  {
-    "id": "tradeoff-notes-failure-criterion-dropped",
-    "file": "scripts/check-tradeoff-notes.mjs",
-    "needle": "const required = retired ? REQUIRED.retired : REQUIRED.active",
-    "replacement": "const required = ['前提']",
-    "suite": [
-      "tests/check-tradeoff-notes.test.mjs"
-    ],
-    "expect": "缺「失效」判据被抓",
-    "build": false,
-    "why": "retro 2026-12-18 S3：取舍三件套检查不再要求现行注记写失效判据后，缺项夹具必须红"
-  },
-  {
-    "id": "restart-record-label-regressed",
-    "file": "src/core/restart-state.ts",
-    "needle": "return `Previous restart record: ${body} · ${meta.join(' · ')}`",
-    "replacement": "return `Last restart outcome: ${body}`",
-    "suite": [
-      "tests/tools-restart.test.mjs"
-    ],
-    "expect": "旧台账不冒充本次结果",
-    "build": true,
-    "why": "retro 2026-12-18 S5：重启台账尾行退回无日期无通道的旧标签后，旧账可被读成本次重启结果的回归必须红"
-  },
-  {
-    "id": "undici-dep-restored",
-    "file": "package.json",
-    "needle": "\"yaml\": \"2.9.1\"",
-    "replacement": "\"yaml\": \"2.9.1\",\n    \"undici\": \"8.14.1\"",
-    "suite": [
-      "tests/package-hygiene.test.mjs"
-    ],
-    "expect": "白名单恰为 semver+yaml",
-    "build": true,
-    "why": "issue #108：undici 回流 dependencies 即重新参与 profile 共享槽位竞争（换版 → brandCheck 宿主崩溃）——dependencies 白名单守卫必须变红"
-  },
-  {
-    "id": "httpx-bypass-bundle",
-    "file": "scripts/build.mjs",
-    "needle": "await bundleHttpxVendor()",
-    "replacement": "void 0",
-    "suite": [
-      "tests/package-hygiene.test.mjs"
-    ],
-    "expect": "零裸 undici 模块引用",
-    "build": true,
-    "why": "issue #108：build 跳过 vendor 内联后 lib/core/httpx.js 回落裸 undici 引用（共享槽位换版面重开）——构建产物守卫必须变红"
-  }
+      "why": "#104 Batch 1b（ADR-0042 边缘②）：无码 ApiProtocolError 的 400/405 → API_INVALID_PARAM 派生被删后，缺席改判为在场的断言必须变红"
+    },
+    {
+      "id": "tx-failure-code-derivation-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "r.failure.code ? `TX_${r.failure.code}` : 'TX_FAILED'",
+      "replacement": "'TX_FAILED'",
+      "suite": [
+        "tests/host-api.test.mjs"
+      ],
+      "expect": "rolled-back（LOCK_INTEGRITY_MISMATCH）",
+      "build": true,
+      "why": "#104 Batch 2（ADR-0042 决策 4）：DomainFailure failure.code 随行派生 TX_<code> 被删后，rolled-back 用例的 TX_LOCK_INTEGRITY_MISMATCH 断言必须变红（expect 钉 it 标题，d4ec135 教训）"
+    },
+    {
+      "id": "registry-config-default-code-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "errorCode: err.errorCode ?? 'REGISTRY_CONFIG_INVALID'",
+      "replacement": "errorCode: err.errorCode",
+      "suite": [
+        "tests/host-api.test.mjs"
+      ],
+      "expect": "无效返回 422 + errors",
+      "build": true,
+      "why": "#104 Batch 2（ADR-0042 决策 3）：装载失败型 422 的 REGISTRY_CONFIG_INVALID 缺省兜底被删后，兜底断言必须变红（expect 钉 it 标题）"
+    },
+    {
+      "id": "internal-error-fallback-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "errorCode: 'INTERNAL_ERROR', failureClass: 'target'",
+      "replacement": "errorCode: undefined, failureClass: 'target'",
+      "suite": [
+        "tests/host-api.test.mjs"
+      ],
+      "expect": "未预期异常 → 500 兜底 errorCode INTERNAL_ERROR",
+      "build": true,
+      "why": "#104 Batch 2（ADR-0042 决策 2）：默认 500 臂 INTERNAL_ERROR 泛码兜底被删后（undefined 经 JSON 序列化不发键），未知异常码兜底断言必须变红（expect 钉 it 标题）"
+    },
+    {
+      "id": "doctor-finding-code-dropped",
+      "file": "src/core/doctor.ts",
+      "needle": "code: 'DOCTOR_FARM_LINK_DANGLING',",
+      "replacement": "",
+      "suite": [
+        "tests/doctor.test.mjs"
+      ],
+      "expect": "悬空 → error finding",
+      "build": true,
+      "why": "#104 Batch 2（ADR-0042 决策 6）：doctor finding 结构化码被删后，悬空用例的码在场断言必须变红（expect 钉 it 标题，d4ec135 教训）"
+    },
+    {
+      "id": "registry-summary-profile-dropped",
+      "file": "src/core/host-api.ts",
+      "needle": "deadlineAt: Date.now() + 3_000,\n            scope: { profile, namespace: 'host' },\n          })",
+      "replacement": "deadlineAt: Date.now() + 3_000,\n            scope: { profile: { name: 'web', kind: 'web', dir: profile.dir, source: profile.source }, namespace: 'host' },\n          })",
+      "suite": [
+        "tests/host-api-profile.test.mjs"
+      ],
+      "expect": "registry 社区摘要收 active profile 名",
+      "build": true,
+      "why": "ADR-0043 T5：registry case 社区摘要 scope 伪造 web 段后回退 web 缓存（issue #107 回归锚；「摘除」在 TS 必填下即编译红，变异取可运行的伪装形态）"
+    },
+    {
+      "id": "offline-guard-loopback-hole",
+      "file": "tests/helpers/offline-guard.mjs",
+      "needle": "if (h === '' || h === 'localhost' || h.endsWith('.localhost')) return true",
+      "replacement": "return true",
+      "suite": [
+        "tests/offline-guard.test.mjs"
+      ],
+      "expect": "公网与内网主机判为非 loopback",
+      "build": false,
+      "why": "retro 2026-12-18 S2：断网守卫把一切主机判为 loopback（守卫名存实亡）后，非 loopback 判定用例必须红"
+    },
+    {
+      "id": "offline-guard-wiring-dropped",
+      "file": "package.json",
+      "needle": "node --import ./tests/helpers/offline-guard.mjs --test tests/*.test.mjs",
+      "replacement": "node --test tests/*.test.mjs",
+      "suite": [
+        "tests/offline-guard.test.mjs"
+      ],
+      "expect": "均预载守卫",
+      "build": false,
+      "why": "retro 2026-12-18 S2：npm test 拆掉守卫预载后接线锚必须红（mutate 自带 --import，故由接线锚而非在场断言承接）"
+    },
+    {
+      "id": "tradeoff-notes-failure-criterion-dropped",
+      "file": "scripts/check-tradeoff-notes.mjs",
+      "needle": "const required = retired ? REQUIRED.retired : REQUIRED.active",
+      "replacement": "const required = ['前提']",
+      "suite": [
+        "tests/check-tradeoff-notes.test.mjs"
+      ],
+      "expect": "缺「失效」判据被抓",
+      "build": false,
+      "why": "retro 2026-12-18 S3：取舍三件套检查不再要求现行注记写失效判据后，缺项夹具必须红"
+    },
+    {
+      "id": "restart-record-label-regressed",
+      "file": "src/core/restart-state.ts",
+      "needle": "return `Previous restart record: ${body} · ${meta.join(' · ')}`",
+      "replacement": "return `Last restart outcome: ${body}`",
+      "suite": [
+        "tests/tools-restart.test.mjs"
+      ],
+      "expect": "旧台账不冒充本次结果",
+      "build": true,
+      "why": "retro 2026-12-18 S5：重启台账尾行退回无日期无通道的旧标签后，旧账可被读成本次重启结果的回归必须红"
+    },
+    {
+      "id": "undici-dep-restored",
+      "file": "package.json",
+      "needle": "\"yaml\": \"2.9.1\"",
+      "replacement": "\"yaml\": \"2.9.1\",\n    \"undici\": \"8.14.1\"",
+      "suite": [
+        "tests/package-hygiene.test.mjs"
+      ],
+      "expect": "白名单恰为 semver+yaml",
+      "build": true,
+      "why": "issue #108：undici 回流 dependencies 即重新参与 profile 共享槽位竞争（换版 → brandCheck 宿主崩溃）——dependencies 白名单守卫必须变红"
+    },
+    {
+      "id": "httpx-bypass-bundle",
+      "file": "scripts/build.mjs",
+      "needle": "await bundleHttpxVendor()",
+      "replacement": "void 0",
+      "suite": [
+        "tests/package-hygiene.test.mjs"
+      ],
+      "expect": "零裸 undici 模块引用",
+      "build": true,
+      "why": "issue #108：build 跳过 vendor 内联后 lib/core/httpx.js 回落裸 undici 引用（共享槽位换版面重开）——构建产物守卫必须变红"
+    }
   ]
 }

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { listMarket, listInstalledWithMeta, existingMarketIds } from '../lib/core/market.js'
+import { makeScope } from './helpers/scope.mjs'
 import { upgradePathFor } from '../lib/core/upgrade-target.js'
 import { communityOutcome } from '../lib/core/merged-market.js'
 import '../lib/core/compat-check.js';
@@ -32,6 +33,10 @@ after(() => {
 })
 
 const CATEGORIES = ['market', 'tools', 'ui', 'search', 'other']
+
+// ADR-0043 T3a：读侧 opts 必填 scope——机械改形（dir 与假 deps 不真读盘，值仅透传断言用）
+const SCOPE = makeScope('/tmp/profile')
+const SCOPE_CLI = makeScope('/tmp/profile', { namespace: 'cli' })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 function makeThousand() {
@@ -186,7 +191,7 @@ function withCommunity(base, loaded, overrides = {}) {
 describe('listMarket：服务端分页', () => {
   it('1,000 条第一页 limit=50 只查询当前页 latest，total/counts 反映完整 registry', async () => {
     const { deps, calls } = fakeDeps()
-    const res = await listMarket(cfg, { limit: 50 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  limit: 50 }, deps)
     assert.equal(res.items.length, 50)
     assert.ok(calls.npm.length <= 50, `latest 调用 ${calls.npm.length} 次`)
     assert.equal(res.total, 1000)
@@ -203,7 +208,7 @@ describe('listMarket：服务端分页', () => {
 
   it('withLatest:false 不触发 latest，limit 默认 80', async () => {
     const { deps, calls } = fakeDeps()
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.equal(calls.npm.length, 0)
     assert.equal(calls.github.length, 0)
     assert.equal(res.limit, 80)
@@ -212,33 +217,33 @@ describe('listMarket：服务端分页', () => {
 
   it('core 硬 clamp：withLatest 最多 96（0.7.0 Task 7），metadata-only 最多 80', async () => {
     const { deps } = fakeDeps()
-    const a = await listMarket(cfg, { limit: 1000 }, deps)
+    const a = await listMarket(cfg, { scope: SCOPE,  limit: 1000 }, deps)
     assert.equal(a.limit, 96)
     assert.equal(a.items.length, 96)
-    const b = await listMarket(cfg, { limit: 1000, withLatest: false }, deps)
+    const b = await listMarket(cfg, { scope: SCOPE,  limit: 1000, withLatest: false }, deps)
     assert.equal(b.limit, 80)
     assert.equal(b.items.length, 80)
   })
 
   it('query/category 过滤与 offset 归一到最后有效页', async () => {
     const { deps } = fakeDeps()
-    const filtered = await listMarket(cfg, { query: 'p1', withLatest: false, limit: 10 }, deps)
+    const filtered = await listMarket(cfg, { scope: SCOPE,  query: 'p1', withLatest: false, limit: 10 }, deps)
     assert.ok(filtered.total > 0 && filtered.total < 1000)
     assert.ok(filtered.items.every((it) => `${it.id} ${it.name} ${it.description}`.toLowerCase().includes('p1')))
 
-    const last = await listMarket(cfg, { offset: 2000, limit: 50, withLatest: false }, deps)
+    const last = await listMarket(cfg, { scope: SCOPE,  offset: 2000, limit: 50, withLatest: false }, deps)
     assert.equal(last.offset, 950)
     assert.equal(last.items[0].id, 'p-950')
     assert.equal(last.items.length, 50)
 
-    const cat = await listMarket(cfg, { category: 'market', withLatest: false, limit: 5 }, deps)
+    const cat = await listMarket(cfg, { scope: SCOPE,  category: 'market', withLatest: false, limit: 5 }, deps)
     assert.equal(cat.total, 200)
     assert.ok(cat.items.every((it) => it.category === 'market'))
   })
 
   it('worker pool 最大 in-flight ≤ 8', async () => {
     const { deps, maxInFlight } = fakeDeps()
-    await listMarket(cfg, { limit: 50 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 50 }, deps)
     assert.ok(maxInFlight() <= 8, `实际最大并发 ${maxInFlight()}`)
     assert.ok(maxInFlight() > 1)
   })
@@ -247,9 +252,9 @@ describe('listMarket：服务端分页', () => {
 describe('listMarket：latest cache 与 deadline', () => {
   it('latest cache 命中不重复请求', async () => {
     const { deps, calls } = fakeDeps()
-    await listMarket(cfg, { limit: 50 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 50 }, deps)
     assert.equal(calls.npm.length, 50)
-    await listMarket(cfg, { limit: 50 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 50 }, deps)
     assert.equal(calls.npm.length, 50, '第二次应全部命中 cache')
   })
 
@@ -258,7 +263,7 @@ describe('listMarket：latest cache 与 deadline', () => {
       npmLatest: () => new Promise(() => {}),
     })
     const startedAt = Date.now()
-    const res = await listMarket(cfg, { limit: 50, deadlineMs: 40 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  limit: 50, deadlineMs: 40 }, deps)
     assert.ok(Date.now() - startedAt < 5000, 'deadline 应收敛而不是永久等待')
     assert.equal(res.items.length, 50)
     assert.equal(res.latestComplete, false)
@@ -271,7 +276,7 @@ describe('listMarket：latest cache 与 deadline', () => {
       loadRegistry: () => new Promise(() => {}),
     })
     const startedAt = Date.now()
-    const res = await listMarket(cfg, { deadlineMs: 40 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  deadlineMs: 40 }, deps)
     assert.ok(Date.now() - startedAt < 5000)
     assert.equal(res.items.length, 0)
     assert.equal(res.total, 0)
@@ -286,7 +291,7 @@ describe('listMarket：unavailable 与 abort', () => {
     const { deps, calls } = fakeDeps({
       loadRegistry: async () => unavailableLoaded(),
     })
-    const res = await listMarket(cfg, {}, deps)
+    const res = await listMarket(cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.items, [])
     assert.equal(res.total, 0)
     const sum = Object.values(res.categoryCounts).reduce((a, b) => a + b, 0)
@@ -307,7 +312,7 @@ describe('listMarket：unavailable 与 abort', () => {
     })
     setTimeout(() => ac.abort(), 10)
     await assert.rejects(
-      () => listMarket(cfg, { signal: ac.signal }, deps),
+      () => listMarket(cfg, { scope: SCOPE,  signal: ac.signal }, deps),
       (err) => err.name === 'AbortError',
     )
   })
@@ -316,10 +321,10 @@ describe('listMarket：unavailable 与 abort', () => {
 describe('namespace 传递', () => {
   it('默认 host，显式 cli 生效', async () => {
     const { deps, calls } = fakeDeps()
-    await listMarket(cfg, {}, deps)
-    assert.equal(calls.loadRegistry[0]?.namespace, 'host')
-    await listMarket(cfg, { namespace: 'cli' }, deps)
-    assert.equal(calls.loadRegistry[1]?.namespace, 'cli')
+    await listMarket(cfg, { scope: SCOPE }, deps)
+    assert.equal(calls.loadRegistry[0]?.scope.namespace, 'host')
+    await listMarket(cfg, { scope: SCOPE_CLI }, deps)
+    assert.equal(calls.loadRegistry[1]?.scope.namespace, 'cli')
   })
 })
 
@@ -349,7 +354,7 @@ describe('listMarket：installed 匹配索引等价（FP5 2026-10-15，钉住与
       loadRegistry: async () => readyLoaded(registry),
       listInstalledPlugins: async () => installed,
     })
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     const by = (id) => res.items.find((e) => e.id === id)
     assert.equal(res.items.length, 4)
     assert.equal(by('e-alpha').installed, true)
@@ -366,7 +371,7 @@ describe('listMarket：installed 匹配索引等价（FP5 2026-10-15，钉住与
 describe('existingMarketIds（FP2 2026-10-15：收藏 stale 批量化，三不原则——不枚举已装/不探测 latest/不分页）', () => {
   it('① 存在/缺席/顺序/重复：present 按输入序过滤，不调用 listInstalledPlugins', async () => {
     const { deps, calls } = fakeDeps()
-    const res = await existingMarketIds(['p-0', 'nope', 'p-999', 'p-0'], cfg, {}, deps)
+    const res = await existingMarketIds(['p-0', 'nope', 'p-999', 'p-0'], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.present, ['p-0', 'p-999', 'p-0'])
     assert.equal(calls.listInstalled, 0, '不枚举已装（性能钉）')
     assert.equal(calls.npm.length, 0, '不探测 latest')
@@ -374,7 +379,7 @@ describe('existingMarketIds（FP2 2026-10-15：收藏 stale 批量化，三不�
 
   it('② 空 ids 快路：不装载 registry', async () => {
     const { deps, calls } = fakeDeps()
-    const res = await existingMarketIds([], cfg, {}, deps)
+    const res = await existingMarketIds([], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.present, [])
     assert.equal(calls.loadRegistry.length, 0, '空 ids 立即返回，零装载')
   })
@@ -383,10 +388,10 @@ describe('existingMarketIds（FP2 2026-10-15：收藏 stale 批量化，三不�
     const primary = [{ id: 'p-0', name: 'P0', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'pkg-0' }]
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('keep', 'o2')]))
-    const first = await listMarket(cfg, { withLatest: false }, deps)
+    const first = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.equal(first.total, 2)
     assert.equal(_mergedMarketStatsForTests().builds, 1, '首次查询落代')
-    const res = await existingMarketIds(['p-0', 'o2--keep'], cfg, {}, deps)
+    const res = await existingMarketIds(['p-0', 'o2--keep'], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.present, ['p-0', 'o2--keep'], '主清单 + 社区合成 id（owner--name 小写）均命中')
     assert.equal(_mergedMarketStatsForTests().builds, 1, '同身份第二次查询不重建代')
     assert.ok(_mergedMarketStatsForTests().hits >= 1, '命中代的直接证据')
@@ -402,7 +407,7 @@ describe('existingMarketIds（FP2 2026-10-15：收藏 stale 批量化，三不�
     }))
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('market', 'dsh')]))
-    const res = await existingMarketIds(['dsh--market'], cfg, {}, deps)
+    const res = await existingMarketIds(['dsh--market'], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.present, ['dsh--market'])
   })
 
@@ -417,7 +422,7 @@ describe('existingMarketIds（FP2 2026-10-15：收藏 stale 批量化，三不�
     ]
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('keep', 'o9', { icon: 'https://example.com/keep.png' })]))
-    const res = await existingMarketIds(['p-ic', 'p-noic', 'o9--keep', 'gone'], cfg, {}, deps)
+    const res = await existingMarketIds(['p-ic', 'p-noic', 'o9--keep', 'gone'], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.present, ['p-ic', 'p-noic', 'o9--keep'])
     assert.deepEqual(res.icons, {
       'p-ic': 'https://example.com/p-ic.png',
@@ -437,24 +442,24 @@ describe('existingMarketIds（FP2 2026-10-15：收藏 stale 批量化，三不�
     ]
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('keep', 'o8', { downloads: 3218, stars: 2 })]))
-    const res = await existingMarketIds(['p-st', 'p-nost', 'o8--keep', 'gone'], cfg, {}, deps)
+    const res = await existingMarketIds(['p-st', 'p-nost', 'o8--keep', 'gone'], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(res.present, ['p-st', 'p-nost', 'o8--keep'])
     assert.deepEqual(res.stats, {
       'p-st': { downloads: 44720, stars: 33 },
       'o8--keep': { downloads: 3218, stars: 2 },
     }, '带统计的 present 条目透出目录现值；无统计（缺省字段）与缺席条目不入 map')
     const emptyDeps = fakeDeps()
-    assert.deepEqual((await existingMarketIds([], cfg, {}, emptyDeps.deps)).stats, {}, '空 ids 快路同样带 stats 键')
+    assert.deepEqual((await existingMarketIds([], cfg, { scope: SCOPE }, emptyDeps.deps)).stats, {}, '空 ids 快路同样带 stats 键')
     const hang = fakeDeps({ loadRegistry: async () => new Promise(() => {}) })
-    assert.deepEqual((await existingMarketIds(['p-0'], cfg, { deadlineMs: 30 }, hang.deps)).stats, {}, '落代超时 stats 空 map（形态不漂移）')
+    assert.deepEqual((await existingMarketIds(['p-0'], cfg, { scope: SCOPE,  deadlineMs: 30 }, hang.deps)).stats, {}, '落代超时 stats 空 map（形态不漂移）')
   })
 
   it('⑥ icons 形态契约恒在：空 ids 快路与 registry 落代超时均返回空 map（消费端免判缺）', async () => {
     const { deps } = fakeDeps()
-    const empty = await existingMarketIds([], cfg, {}, deps)
+    const empty = await existingMarketIds([], cfg, { scope: SCOPE }, deps)
     assert.deepEqual(empty.icons, {}, '空 ids 快路同样带 icons 键')
     const hang = fakeDeps({ loadRegistry: async () => new Promise(() => {}) })
-    const deadline = await existingMarketIds(['p-0'], cfg, { deadlineMs: 30 }, hang.deps)
+    const deadline = await existingMarketIds(['p-0'], cfg, { scope: SCOPE,  deadlineMs: 30 }, hang.deps)
     assert.deepEqual(deadline.present, [], '落代超时无 membership')
     assert.deepEqual(deadline.icons, {}, '落代超时 icons 空 map（形态不漂移）')
   })
@@ -469,7 +474,7 @@ describe('mergeRegistries 镜像 join（ADR-0036）', () => {
     ]
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('jkeep', 'oJ', { npm: 'join-pkg', downloads: 3218, stars: 2, downloadsCheckedAt: '2026-11-12T00:00:00.000Z' })]))
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     const j1 = res.items.find((x) => x.id === 'j-1')
     const j2 = res.items.find((x) => x.id === 'j-2')
     assert.equal(j1.downloads, 3218, '镜像 downloads 键级注记')
@@ -495,7 +500,7 @@ describe('缺口直查注记（ADR-0036）', () => {
     }
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary), fetchCuratedStats: stub })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('lowk', 'oL', { npm: 'low-pkg', downloads: 100 })]))
-    const res = await listMarket(cfg, { sort: { field: 'downloads', dir: 'desc' }, withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE, sort: { field: 'downloads', dir: 'desc' }, withLatest: false }, deps)
     const g1 = res.items.find((x) => x.id === 'g-1')
     assert.equal(g1.downloads, 2468, '直查统计注记')
     assert.equal(g1.statsVia, 'direct', '直查来源标记')
@@ -506,7 +511,7 @@ describe('缺口直查注记（ADR-0036）', () => {
     assert.ok(gi !== -1 && li !== -1 && gi < li, '直查数值参与 downloads 降序（2468 先于 100）')
     const base2 = fakeDeps({ loadRegistry: async () => readyLoaded(primary), fetchCuratedStats: async () => { throw new Error('boom') } })
     const { deps: deps2 } = withCommunity(base2, communityLoaded([]))
-    const res2 = await listMarket(cfg, { withLatest: false }, deps2)
+    const res2 = await listMarket(cfg, { scope: SCOPE, withLatest: false }, deps2)
     const g1b = res2.items.find((x) => x.id === 'g-1')
     assert.equal(g1b.statsVia, undefined, '桩抛错 → 静默缺席')
     assert.equal(g1b.downloads, undefined, '桩抛错 → 无下载量')
@@ -518,7 +523,7 @@ describe('缺口直查注记（ADR-0036）', () => {
       fetchCuratedStats: async () => ({ stats: { 'npm:gap-pkg': { downloads: 2468, checkedAt: '2026-11-13T00:00:00.000Z' } }, errors: [] }),
     })
     const { deps } = withCommunity(base, communityLoaded([]))
-    const res = await existingMarketIds(['g-1'], cfg, {}, deps)
+    const res = await existingMarketIds(['g-1'], cfg, { scope: SCOPE }, deps)
     assert.equal(res.stats['g-1'].downloads, 2468, '直查统计入收藏 overlay map（direct 源可达；stats 按条目 id 键控）')
     assert.equal(res.stats['g-1'].stars, null, '直查无 star → null（stats map 键级缺席语义）')
   })
@@ -547,7 +552,7 @@ describe('listInstalledWithMeta', () => {
       loadRegistry: async () => unavailableLoaded(),
       listInstalledPlugins: async () => installed,
     })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items.length, 1)
     assert.equal(res.others, 2)
     assert.equal(res.profileDir, '/tmp/profile')
@@ -560,7 +565,7 @@ describe('listInstalledWithMeta', () => {
     const { deps, calls } = fakeDeps({
       listInstalledPlugins: async () => installed,
     })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items[0].registryId, 'p-1')
     assert.equal(res.items[0].latestVersion, '2.0.0')
     assert.equal(res.items[0].outdated, true)
@@ -582,7 +587,7 @@ describe('ADR-0026：upgradePath 投影', () => {
         mkItem({ pkg: 'pkg-local2', spec: 'file:../local2' }),
       ]),
     })
-    const res = await listInstalledWithMeta(cfg, { probeMode: 'none' }, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE,  probeMode: 'none' }, deps)
     const byPkg = Object.fromEntries(res.items.map((it) => [it.pkg, it.upgradePath]))
     assert.equal(byPkg['pkg-1'], 'catalog', 'registryId 命中 → catalog')
     assert.equal(byPkg['pkg-other'], 'synthesized', 'registry ready 但未命中 → synthesized')
@@ -607,7 +612,7 @@ describe('ADR-0026：upgradePath 投影', () => {
         mkItem({ pkg: 'pkg-gh-bad', source: 'github', spec: 'not-a-github-spec' }),
       ]),
     })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     const byPkg = Object.fromEntries(res.items.map((it) => [it.pkg, it.upgradePath]))
     assert.equal(byPkg['pkg-1'], 'synthesized', 'unavailable 早退臂：registryId 必空 + npm 非本地 spec → synthesized')
     assert.equal(byPkg['pkg-local'], 'unsupported', 'file: spec → unsupported')
@@ -654,7 +659,7 @@ describe('listInstalledWithMeta probeMode', () => {
 
   it("probeMode 'none'：跳过探测段，registry matching 仍生效", async () => {
     const { deps, calls } = fakeDeps({ listInstalledPlugins: async () => installed })
-    const res = await listInstalledWithMeta(cfg, { probeMode: 'none' }, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE,  probeMode: 'none' }, deps)
     assert.equal(calls.npm.length, 0, "'none' 不得发起 latest 探测")
     assert.equal(res.items[0].registryId, 'p-1', 'matching/enablement 不受探测段跳过影响')
     assert.equal(res.items[0].latestVersion, undefined)
@@ -662,16 +667,16 @@ describe('listInstalledWithMeta probeMode', () => {
 
   it("probeMode 'only'：TTL 30min 内命中缓存（秒回零探测，ADR-0008 修订）", async () => {
     const { deps, calls } = fakeDeps({ listInstalledPlugins: async () => installed })
-    await listInstalledWithMeta(cfg, {}, deps)
+    await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(calls.npm.length, 1)
-    const res = await listInstalledWithMeta(cfg, { probeMode: 'only' }, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE,  probeMode: 'only' }, deps)
     assert.equal(calls.npm.length, 1, "TTL 内 'only' 不得重复探测")
     assert.equal(res.items[0].latestVersion, '2.0.0')
   })
 
   it("probeMode 'only' + force：全量重探，失败保留旧缓存条目（ADR-0006 peek 纪律）", async () => {
     const { deps, calls } = fakeDeps({ listInstalledPlugins: async () => installed })
-    await listInstalledWithMeta(cfg, {}, deps)
+    await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(calls.npm.length, 1)
     // force + 探测失败：npmLatest 抛错 → 响应 latestError，但缓存旧值不得被删（先删后探禁令）
     const failDeps = {
@@ -681,10 +686,10 @@ describe('listInstalledWithMeta probeMode', () => {
         throw new Error('registry unreachable')
       },
     }
-    const res = await listInstalledWithMeta(cfg, { probeMode: 'only', force: true }, failDeps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE, probeMode: 'only', force: true }, failDeps)
     assert.ok(res.items[0].latestError, 'force 重探失败应标 latestError')
     // 红侧核心：失败后旧缓存条目仍在——下一次无 force 调用 TTL 内命中，拿到旧值 2.0.0
-    const again = await listInstalledWithMeta(cfg, { probeMode: 'only' }, deps)
+    const again = await listInstalledWithMeta(cfg, { scope: SCOPE,  probeMode: 'only' }, deps)
     assert.equal(calls.npm.length, 2, 'force 例本身全量重探一次')
     assert.equal(again.items[0].latestVersion, '2.0.0', '失败后旧缓存保留，TTL 命中拿到旧值')
     assert.equal(calls.npm.length, 2, 'again 走缓存零新增探测')
@@ -692,7 +697,7 @@ describe('listInstalledWithMeta probeMode', () => {
 
   it("probeMode 'full' + force：全量重探，失败保留旧缓存条目（镜像 'only' 用例，spec D14）", async () => {
     const { deps, calls } = fakeDeps({ listInstalledPlugins: async () => installed })
-    await listInstalledWithMeta(cfg, {}, deps)
+    await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(calls.npm.length, 1)
     const failDeps = {
       ...deps,
@@ -701,34 +706,34 @@ describe('listInstalledWithMeta probeMode', () => {
         throw new Error('registry unreachable')
       },
     }
-    const res = await listInstalledWithMeta(cfg, { force: true }, failDeps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE, force: true }, failDeps)
     assert.equal(calls.npm.length, 2, "'full' + force 应全量重探")
     assert.ok(res.items[0].latestError, 'force 重探失败应标 latestError')
-    const again = await listInstalledWithMeta(cfg, {}, deps)
+    const again = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(calls.npm.length, 2, 'again 走缓存零新增探测')
     assert.equal(again.items[0].latestVersion, '2.0.0', '失败后旧缓存保留，TTL 命中拿到旧值')
   })
 
   it("缺省 'full'：TTL 内二次调用走缓存", async () => {
     const { deps, calls } = fakeDeps({ listInstalledPlugins: async () => installed })
-    await listInstalledWithMeta(cfg, {}, deps)
-    await listInstalledWithMeta(cfg, {}, deps)
+    await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(calls.npm.length, 1, '缺省模式 TTL 内不得重复探测')
   })
 
   it('probedAt 盖戳：新探完成时刻（spec D13）', async () => {
     const { deps } = fakeDeps({ listInstalledPlugins: async () => installed })
     const t0 = Date.now()
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(typeof res.items[0].probedAt, 'number', 'npm 新探项应盖 probedAt')
     assert.ok(res.items[0].probedAt >= t0, `probedAt 应 ≥ 调用前时刻：${res.items[0].probedAt} < ${t0}`)
   })
 
   it('probedAt 盖戳：TTL 内缓存命中继承缓存写入时刻（spec D13）', async () => {
     const { deps } = fakeDeps({ listInstalledPlugins: async () => installed })
-    const first = await listInstalledWithMeta(cfg, {}, deps)
+    const first = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(typeof first.items[0].probedAt, 'number', '前置：首探已盖戳')
-    const second = await listInstalledWithMeta(cfg, {}, deps)
+    const second = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(second.items[0].probedAt, first.items[0].probedAt, '缓存命中项 probedAt 应等于缓存写入时刻')
   })
 
@@ -740,13 +745,13 @@ describe('listInstalledWithMeta probeMode', () => {
       profileDir: '/tmp/profile',
     }
     const { deps } = fakeDeps({ listInstalledPlugins: async () => linkInstalled })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items[0].probedAt, undefined, 'link 项（白名单外）不探测、无 probedAt')
     const { deps: depsUnavailable } = fakeDeps({
       loadRegistry: async () => unavailableLoaded(),
       listInstalledPlugins: async () => installed,
     })
-    const resUnavailable = await listInstalledWithMeta(cfg, {}, depsUnavailable)
+    const resUnavailable = await listInstalledWithMeta(cfg, { scope: SCOPE }, depsUnavailable)
     for (const it of resUnavailable.items) {
       assert.equal('probedAt' in it, false, `unavailable 早退臂无 probedAt 键：${it.pkg}`)
     }
@@ -765,11 +770,11 @@ describe('dshm_* Agent tools：host namespace 与 metadata-only search', () => {
     const installedCalls = []
     const marketResult = await (async () => {
       const { deps } = fakeDeps()
-      return listMarket(cfg, { limit: 5, withLatest: false }, deps)
+      return listMarket(cfg, { scope: SCOPE,  limit: 5, withLatest: false }, deps)
     })()
     const installedResult = await (async () => {
       const { deps } = fakeDeps({ listInstalledPlugins: async () => ({ items: [], others: 0, complete: true, profileDir: '/tmp/p' }) })
-      return listInstalledWithMeta(cfg, {}, deps)
+      return listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     })()
     registerTools(ctx, cfg, {
       listMarket: async (c, opts) => {
@@ -790,7 +795,8 @@ describe('dshm_* Agent tools：host namespace 与 metadata-only search', () => {
     assert.ok(search, 'dshm_search 已注册')
     const out = await search.execute({ query: '主题', limit: 999 })
     const opts = searchCalls[0]
-    assert.equal(opts.namespace, 'host')
+    assert.equal(opts.scope.namespace, 'host')
+    assert.equal(opts.scope.profile.name, 'web')
     assert.equal(opts.withLatest, false)
     assert.equal(opts.limit, 80)
     assert.equal(opts.offset, 0)
@@ -802,7 +808,7 @@ describe('dshm_* Agent tools：host namespace 与 metadata-only search', () => {
     const { registered, installedCalls } = await loadTools()
     const list = registered.find((t) => t.name === 'dshm_list')
     const out = await list.execute({})
-    assert.equal(installedCalls.at(-1)?.namespace, 'host')
+    assert.equal(installedCalls.at(-1)?.scope.namespace, 'host')
     assert.ok(out.registry && typeof out.registry.status === 'string')
     assert.ok(out.registry && typeof out.registry.stale === 'boolean')
     assert.equal(registered.find((t) => t.name === 'dshm_outdated'), undefined)
@@ -1024,7 +1030,7 @@ describe('dshm CLI：cli namespace 与 unavailable 退出码', () => {
       {
         listMarket: async (c, opts) => {
           calls.push(opts)
-          return listMarket(cfg, { withLatest: false }, deps)
+          return listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
         },
       },
       { out: (l) => lines.push(l) },
@@ -1042,14 +1048,15 @@ describe('dshm CLI：cli namespace 与 unavailable 退出码', () => {
       {
         listMarket: async (c, opts) => {
           calls.push(opts)
-          return listMarket(cfg, { limit: 5, withLatest: false }, deps)
+          return listMarket(cfg, { scope: SCOPE,  limit: 5, withLatest: false }, deps)
         },
       },
       { out: (l) => lines.push(l) },
     )
     assert.equal(code, 0)
     assert.equal(calls[0].withLatest, false)
-    assert.equal(calls[0].namespace, 'cli')
+    assert.equal(calls[0].scope.namespace, 'cli')
+    assert.equal(calls[0].scope.profile.name, 'web')
     assert.equal(calls[0].limit, 5)
     assert.equal(calls[0].offset, 0)
     assert.equal(calls[0].query, '主题')
@@ -1160,7 +1167,7 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('name', 'own', { npm: 'other-npm' }), // github owner/repo 与 id 双撞主条目
       communityRaw('keep', 'o2'),                         // 无撞 → 收录
     ]))
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     // 浏览镜像：撞名条目保留出现（id-让位形态与主条目同 id → 列表含两份 'own--name'，client key 分域）
     const ids = res.items.map((it) => it.id)
     assert.deepEqual(ids, ['p-a', 'own--name', 'o1--dup-npm', 'o2--keep', 'own--name'])
@@ -1180,7 +1187,7 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('g-repo', 'own', { npm: 'fresh-npm' }), // npm 名不撞；url 默认 github.com/own/g-repo → 撞主条目 github
       communityRaw('other', 'o2'),                         // 无撞 → 收录
     ]))
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     const gRepo = res.items.find((it) => it.id === 'own--g-repo')
     assert.ok(gRepo, 'github 撞条目保留在社区镜像')
     assert.equal(gRepo.primaryOverlap, true)
@@ -1200,7 +1207,7 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('alpha', 'o3', { downloads: 500 }),
       communityRaw('yyyy', 'o4', { downloads: null }),
     ]))
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.deepEqual(res.items.map((it) => it.id), [
       'p-1', 'p-0',          // 主置顶原序
       'o3--alpha',           // downloads 500
@@ -1220,11 +1227,11 @@ describe('M1 Task 5：合并市场', () => {
     ]
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps, ccalls } = withCommunity(base, communityLoaded([communityRaw('c-1', 'o1')]))
-    const rp = await listMarket(cfg, { withLatest: false, source: 'primary' }, deps)
+    const rp = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'primary' }, deps)
     assert.equal(ccalls.n, 0)
     assert.deepEqual(rp.items.map((it) => it.id), ['p-1'])
     assert.equal(rp.community.status, 'skipped')
-    const rc = await listMarket(cfg, { withLatest: false, source: 'community' }, deps)
+    const rc = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'community' }, deps)
     assert.equal(ccalls.n, 1)
     assert.deepEqual(rc.items.map((it) => it.id), ['o1--c-1'])
     assert.equal(rc.community.status, 'ready')
@@ -1240,10 +1247,10 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('t2', 'o2', { category: 'theme' }),
       communityRaw('d1', 'o3', { category: 'dev' }),
     ]))
-    const res = await listMarket(cfg, { withLatest: false, source: 'community', category: 'theme' }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'community', category: 'theme' }, deps)
     assert.equal(res.total, 2)
     assert.deepEqual(res.categoryCounts, { essentials: 0, 'cui-picks': 0, 'self-dev': 0, 'tencent-lighthouse': 0, watchlist: 0, theme: 2, dev: 1 })
-    const rp = await listMarket(cfg, { withLatest: false, source: 'primary', category: 'theme' }, deps)
+    const rp = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'primary', category: 'theme' }, deps)
     assert.equal(rp.total, 0)
     assert.deepEqual(rp.categoryCounts, { essentials: 0, 'cui-picks': 0, 'self-dev': 0, 'tencent-lighthouse': 0, watchlist: 0, tools: 1 })
   })
@@ -1254,12 +1261,12 @@ describe('M1 Task 5：合并市场', () => {
     ]
     const base = fakeDeps({ loadRegistry: async () => readyLoaded(primary) })
     const { deps } = withCommunity(base, communityLoaded([]))
-    const cross = await listMarket(cfg, { withLatest: false, category: 'cui-picks' }, deps)
+    const cross = await listMarket(cfg, { scope: SCOPE,  withLatest: false, category: 'cui-picks' }, deps)
     assert.equal(cross.total, 1, '次级桶过滤命中跨桶条目')
     assert.equal(cross.items[0].id, 'p-1')
     assert.equal(cross.categoryCounts['cui-picks'], 1, '次级桶计数')
     assert.equal(cross.categoryCounts.essentials, 1, '主桶同记')
-    const unfiltered = await listMarket(cfg, { withLatest: false }, deps)
+    const unfiltered = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.equal(unfiltered.total, 1, 'total 去重：跨桶条目仍是一条')
   })
 
@@ -1274,14 +1281,14 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('beta', 'o2'),
       communityRaw('gamma', 'o3'),
     ]))
-    const all = await listMarket(cfg, { withLatest: false, source: 'all' }, deps)
+    const all = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'all' }, deps)
     assert.deepEqual(all.sourceCounts, { primary: 2, community: 3 })
-    const searched = await listMarket(cfg, { withLatest: false, source: 'all', query: 'alpha' }, deps)
+    const searched = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'all', query: 'alpha' }, deps)
     assert.deepEqual(searched.sourceCounts, { primary: 1, community: 1 })
     assert.equal(searched.total, 2)
-    const rc = await listMarket(cfg, { withLatest: false, source: 'community' }, deps)
+    const rc = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'community' }, deps)
     assert.deepEqual(rc.sourceCounts, { primary: 0, community: 3 })
-    const rp = await listMarket(cfg, { withLatest: false, source: 'primary' }, deps)
+    const rp = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'primary' }, deps)
     assert.deepEqual(rp.sourceCounts, { primary: 2, community: 0 })
   })
 
@@ -1296,19 +1303,19 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('other', 'o2'),
     ]))
     // 无 flag（tools/CLI 路径）：相关序交织——社区强命中排前
-    const plain = await listMarket(cfg, { withLatest: false, source: 'all', query: 'alpha' }, deps)
+    const plain = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'all', query: 'alpha' }, deps)
     assert.deepEqual(plain.items.map((it) => it.id), ['o1--alpha', 'p-weak'])
     assert.equal(plain.total, 2)
     // 带 flag（GUI 路径）：精选稳定前置，分区内相关序保持；total/sourceCounts 不变
-    const cf = await listMarket(cfg, { withLatest: false, source: 'all', query: 'alpha', curatedFirst: true }, deps)
+    const cf = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'all', query: 'alpha', curatedFirst: true }, deps)
     assert.deepEqual(cf.items.map((it) => it.id), ['p-weak', 'o1--alpha'])
     assert.equal(cf.total, 2)
     assert.deepEqual(cf.sourceCounts, { primary: 1, community: 1 })
     // 空 query：浏览态 merged 序，flag 无效
-    const browse = await listMarket(cfg, { withLatest: false, source: 'all', curatedFirst: true }, deps)
+    const browse = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'all', curatedFirst: true }, deps)
     assert.deepEqual(browse.items.map((it) => it.id), ['p-weak', 'p-no', 'o1--alpha', 'o2--other'])
     // 单分区：flag 无效（community 区本就无精选）
-    const rc = await listMarket(cfg, { withLatest: false, source: 'community', query: 'alpha', curatedFirst: true }, deps)
+    const rc = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'community', query: 'alpha', curatedFirst: true }, deps)
     assert.deepEqual(rc.items.map((it) => it.id), ['o1--alpha'])
   })
 
@@ -1320,9 +1327,9 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('nodl-lowstar', 'o3', { downloads: null, stars: 5 }),
       communityRaw('nodl-highstar', 'o4', { downloads: null, stars: 9 }),
     ]))
-    const desc = await listMarket(cfg, { withLatest: false, source: 'community', sort: { field: 'downloads', dir: 'desc' } }, deps)
+    const desc = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', sort: { field: 'downloads', dir: 'desc' } }, deps)
     assert.deepEqual(desc.items.map((it) => it.id), ['o2--big', 'o1--small', 'o4--nodl-highstar', 'o3--nodl-lowstar'])
-    const asc = await listMarket(cfg, { withLatest: false, source: 'community', sort: { field: 'downloads', dir: 'asc' } }, deps)
+    const asc = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', sort: { field: 'downloads', dir: 'asc' } }, deps)
     assert.deepEqual(asc.items.map((it) => it.id), ['o1--small', 'o2--big', 'o4--nodl-highstar', 'o3--nodl-lowstar'])
   })
 
@@ -1333,9 +1340,9 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('nostar', 'o2', { stars: null }),
       communityRaw('top', 'o3', { stars: 20 }),
     ]))
-    const desc = await listMarket(cfg, { withLatest: false, source: 'community', sort: { field: 'stars', dir: 'desc' } }, deps)
+    const desc = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', sort: { field: 'stars', dir: 'desc' } }, deps)
     assert.deepEqual(desc.items.map((it) => it.id), ['o3--top', 'o1--mid', 'o2--nostar'])
-    const asc = await listMarket(cfg, { withLatest: false, source: 'community', sort: { field: 'stars', dir: 'asc' } }, deps)
+    const asc = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', sort: { field: 'stars', dir: 'asc' } }, deps)
     assert.deepEqual(asc.items.map((it) => it.id), ['o2--nostar', 'o1--mid', 'o3--top'])
   })
 
@@ -1346,9 +1353,9 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('noadded', 'o2', {}),
       communityRaw('jun', 'o3', { added: '2026-06-01' }),
     ]))
-    const desc = await listMarket(cfg, { withLatest: false, source: 'community', sort: { field: 'added', dir: 'desc' } }, deps)
+    const desc = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', sort: { field: 'added', dir: 'desc' } }, deps)
     assert.deepEqual(desc.items.map((it) => it.id), ['o3--jun', 'o1--jan', 'o2--noadded'])
-    const asc = await listMarket(cfg, { withLatest: false, source: 'community', sort: { field: 'added', dir: 'asc' } }, deps)
+    const asc = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', sort: { field: 'added', dir: 'asc' } }, deps)
     assert.deepEqual(asc.items.map((it) => it.id), ['o2--noadded', 'o1--jan', 'o3--jun'])
   })
 
@@ -1362,13 +1369,13 @@ describe('M1 Task 5：合并市场', () => {
         { theme: { en: 'Themes & Appearance', zh: '主题与外观' }, memory: { zh: '记忆' } },
       ),
     )
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.equal(res.community.status, 'ready')
     assert.equal(res.community.categoryLabels?.theme, '主题与外观')
     assert.equal(res.community.categoryLabels?.memory, '记忆')
     assert.equal(res.community.categoryLabelsEn?.theme, 'Themes & Appearance')
     assert.equal(res.community.categoryLabelsEn?.memory, undefined, '缺 en 的 id 不进映射（客户端回退中文）')
-    const rp = await listMarket(cfg, { withLatest: false, source: 'primary' }, deps)
+    const rp = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'primary' }, deps)
     assert.equal(rp.community.status, 'skipped')
     assert.equal(rp.community.categoryLabels, undefined)
     assert.equal(rp.community.categoryLabelsEn, undefined)
@@ -1382,14 +1389,14 @@ describe('M1 Task 5：合并市场', () => {
     ]))
     // query 'exact'：o1 name 精确（700+300）> o2 name 包含（700+200）；
     // sort downloads-desc 想把 o2 放前——相关性胜出
-    const res = await listMarket(cfg, { withLatest: false, source: 'community', query: 'exact', sort: { field: 'downloads', dir: 'desc' } }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'community', query: 'exact', sort: { field: 'downloads', dir: 'desc' } }, deps)
     assert.deepEqual(res.items.map((it) => it.id), ['o1--exact', 'o2--vague-exact-thing'])
   })
 
   it('④ 主 unavailable + 社区 ready 有条目 → 出页不返空（Q42）', async () => {
     const base = fakeDeps({ loadRegistry: async () => unavailableLoaded() })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('a', 'o1'), communityRaw('b', 'o2')]))
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.equal(res.items.length, 2)
     assert.equal(res.registryState.status, 'unavailable')
     assert.equal(res.community.status, 'ready')
@@ -1400,7 +1407,7 @@ describe('M1 Task 5：合并市场', () => {
   it('⑤ 社区 unavailable：主清单照常出页，community.errors 透传', async () => {
     const base = fakeDeps()
     const { deps } = withCommunity(base, communityLoaded([], { status: 'unavailable', version: null, checkedAt: null, fetchedAt: null, route: null, count: 0, errors: ['三线路全挂'] }))
-    const res = await listMarket(cfg, { withLatest: false, limit: 10 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, limit: 10 }, deps)
     assert.equal(res.items.length, 10)
     assert.equal(res.community.status, 'unavailable')
     assert.ok(res.community.errors.includes('三线路全挂'))
@@ -1413,19 +1420,19 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('gh-only', 'o9', { npm: null, tarball: 'https://github.com/o9/gh-only/releases/x.tgz', category: 'c-gh' }),
       communityRaw('npm-ok', 'o8', { category: 'c-npm' }),
     ]))
-    const res = await listMarket(cfg, { category: 'c-gh', withLatest: true }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  category: 'c-gh', withLatest: true }, deps)
     assert.equal(res.items.length, 1)
     assert.equal(res.items[0].id, 'o9--gh-only')
     assert.equal(res.items[0].latestTag, undefined, '社区 github 条目浏览页不探测')
     assert.equal(ccalls.n, 1, '社区 loader 每次市场请求各跑一个 waiter')
-    const res2 = await listMarket(cfg, { category: 'c-npm', withLatest: true }, deps)
+    const res2 = await listMarket(cfg, { scope: SCOPE,  category: 'c-npm', withLatest: true }, deps)
     assert.equal(res2.items[0].latestVersion, '2.0.0', '社区 npm 条目探测照常')
   })
 
   it('⑦ 搜索匹配英文描述', async () => {
     const base = fakeDeps()
     const { deps } = withCommunity(base, communityLoaded([communityRaw('special', 'o7')]))
-    const res = await listMarket(cfg, { query: 'AWESOME Thing', withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  query: 'AWESOME Thing', withLatest: false }, deps)
     assert.equal(res.total, 1)
     assert.equal(res.items[0].id, 'o7--special')
   })
@@ -1437,7 +1444,7 @@ describe('M1 Task 5：合并市场', () => {
       communityRaw('b', 'o2', { category: 'my-slug' }),
       communityRaw('c', 'o3', { category: 'tools' }), // 与精选共享桶
     ]))
-    const res = await listMarket(cfg, { withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, deps)
     assert.equal(res.categoryCounts['c-ui'], 1)
     assert.equal(res.categoryCounts['my-slug'], 1)
     assert.equal(res.categoryCounts.tools, 201, '共享桶：主清单 200 + 社区 1')
@@ -1457,7 +1464,7 @@ describe('M1 Task 5：合并市场', () => {
     }
     const base = fakeDeps({ listInstalledPlugins: async () => installed })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('special', 'o5', { npm: 'special-pkg' })]))
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items[0].registryId, 'o5--special')
     assert.equal(res.items[0].community, true)
     assert.equal(res.community.status, 'ready')
@@ -1476,7 +1483,7 @@ describe('M1 Task 5：合并市场', () => {
     }
     const base = fakeDeps({ listInstalledPlugins: async () => installed })
     const { deps } = withCommunity(base, communityLoaded([communityRaw('g-repo', 'own', { npm: 'fresh-npm' })]))
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items[0].registryId, 'own--g-repo', 'github 分支命中社区 npm 条目（改动前无 github 字段 → 红）')
     assert.equal(res.items[0].registryGithub, 'own/g-repo')
   })
@@ -1487,7 +1494,7 @@ describe('M1 Task 5：合并市场', () => {
     })
     const { deps } = withCommunity(slowBase, communityLoaded([communityRaw('x', 'o')]), { hangForever: true })
     const t0 = Date.now()
-    const res = await listMarket(cfg, { deadlineMs: 120, withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  deadlineMs: 120, withLatest: false }, deps)
     assert.ok(Date.now() - t0 < 5000, 'deadline 收敛而不是等慢服务器')
     assert.equal(res.registryState.status, 'unavailable')
     assert.equal(res.community.status, 'unavailable')
@@ -1497,7 +1504,7 @@ describe('M1 Task 5：合并市场', () => {
     const { deps: deps2, ccalls: ccalls2 } = withCommunity(abortBase, communityLoaded([communityRaw('x', 'o')]), { rejectAbort: true })
     const ac = new AbortController()
     setTimeout(() => ac.abort(), 20)
-    await assert.rejects(() => listMarket(cfg, { signal: ac.signal, withLatest: false }, deps2), (err) => err.name === 'AbortError')
+    await assert.rejects(() => listMarket(cfg, { scope: SCOPE, signal: ac.signal, withLatest: false }, deps2), (err) => err.name === 'AbortError')
     assert.ok(ccalls2.opts[0]?.signal, 'listMarket 以 waiter 身份携带调用者 signal')
   })
 })
@@ -1516,11 +1523,11 @@ describe('M1 Task 7：agent 工具契约', () => {
     const calls = { search: [], list: [], outdated: [] }
     const marketResult = overrides.marketResult ?? (await (async () => {
       const { deps } = fakeDeps()
-      return listMarket(cfg, { limit: 5, withLatest: false }, deps)
+      return listMarket(cfg, { scope: SCOPE,  limit: 5, withLatest: false }, deps)
     })())
     const installedResult = overrides.installedResult ?? (await (async () => {
       const { deps } = fakeDeps({ listInstalledPlugins: async () => ({ items: [], others: 0, complete: true, profileDir: '/tmp/p' }) })
-      return listInstalledWithMeta(cfg, {}, deps)
+      return listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     })())
     registerTools(ctx, cfg, {
       listMarket: async (c, opts) => {
@@ -1832,7 +1839,7 @@ describe('M1 Task 7：probe deadline 硬上限与双 waiter 顺序', () => {
         catalog: null,
       }),
     }
-    const res = await listInstalledWithMeta({ timeoutMs: 20_000, cacheTtlMin: 0 }, { deadlineMs: 590 }, testDeps)
+    const res = await listInstalledWithMeta({ timeoutMs: 20_000, cacheTtlMin: 0 }, { scope: SCOPE, deadlineMs: 590 }, testDeps)
     assert.ok(probeCalls <= 16, `deadline 后停止派发新 probe（实际 ${probeCalls}）`)
     const unfinished = res.items.filter((it) => it.latestErrorCode === 'timeout')
     assert.ok(unfinished.length >= 4, `排队条目标未完成（实际 ${unfinished.length}）`)
@@ -1889,14 +1896,15 @@ describe('0.9.0 双 profile：读模型贯穿', () => {
         return disabledCommunity()
       },
     }
-    const res = await listInstalledWithMeta({}, { profileDir: '/d/profiles/desktop', profile: 'desktop' }, deps)
+    const desktopScope = { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' }
+    const res = await listInstalledWithMeta({}, { scope: desktopScope }, deps)
     assert.deepEqual(seen.listInstalled, ['/d/profiles/desktop'])
-    assert.equal(seen.loadRegistry[0].profile, 'desktop')
-    assert.equal(seen.community[0].profile, 'desktop')
+    assert.equal(seen.loadRegistry[0].scope.profile.name, 'desktop')
+    assert.equal(seen.community[0].scope.profile.name, 'desktop')
     assert.equal(res.profileDir, '/d/profiles/desktop')
   })
 
-  it('缺省（web）行为零漂移：listInstalledPlugins 收到 undefined', async () => {
+  it('显式 scope → listInstalledPlugins 收 scope.profile.dir（ADR-0043 T3a：缺省已删，透传单一来源）', async () => {
     const seen = { listInstalled: [] }
     const deps = {
       loadRegistry: async () => unavailableLoaded(),
@@ -1906,9 +1914,8 @@ describe('0.9.0 双 profile：读模型贯穿', () => {
       },
       fetchCommunityCatalog: disabledCommunity,
     }
-    await listInstalledWithMeta({}, {}, deps)
-    // dir ?? null 归一化后记录；undefined 透传给 listInstalledPlugins → 触发其 webProfileDir() 缺省
-    assert.deepEqual(seen.listInstalled, [null])
+    await listInstalledWithMeta({}, { scope: SCOPE }, deps)
+    assert.deepEqual(seen.listInstalled, ['/tmp/profile'])
   })
 
   it('listMarket 透传 profile 缓存段（loadRegistry/fetchCommunityCatalog）', async () => {
@@ -1924,9 +1931,10 @@ describe('0.9.0 双 profile：读模型贯穿', () => {
         return disabledCommunity()
       },
     }
-    await listMarket({}, { profile: 'desktop' }, deps)
-    assert.equal(seen.loadRegistry[0].profile, 'desktop')
-    assert.equal(seen.community[0].profile, 'desktop')
+    const desktopScope = { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' }
+    await listMarket({}, { scope: desktopScope }, deps)
+    assert.equal(seen.loadRegistry[0].scope.profile.name, 'desktop')
+    assert.equal(seen.community[0].scope.profile.name, 'desktop')
   })
 })
 
@@ -1938,9 +1946,9 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
 
   it('cache-only：缓存命中直用、零网络、无缺口 latestComplete=true', async () => {
     const { deps, calls } = fakeDeps({ loadRegistry: async () => readyLoaded(oneEntry('a', 'pkg-a'), { configuredAddress: 'reg-co-warm' }) })
-    await listMarket({}, { source: 'primary', limit: 32 }, deps) // 暖缓存（full 缺省）
+    await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32 }, deps) // 暖缓存（full 缺省）
     assert.equal(calls.npm.length, 1)
-    const res = await listMarket({}, { source: 'primary', limit: 32, probeMode: 'cache-only' }, deps)
+    const res = await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32, probeMode: 'cache-only' }, deps)
     assert.equal(calls.npm.length, 1, 'cache-only 零网络')
     assert.equal(res.items[0].latestVersion, '2.0.0', '缓存命中直用')
     assert.equal(res.latestComplete, true, '无缺口不需要第二段')
@@ -1948,7 +1956,7 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
 
   it('cache-only：冷缓存有缺口 → latestComplete=false 且零网络（客户端据此发起第二段）', async () => {
     const { deps, calls } = fakeDeps({ loadRegistry: async () => readyLoaded(oneEntry('b', 'pkg-b'), { configuredAddress: 'reg-co-cold' }) })
-    const res = await listMarket({}, { source: 'primary', limit: 32, probeMode: 'cache-only' }, deps)
+    const res = await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32, probeMode: 'cache-only' }, deps)
     assert.equal(calls.npm.length, 0)
     assert.equal(res.latestComplete, false)
     assert.equal(res.items[0].latestVersion, undefined)
@@ -1962,9 +1970,9 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
     const { deps } = withCommunity(base, communityLoaded([
       communityRaw('gh-only', 'o9', { npm: null, tarball: 'https://example.com/gh-only.tgz', category: 'c-gh' }),
     ]))
-    await listMarket({}, { source: 'all', limit: 32 }, deps) // 暖缓存（npm 探测 1 次）
+    await listMarket({}, { scope: SCOPE,  source: 'all', limit: 32 }, deps) // 暖缓存（npm 探测 1 次）
     assert.equal(base.calls.npm.length, 1)
-    const res = await listMarket({}, { source: 'all', limit: 32, probeMode: 'cache-only' }, deps)
+    const res = await listMarket({}, { scope: SCOPE,  source: 'all', limit: 32, probeMode: 'cache-only' }, deps)
     assert.equal(base.calls.npm.length, 1, '第二段零网络（github 缺口被豁免）')
     assert.equal(res.latestComplete, true, 'github 条目不构成缺口（Q46 永久缺口，R5）')
   })
@@ -1974,8 +1982,8 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
       loadRegistry: async () => readyLoaded(oneEntry('h', 'pkg-h'), { configuredAddress: 'reg-co-out' }),
       listInstalledPlugins: async () => ({ items: [{ pkg: 'pkg-h', name: 'H', version: '1.0.0', source: 'npm', spec: 'npm:pkg-h' }], others: 0, complete: true, profileDir: '/tmp/profile' }),
     })
-    await listMarket({}, { source: 'primary', limit: 32 }, deps) // 暖缓存
-    const res = await listMarket({}, { source: 'primary', limit: 32, probeMode: 'cache-only' }, deps)
+    await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32 }, deps) // 暖缓存
+    const res = await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32, probeMode: 'cache-only' }, deps)
     assert.equal(res.items[0].latestVersion, '2.0.0')
     assert.equal(res.items[0].outdated, true, 'cache-only 也产出 outdated')
   })
@@ -1986,8 +1994,8 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
       loadRegistry: async () => readyLoaded(oneEntry('i', 'pkg-i'), { configuredAddress: 'reg-force-ok' }),
       npmLatest: async (pkg) => { n += 1; calls.npm.push(pkg); return { version: n === 1 ? '2.0.0' : '3.0.0' } },
     })
-    await listMarket({}, { source: 'primary', limit: 32 }, deps) // 暖缓存 2.0.0
-    const res = await listMarket({}, { source: 'primary', limit: 32, force: true }, deps)
+    await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32 }, deps) // 暖缓存 2.0.0
+    const res = await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32, force: true }, deps)
     assert.equal(calls.npm.length, 2, 'TTL 内也全页重探')
     assert.equal(res.items[0].latestVersion, '3.0.0')
     assert.equal(res.latestComplete, true)
@@ -1998,8 +2006,8 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
       loadRegistry: async () => readyLoaded(oneEntry('j', 'pkg-j'), { configuredAddress: 'reg-force-fail' }),
       npmLatest: async (pkg) => { calls.npm.push(pkg); if (calls.npm.length === 1) return { version: '2.0.0' }; throw new Error('boom') },
     })
-    await listMarket({}, { source: 'primary', limit: 32 }, deps) // 暖缓存 2.0.0
-    const res = await listMarket({}, { source: 'primary', limit: 32, force: true }, deps)
+    await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32 }, deps) // 暖缓存 2.0.0
+    const res = await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32, force: true }, deps)
     assert.equal(calls.npm.length, 2)
     assert.equal(res.items[0].latestVersion, '2.0.0', '旧值兜底未被删除')
     assert.ok(res.items[0].latestError, '探测失败如实标注')
@@ -2007,7 +2015,7 @@ describe('market probeMode 与 force 探测（0.9.45 两段加载，ADR-0013）'
 
   it('withLatest=false：probeMode/force 均不生效（tools/CLI 契约不变）', async () => {
     const { deps, calls } = fakeDeps({ loadRegistry: async () => readyLoaded(oneEntry('k', 'pkg-k'), { configuredAddress: 'reg-wl' }) })
-    const res = await listMarket({}, { source: 'primary', limit: 32, withLatest: false, probeMode: 'cache-only', force: true }, deps)
+    const res = await listMarket({}, { scope: SCOPE,  source: 'primary', limit: 32, withLatest: false, probeMode: 'cache-only', force: true }, deps)
     assert.equal(calls.npm.length, 0)
     assert.equal(res.latestComplete, true, '未进探测段，维持既有 true 契约')
   })
@@ -2031,7 +2039,7 @@ describe('score-once：单遍评分 + 显式排序 tie-break 保序', () => {
       communityRaw('gamma', 'o3', { npm: 'theme-gamma', downloads: 100 }),
     ]))
     // 三条社区条目 name 均为 theme-* 前缀命中（同权重同命中类型 → 同分）；downloads 互异
-    const res = await listMarket(cfg, { query: 'theme', source: 'community', sort: { field: 'downloads', dir: 'desc' }, withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE, query: 'theme', source: 'community', sort: { field: 'downloads', dir: 'desc' }, withLatest: false }, deps)
     assert.deepEqual(res.items.map((it) => it.id), ['o2--beta', 'o3--gamma', 'o1--alpha'], '同分组内按显式排序（downloads 降序）排布')
   })
 
@@ -2045,7 +2053,7 @@ describe('score-once：单遍评分 + 显式排序 tie-break 保序', () => {
     ]))
     // 显式 asc 序 [alpha(10), gamma(100), beta(500)] 与 merged 缺省序 [beta,gamma,alpha] 相反——
     // 若实现错取排序前位置或丢弃显式 sort，本断言必败
-    const res = await listMarket(cfg, { query: 'theme', source: 'community', sort: { field: 'downloads', dir: 'asc' }, withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE, query: 'theme', source: 'community', sort: { field: 'downloads', dir: 'asc' }, withLatest: false }, deps)
     assert.deepEqual(res.items.map((it) => it.id), ['o1--alpha', 'o3--gamma', 'o2--beta'], '同分组内按显式升序排布（区分 merged 现序）')
   })
 
@@ -2057,7 +2065,7 @@ describe('score-once：单遍评分 + 显式排序 tie-break 保序', () => {
       communityRaw('beta', 'o2', { npm: 'theme-beta', downloads: 500 }),
       communityRaw('gamma', 'o3', { npm: 'theme-gamma', downloads: 100 }),
     ]))
-    const res = await listMarket(cfg, { query: 'theme', source: 'community', withLatest: false }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  query: 'theme', source: 'community', withLatest: false }, deps)
     assert.deepEqual(res.items.map((it) => it.id), ['o2--beta', 'o3--gamma', 'o1--alpha'], 'merged 现序即 downloads 降序，同分保持该序')
   })
 })
@@ -2079,7 +2087,7 @@ describe('withPublishedAt 时间探查段（ADR-0031，issue #45）', () => {
   it('① 开启 + 取数成功：npm 条目带 publishedAt、github 条目不带、publishedAtComplete=true', async () => {
     const pubCalls = []
     const { deps } = mixedDeps(pubCalls, () => ISO)
-    const res = await listMarket(cfg, { withLatest: false, withPublishedAt: true, limit: 10 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, withPublishedAt: true, limit: 10 }, deps)
     const npmItem = res.items.find((it) => it.id === 'p-npm')
     const ghItem = res.items.find((it) => it.id === 'p-gh')
     assert.equal(npmItem.publishedAt, ISO)
@@ -2091,7 +2099,7 @@ describe('withPublishedAt 时间探查段（ADR-0031，issue #45）', () => {
   it('② 单条取数失败：该条缺席 + publishedAtComplete=false（fail-open 不冒充）', async () => {
     const pubCalls = []
     const { deps } = mixedDeps(pubCalls, () => null)
-    const res = await listMarket(cfg, { withLatest: false, withPublishedAt: true, limit: 10 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, withPublishedAt: true, limit: 10 }, deps)
     const npmItem = res.items.find((it) => it.id === 'p-npm')
     assert.ok(!('publishedAt' in npmItem), '失败条目不产生键（Q44 纪律）')
     assert.equal(res.publishedAtComplete, false)
@@ -2100,7 +2108,7 @@ describe('withPublishedAt 时间探查段（ADR-0031，issue #45）', () => {
   it('③ 缺省（不传 withPublishedAt）：零漂移——无 publishedAt 键、结果无 publishedAtComplete 键', async () => {
     const pubCalls = []
     const { deps } = mixedDeps(pubCalls, () => ISO)
-    const res = await listMarket(cfg, { withLatest: false, limit: 10 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, limit: 10 }, deps)
     assert.ok(res.items.every((it) => !('publishedAt' in it)))
     assert.ok(!('publishedAtComplete' in res), '条件键：缺省态不存在（golden 零漂移前提）')
     assert.equal(pubCalls.length, 0)
@@ -2120,7 +2128,7 @@ describe('withPublishedAt 时间探查段（ADR-0031，issue #45）', () => {
       },
       publishedAt: async (pkg) => { pubCalls.push(pkg); return ISO },
     })
-    const res = await listMarket(cfg, { withLatest: false, withPublishedAt: true, deadlineMs: 10, limit: 10 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, withPublishedAt: true, deadlineMs: 10, limit: 10 }, deps)
     assert.equal(pubCalls.length, 0, '预算耗尽 → 跳过整段')
     assert.equal(res.publishedAtComplete, false)
   })
@@ -2136,7 +2144,7 @@ describe('listMarket：内嵌 screenshots 剥除（G4 冻结面）', () => {
         { id: 'plain-1', name: 'Plain', description: 'd', category: CATEGORIES[0], tags: [], source: 'npm', npm: 'plain-pkg' },
       ], { configuredAddress: 'reg-embed' }),
     })
-    const res = await listMarket(cfg, { withLatest: false, source: 'primary', limit: 10 }, base.deps)
+    const res = await listMarket(cfg, { scope: SCOPE, withLatest: false, source: 'primary', limit: 10 }, base.deps)
     const embed = res.items.find((it) => it.id === 'embed-1')
     assert.ok(embed, '夹具条目应在结果中')
     assert.equal('screenshots' in embed, false, '内嵌 screenshots 不得进 MarketItem（G4 / toMarketItem 剥除）')
@@ -2152,7 +2160,7 @@ describe('listMarket：内嵌 screenshots 剥除（G4 冻结面）', () => {
       communityRaw('shotcat', 'shotowner', { screenshots: ['https://raw.githubusercontent.com/x/y/HEAD/a.png'] }),
     ])
     const { deps } = withCommunity(base, community)
-    const res = await listMarket(cfg, { withLatest: false, source: 'community', limit: 10 }, deps)
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'community', limit: 10 }, deps)
     const item = res.items.find((it) => it.community === true)
     assert.ok(item, '社区条目应在结果中')
     assert.deepEqual(item.screenshots, ['https://raw.githubusercontent.com/x/y/HEAD/a.png'])
@@ -2170,7 +2178,7 @@ describe('issue #76 本地部署探测边界', () => {
       loadRegistry: async () => readyLoaded(collEntry),
       listInstalledPlugins: async () => mkInstalled([mkItem({ pkg: 'pkg-coll', name: 'Coll-local', spec: 'file:../coll', source: 'file', version: '0.1.0' })]),
     })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     const it0 = res.items[0]
     assert.equal(it0.registryId, 'p-coll', '身份匹配照旧写 registryId（方案甲不改身份层）')
     assert.equal(it0.latestVersion, undefined, '白名单外本地部署不写 latestVersion（不查别人家版本号）')
@@ -2185,7 +2193,7 @@ describe('issue #76 本地部署探测边界', () => {
       loadRegistry: async () => readyLoaded(collEntry),
       listInstalledPlugins: async () => mkInstalled([mkItem({ pkg: 'pkg-coll', name: 'Coll-local', spec: 'file:../coll', source: 'file', version: '0.1.0' })]),
     })
-    const res = await listInstalledWithMeta({ ...cfg, localUpgradeAllow: ['pkg-coll'] }, {}, deps)
+    const res = await listInstalledWithMeta({ ...cfg, localUpgradeAllow: ['pkg-coll'] }, { scope: SCOPE }, deps)
     const it0 = res.items[0]
     assert.equal(it0.latestVersion, '2.0.0')
     assert.equal(it0.outdated, true)
@@ -2198,7 +2206,7 @@ describe('issue #76 本地部署探测边界', () => {
       loadRegistry: async () => readyLoaded([]),
       listInstalledPlugins: async () => mkInstalled([mkItem({ pkg: 'pkg-orphan', name: 'Orphan', spec: 'file:../orphan', source: 'file', version: '0.1.0' })]),
     })
-    const res = await listInstalledWithMeta({ ...cfg, localUpgradeAllow: ['pkg-orphan'] }, {}, deps)
+    const res = await listInstalledWithMeta({ ...cfg, localUpgradeAllow: ['pkg-orphan'] }, { scope: SCOPE }, deps)
     const it0 = res.items[0]
     assert.equal(it0.latestVersion, '2.0.0', '名单内未收录本地部署按 npm-only 探测')
     assert.equal(it0.outdated, true)

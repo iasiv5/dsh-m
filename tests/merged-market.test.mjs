@@ -2,6 +2,8 @@
  * ADR-0016 L2：物化合并市场（merged-market.ts）——验收断言①②③ + 胜者等价（R1-6/R2-3）+ cap 淘汰。
  * 运行：npm run build && node --test tests/merged-market.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -241,9 +243,9 @@ describe('L2 物化合并市场（ADR-0016）', () => {
       fetchCuratedStats: async () => ({ stats: {}, errors: [] }),
     })
     const cfg = { timeoutMs: 500 }
-    const first = await listMarket(cfg, { withLatest: false }, mkDeps())
+    const first = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, mkDeps())
     const stats1 = _mergedMarketStatsForTests()
-    const second = await listMarket(cfg, { withLatest: false }, mkDeps())
+    const second = await listMarket(cfg, { scope: SCOPE,  withLatest: false }, mkDeps())
     const stats2 = _mergedMarketStatsForTests()
     assert.equal(stats1.builds, 1, '首调用建代')
     assert.equal(stats2.builds, 1, '第二次同身份 → 代命中不重建')
@@ -320,7 +322,7 @@ describe('社区浏览镜像 vs 搜索池（设计 2026-10-27 视图语义）', 
 
   it('浏览镜像：社区区（无 query）含打标让位条目且计数全量', async () => {
     const { listMarket } = await import('../lib/core/market.js')
-    const res = await listMarket(cfg, { withLatest: false, source: 'community' }, mkDeps())
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'community' }, mkDeps())
     const dual = res.items.find((i) => i.id === 'own--dualrepo')
     assert.ok(dual, '社区区含让位条目')
     assert.equal(dual.primaryOverlap, true)
@@ -329,13 +331,13 @@ describe('社区浏览镜像 vs 搜索池（设计 2026-10-27 视图语义）', 
 
   it('搜索池：query 命中名称 → 打标条目不出现（搜索态零变化）', async () => {
     const { listMarket } = await import('../lib/core/market.js')
-    const res = await listMarket(cfg, { withLatest: false, query: 'dualrepo' }, mkDeps())
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, query: 'dualrepo' }, mkDeps())
     assert.equal(res.items.some((i) => i.id === 'own--dualrepo'), false, '搜索不含打标条目')
   })
 
   it('精选区：source=primary 不含打标条目（现状不变）', async () => {
     const { listMarket } = await import('../lib/core/market.js')
-    const res = await listMarket(cfg, { withLatest: false, source: 'primary' }, mkDeps())
+    const res = await listMarket(cfg, { scope: SCOPE,  withLatest: false, source: 'primary' }, mkDeps())
     assert.equal(res.items.some((i) => i.primaryOverlap === true), false)
   })
 })

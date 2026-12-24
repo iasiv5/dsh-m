@@ -2,6 +2,10 @@
  * 0.9.0 Task 7/8：/dshm 宿主信任检查委派（fail-closed）+ profile 能力表路由 + ping.profile。
  * 运行：npm run build && node --test tests/host-api-profile.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+import { recordingLadder, fakeManagerPort } from './helpers/intake-fakes.mjs'
+import { createIntake, createLiveNetPort } from '../lib/core/intake.js'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -12,7 +16,6 @@ import { join } from 'node:path'
 import { createApiDispatcher } from '../lib/core/host-api.js'
 import { createRegistryController } from '../lib/core/registry-controller.js'
 import { startLoopbackRegistry } from './loopback-registry.mjs'
-import { desktopUpgradeFromRegistry } from '../lib/core/profile-ops.js'
 import { readUpgradeIntent } from '../lib/core/upgrade-intent.js'
 
 let LB = null
@@ -28,7 +31,6 @@ after(() => {
 const JSON_HEADERS = { 'content-type': 'application/json' }
 
 /** ADR-0034 hermetic 桩：既有用例的 gate 恒 spawn（迁移表落点，真探测只在生产）。 */
-const spawnRouteStub = async () => ({ route: 'spawn' })
 
 function mockReq({ method = 'POST', headers = {}, body } = {}) {
   const req = new EventEmitter()
@@ -68,15 +70,51 @@ async function callApi(dispatcher, args) {
   return { status: res.statusCode, body: parsed }
 }
 
-/** 独立 setup：trust/profile/desktop 行为全可编排；业务 deps 为记录型桩。 */
-function setupTrust({ trust, profile, overrides = {} } = {}) {
+/** 独立 setup：trust/profile/desktop 行为全可编排。ADR-0043 T5：写路径经真 intake + recordingLadder
+ * 假件承接（HostApiOverrides 写假件退役）；断言键保持 calls.<arm>[0].opts 形态（opts = ladder 请求对象）。 */
+function setupTrust({ trust, profile, overrides = {}, ladderScripts = {}, execGate } = {}) {
   // round-2 遗留外网清偿 A 类：default 双线路指环回源（controller defaultRoutes 测试缝）
-  const controller = createRegistryController({}, { defaultRoutes: LB_ROUTES })
+  const controller = createRegistryController({}, { scope: SCOPE, defaultRoutes: LB_ROUTES })
   const calls = { listInstalled: [], scheduleRestart: [], upgrade: [], uninstall: [], selfUpgrade: [], desktopInstall: [], desktopToggle: [], desktopUpgrade: [], desktopUninstall: [], desktopSelfUpgrade: [], toggle: [], existingIds: [], install: [] }
+  const effectiveProfile = profile ?? { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }
+  const webInstallShape = (id) => ({ id, pkg: 'pkg-i', spec: 'pkg-i@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' })
+  const desktopShape = (pkg, extra = {}) => ({ id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager', ...extra })
+  // —— 内建缺省脚本（记录 + 按 kind 分流回放），ladderScripts 覆盖同名动作（T5 写测试缝）——
+  const builtinScripts = {
+    install: (req) => {
+      if (req.scope.profile.kind === 'web') { calls.install.push({ id: req.id, cfg: req.cfg, opts: req }); return webInstallShape(req.id) }
+      calls.desktopInstall.push({ id: req.id, opts: req }); return { id: req.id, pkg: 'pkg-d', spec: 'pkg-d@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager' }
+    },
+    upgrade: (req) => {
+      if (req.scope.profile.kind === 'web') { calls.upgrade.push({ pkg: req.pkg, opts: req }); return { id: 'x', pkg: req.pkg, spec: `${req.pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } }
+      calls.desktopUpgrade.push({ pkg: req.pkg, opts: req }); return desktopShape(req.pkg, { fromVersion: '1.0.0' })
+    },
+    uninstall: (req) => {
+      if (req.scope.profile.kind === 'web') { calls.uninstall.push({ pkg: req.pkg, opts: req }); return { pkg: req.pkg, liveDisabled: false, needsRestart: true, leftovers: [] } }
+      calls.desktopUninstall.push({ pkg: req.pkg, opts: req }); return { pkg: req.pkg, liveDisabled: false, needsRestart: true, leftovers: [], via: 'desktop-manager', output: '' }
+    },
+    'set-enabled': (req) => {
+      if (req.scope.profile.kind === 'web') { calls.toggle.push({ pkg: req.pkg, enabled: req.enabled, opts: req }); return { pkg: req.pkg, enabled: req.enabled, applied: 'restart-required', via: 'fallback', warnings: [] } }
+      calls.desktopToggle.push({ pkg: req.pkg, enabled: req.enabled, opts: req }); return { pkg: req.pkg, enabled: req.enabled, applied: 'live', via: 'delegate', warnings: [] }
+    },
+    'self-upgrade': (req) => {
+      // desktop 臂走 D3（经 desktop 梯脚本）；web 臂走 web 梯
+      if (req.scope.profile.kind === 'web') { calls.selfUpgrade.push({ pkgName: req.pkg, currentVersion: req.currentVersion, opts: req }); return { pkg: 'dsh-m', version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true } }
+      calls.desktopSelfUpgrade.push({ pkg: req.pkg, currentVersion: req.currentVersion, opts: req }); return { id: req.pkg, pkg: req.pkg, spec: `https://example.com/${req.pkg}-9.9.9.tgz`, version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager' }
+    },
+  }
+  const merged = { ...builtinScripts, ...ladderScripts }
+  // ADR-0034 hermetic 缺省（评审 H1：CI/端侧无 PATH dsh 时真 execRoute 判 refuse，本套件必须绿）
+  const execGateDefault = execGate ?? (async () => ({ route: 'spawn' }))
+  const intake = createIntake(
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder(merged).ladder, execGate: execGateDefault },
+    { profile: effectiveProfile, namespace: 'host', channel: 'panel', policy: 'host' },
+  )
   const dispatcher = createApiDispatcher({
     controller,
     pkg: { name: 'dsh-m', version: '0.0.0-test' },
-    profile: profile ?? { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
+    profile: effectiveProfile,
+    intake,
     deps: {
       resolveDshVersion: async () => '0.0.0-dsh-test',
       existingMarketIds: async (ids) => {
@@ -94,52 +132,10 @@ function setupTrust({ trust, profile, overrides = {} } = {}) {
         calls.listInstalled.push(opts)
         return { items: [], others: 0, profileDir: '/tmp/profile', registryState: { configuredAddress: '', activeAddress: null, source: 'bundled', status: 'stale', isDefault: true, stale: true, fetchedAt: null, errors: [], count: 0 } }
       },
-      installFromRegistry: async (id, cfg, opts, deps) => {
-        calls.install.push({ id, opts, deps })
-        return { id, pkg: 'pkg-i', spec: 'pkg-i@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
-      },
-      upgradePlugin: async (pkg, cfg, opts, deps) => {
-        calls.upgrade.push({ pkg, opts, deps })
-        return { id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
-      },
-      uninstallPlugin: async (pkg, cfg, opts, deps) => {
-        calls.uninstall.push({ pkg, opts, deps })
-        return { pkg, liveDisabled: false, needsRestart: true, leftovers: [] }
-      },
-      selfUpgrade: async (pkgName, currentVersion, cfg, opts, deps) => {
-        calls.selfUpgrade.push({ pkgName, currentVersion, opts, deps })
-        return { pkg: 'dsh-m', version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true }
-      },
       scheduleRestart: (port) => {
         calls.scheduleRestart.push(port)
         return { pid: 1, helperPid: undefined, via: 'app-exit' }
       },
-      togglePlugin: async (pkg, enabled, deps) => {
-        calls.toggle.push({ pkg, enabled, deps })
-        return { pkg, enabled, applied: 'restart-required', via: 'fallback', warnings: [] }
-      },
-      desktopInstall: async (id, cfg, opts) => {
-        calls.desktopInstall.push({ id, opts })
-        return { id, pkg: 'pkg-d', spec: 'pkg-d@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager' }
-      },
-      desktopSelfUpgradeViaTarball: async (pkg, currentVersion, opts) => {
-        calls.desktopSelfUpgrade.push({ pkg, currentVersion, opts })
-        return { id: pkg, pkg, spec: `https://example.com/${pkg}-9.9.9.tgz`, version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager' }
-      },
-      desktopToggle: async (pkg, enabled, opts) => {
-        calls.desktopToggle.push({ pkg, enabled, opts })
-        return { pkg, enabled, applied: 'live', via: 'delegate', warnings: [] }
-      },
-      desktopUpgrade: async (pkg, cfg, opts, deps) => {
-        calls.desktopUpgrade.push({ pkg, opts, deps })
-        return { id: 'x', pkg, spec: `${pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager', fromVersion: '1.0.0' }
-      },
-      desktopUninstall: async (pkg, deps) => {
-        calls.desktopUninstall.push({ pkg, deps })
-        return { pkg, liveDisabled: false, needsRestart: true, leftovers: [], via: 'desktop-manager', output: '' }
-      },
-      // ADR-0034：web 执行能力门 hermetic 缺省（真探测只在生产；评审 H1——端侧无 PATH dsh 环境本套件必须绿）
-      routeWebMutation: spawnRouteStub,
       ...overrides,
     },
   })
@@ -279,7 +275,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(up.body.fromVersion, '1.0.0')
     assert.equal(calls.desktopUpgrade.length, 1)
     assert.equal(calls.desktopUpgrade[0].pkg, 'pkg-x')
-    assert.equal(calls.desktopUpgrade[0].opts.profileDir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUpgrade[0].opts.scope.profile.dir, '/d/profiles/desktop', 'desktop 委派读 scope 单源（T4）')
     assert.equal(calls.upgrade.length, 0, 'web 事务不得被触达')
 
     const un = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'uninstall', pkg: 'pkg-y' } })
@@ -287,7 +283,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(un.body.via, 'desktop-manager')
     assert.equal(calls.desktopUninstall.length, 1)
     assert.equal(calls.desktopUninstall[0].pkg, 'pkg-y')
-    assert.equal(calls.desktopUninstall[0].deps.profileDir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUninstall[0].opts.scope.profile.dir, '/d/profiles/desktop', 'desktop 卸载读 scope 单源（T4）')
     assert.equal(calls.uninstall.length, 0, 'web 事务不得被触达')
 
     const su = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
@@ -297,6 +293,7 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(calls.desktopSelfUpgrade.length, 1, 'self-upgrade 走 D3 desktopSelfUpgradeViaTarball(dsh-m)')
     assert.equal(calls.desktopSelfUpgrade[0].pkg, 'dsh-m')
     assert.equal(calls.desktopSelfUpgrade[0].currentVersion, '0.0.0-test')
+    assert.equal(calls.desktopSelfUpgrade[0].opts.scope.profile.dir, '/d/profiles/desktop', 'D3 账实复读 dir = scope 单源（T4）')
     assert.equal(calls.desktopInstall.length, 0, '不再走 desktopInstall（0.2.1 守卫必拦路径已弃）')
     assert.equal(calls.selfUpgrade.length, 0, 'web 事务不得被触达')
   })
@@ -319,16 +316,31 @@ describe('host-api profile 能力表路由（Task 8）', () => {
       },
       listBundles: async () => [{ name: 'dsh-m', installed: true, enabled: true }],
     }
-    const { dispatcher } = setupTrust({
-      trust: () => undefined,
-      profile: desktopProfile,
-      overrides: {
-        desktopUpgrade: desktopUpgradeFromRegistry,
-        getService: () => service,
-        npmLatest: async () => ({ version: '0.10.0' }),
+    // ADR-0043 T5：端到端真链——真 intake + 真 desktop 梯（manager 端口直探 wire service，
+    // net 脚本编 npmLatest/tarball；listInstalled 缝注入 D3 账实复读）
+    const { createIntake, createDesktopLadder } = await import('../lib/core/intake.js')
+    const { scriptedNetPort } = await import('./helpers/intake-fakes.mjs')
+    const desktopLadderNet = scriptedNetPort({ latest: { 'dsh-m': { version: '0.10.0' } }, tarball: { 'dsh-m@0.10.0': 'https://example.com/dsh-m-0.10.0.tgz' }, times: { 'dsh-m': { '0.10.0': new Date('2020-01-01').getTime() } } })
+    const e2eIntake = createIntake({
+      manager: { get: () => service, ensure: async () => service },
+      net: desktopLadderNet,
+      ladder: createDesktopLadder({
+        manager: { get: () => service, ensure: async () => service },
+        net: desktopLadderNet,
         npmTarballUrl: async () => 'https://example.com/dsh-m-0.10.0.tgz',
         listInstalled: async () => ({ items: [{ pkg: 'dsh-m', name: 'dsh-m', version: '0.9.94' }], others: [], complete: true }),
-      },
+        // hermetic：收录匹配链走本地夹具（registry ready + 社区 disabled），零外网
+        loadRegistry: async () => ({ configuredAddress: '', activeAddress: null, source: 'bundled', status: 'ready', isDefault: true, stale: false, fetchedAt: new Date().toISOString(), errors: [], count: 0, registry: { version: 1, plugins: [] } }),
+        fetchCommunityCatalog: async () => ({ state: { enabled: false, status: 'disabled', version: null, checkedAt: null, fetchedAt: null, route: null, count: 0, errors: [], warnings: [] }, catalog: null }),
+        precheck: async () => null,
+      }),
+    }, { profile: desktopProfile, namespace: 'host', channel: 'panel', policy: 'host' })
+    const dispatcher = createApiDispatcher({
+      controller: createRegistryController({}, { scope: SCOPE, defaultRoutes: LB_ROUTES }),
+      pkg: { name: 'dsh-m', version: '0.9.94' },
+      profile: desktopProfile,
+      intake: e2eIntake,
+      deps: { resolveDshVersion: async () => '0.0.0-dsh-test', rejectRequest: () => undefined },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'dsh-m' } })
     assert.equal(res.status, 200)
@@ -344,17 +356,18 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     assert.equal(res.status, 200)
     assert.equal(res.body.via, 'desktop-manager')
     assert.equal(calls.desktopInstall.length, 1)
-    assert.equal(calls.desktopInstall[0].opts.profile, 'desktop')
+    assert.equal(calls.desktopInstall[0].opts.scope.profile.name, 'desktop')
+    assert.equal(calls.desktopInstall[0].opts.scope.profile.dir, '/d/profiles/desktop', 'desktop 安装读 scope 单源（T4）')
   })
 
-  it('desktop：set-enabled 路由到 desktopToggle（携带 profileDir）', async () => {
+  it('desktop：set-enabled 路由到 desktopToggle（scope 单源，T4）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: desktopProfile })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'pkg-d', enabled: false } })
     assert.equal(res.status, 200)
     assert.equal(res.body.via, 'delegate')
     assert.equal(calls.desktopToggle.length, 1)
-    assert.equal(calls.desktopToggle[0].opts.profileDir, '/d/profiles/desktop')
-    assert.equal(calls.desktopToggle[0].opts.profileName, 'desktop')
+    assert.equal(calls.desktopToggle[0].opts.scope.profile.dir, '/d/profiles/desktop')
+    assert.equal(calls.desktopToggle[0].opts.scope.profile.name, 'desktop')
     assert.equal(calls.toggle.length, 0, 'web toggle 不得被触达')
   })
 
@@ -381,12 +394,12 @@ describe('host-api profile 能力表路由（Task 8）', () => {
     })
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'installed' } })).status, 200)
     assert.equal(calls.listInstalled.length, 1)
-    assert.equal(calls.listInstalled[0].profileDir, '/d/profiles/desktop', 'installed 必须读 active profile 目录，不得落回 web')
-    assert.equal(calls.listInstalled[0].profile, 'desktop', 'registry/社区缓存必须按 profile 分段')
+    assert.equal(calls.listInstalled[0].scope.profile.dir, '/d/profiles/desktop', 'installed 必须读 active profile 目录，不得落回 web')
+    assert.equal(calls.listInstalled[0].scope.profile.name, 'desktop', 'registry/社区缓存必须按 profile 分段')
     assert.equal((await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'market' } })).status, 200)
     assert.equal(marketOpts.length, 1)
-    assert.equal(marketOpts[0].profileDir, '/d/profiles/desktop', 'market 已装徽标必须读 active profile 目录')
-    assert.equal(marketOpts[0].profile, 'desktop')
+    assert.equal(marketOpts[0].scope.profile.dir, '/d/profiles/desktop', 'market 已装徽标必须读 active profile 目录')
+    assert.equal(marketOpts[0].scope.profile.name, 'desktop')
   })
 
   it('unknown profile：install / set-enabled 也拒绝', async () => {
@@ -456,8 +469,8 @@ describe('issue #107：registry 社区摘要读路径消费 active profile（des
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry', force: true } })
     assert.equal(res.status, 200)
     assert.equal(rec.seen.length, 1)
-    assert.equal(rec.seen[0].profile, 'desktop', '社区摘要缓存段必须按 active profile 分段（缺省即落回 web 段：issue #107）')
-    assert.equal(rec.seen[0].namespace, 'host')
+    assert.equal(rec.seen[0].scope.profile.name, 'desktop', '社区摘要缓存段必须按 active profile 分段（缺省即落回 web 段：issue #107）')
+    assert.equal(rec.seen[0].scope.namespace, 'host')
     assert.equal(rec.seen[0].force, false, '强制刷新只属精选链，不连坐社区 summary（0.9.11 契约不变）')
     assert.equal(typeof rec.seen[0].signal?.aborted, 'boolean', '请求 signal 照常透传')
   })
@@ -477,8 +490,8 @@ describe('issue #107：registry 社区摘要读路径消费 active profile（des
       const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'registry' } })
       assert.equal(res.status, 200, label)
       assert.equal(rec.seen.length, 1, label)
-      assert.equal(rec.seen[0].profile, expected, `${label}：profile 段 = active profile 名`)
-      assert.equal(rec.seen[0].namespace, 'host', label)
+      assert.equal(rec.seen[0].scope.profile.name, expected, `${label}：profile 段 = active profile 名`)
+      assert.equal(rec.seen[0].scope.namespace, 'host', label)
     }
   })
 
@@ -543,7 +556,8 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
   })
 
   async function upgradeFailure(err) {
-    const { dispatcher } = setupTrust({ trust: () => undefined, overrides: { upgradePlugin: async () => { throw err } } })
+    // ADR-0043 T5：写测试缝经 ladder 脚本抛错（overrides 写假件已退役）
+    const { dispatcher } = setupTrust({ trust: () => undefined, ladderScripts: { upgrade: async () => { throw err } } })
     return callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'p' } })
   }
 
@@ -641,64 +655,63 @@ describe('ADR-0026：upgrade 失败信封 failureClass', () => {
 describe('ADR-0030（issue #39）：web kind 自定义名写分支接线（读写同一 dir 权威）', () => {
   const aquaProfile = { name: 'aqua', kind: 'web', dir: '/h/profiles/aqua', source: 'host' }
 
-  it('install / upgrade / uninstall / self-upgrade → 事务入口收 profileDir + profileName', async () => {
+  it('install / upgrade / uninstall / self-upgrade → 事务入口 opts.scope 收 dir + name（T4 scope 单源）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const ins = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-w' } })
     assert.equal(ins.status, 200)
-    assert.equal(calls.install[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.install[0].deps.profileName, 'aqua')
+    assert.equal(calls.install[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.install[0].opts.scope.profile.name, 'aqua')
 
     const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-w' } })
     assert.equal(up.status, 200)
-    assert.equal(calls.upgrade[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.upgrade[0].deps.profileName, 'aqua')
+    assert.equal(calls.upgrade[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.upgrade[0].opts.scope.profile.name, 'aqua')
 
     const un = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'uninstall', pkg: 'pkg-w2' } })
     assert.equal(un.status, 200)
-    assert.equal(calls.uninstall[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.uninstall[0].deps.profileName, 'aqua')
+    assert.equal(calls.uninstall[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.uninstall[0].opts.scope.profile.name, 'aqua')
 
     const su = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
     assert.equal(su.status, 200)
-    assert.equal(calls.selfUpgrade[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.selfUpgrade[0].deps.profileName, 'aqua')
+    assert.equal(calls.selfUpgrade[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.selfUpgrade[0].opts.scope.profile.name, 'aqua')
   })
 
   it('install / upgrade web 臂 opts 收 profile 名（web 梯 profile 漏传修复：registry/社区缓存按 profile 分段）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const ins = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-w' } })
     assert.equal(ins.status, 200)
-    assert.equal(calls.install[0].opts.profile, 'aqua', 'installFromRegistry opts.profile 与 desktop 臂同键同形态（resolveRegistryEntry 读侧缓存分段）')
-    assert.equal(calls.install[0].deps.profileName, 'aqua', 'deps 原样不动（写路径目录权威）')
+    assert.equal(calls.install[0].opts.scope.profile.name, 'aqua', 'installFromRegistry opts.scope 单源（T4：registry 读侧缓存分段）')
 
     const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-w' } })
     assert.equal(up.status, 200)
-    assert.equal(calls.upgrade[0].opts.profile, 'aqua', 'upgradePlugin opts.profile 同透传（resolveUpgradeTarget 梯）')
-    assert.equal(calls.upgrade[0].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(calls.upgrade[0].opts.scope.profile.name, 'aqua', 'upgradePlugin opts.scope 同透传（T4）')
   })
 
-  it('set-enabled → togglePlugin 收 profileDir+profileName（issue #43 标签透传）', async () => {
+  it('set-enabled → togglePlugin deps.scope 收 dir+name（issue #43 标签透传，T4 scope 单源）', async () => {
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: aquaProfile })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'set-enabled', pkg: 'pkg-w3', enabled: true } })
     assert.equal(res.status, 200)
-    assert.equal(calls.toggle[0].deps.profileDir, '/h/profiles/aqua')
-    assert.equal(calls.toggle[0].deps.profileName, 'aqua')
+    assert.equal(calls.toggle[0].opts.scope.profile.dir, '/h/profiles/aqua')
+    assert.equal(calls.toggle[0].opts.scope.profile.name, 'aqua')
   })
 
-  it('desktop 分支零改动锚：既有 desktop 传参断言保持原值', async () => {
+  it('desktop 分支零改动锚：desktop 委派 scope 值保持原值（T4 scope 化后 dir/name 同值）', async () => {
     const desktopProfile = { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }
     const { dispatcher, calls } = setupTrust({ trust: () => undefined, profile: desktopProfile })
     const up = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-x' } })
     assert.equal(up.status, 200)
-    assert.equal(calls.desktopUpgrade[0].opts.profileDir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUpgrade[0].opts.scope.profile.dir, '/d/profiles/desktop')
+    assert.equal(calls.desktopUpgrade[0].opts.scope.profile.name, 'desktop')
     assert.equal(calls.upgrade.length, 0, 'web 事务不得被触达')
   })
 })
 
-describe('ADR-0030 源结构锚：host-api web 写分支接线计数（计划 T6.3 终值 13）', () => {
-  it("src/core/host-api.ts 中 'profileDir: profile.dir' 出现次数 = 13（出现次数语义，非行数）", () => {
+describe('ADR-0030 源结构锚：host-api web 写分支接线计数（计划 T6.3 终值 13；ADR-0043 T4 写臂 scope 化后归零，T5 flip 退役换 purity 反向锚）', () => {
+  it("src/core/host-api.ts 中 'profileDir: profile.dir' 出现次数 = 0（出现次数语义，非行数）", () => {
     const src = readFileSync(new URL('../src/core/host-api.ts', import.meta.url), 'utf8')
-    assert.equal(src.split('profileDir: profile.dir').length - 1, 13, '读 5 + desktop 委派 4 + 市场读 4（基线 8 + web 写分支 5）')
+    assert.equal(src.split('profileDir: profile.dir').length - 1, 0, 'T4 起 desktop 委派与 web 写 deps 全部读 scope 单源，profileDir: profile.dir 形态归零')
   })
 })
 
@@ -707,9 +720,8 @@ describe('ADR-0034：web 执行能力门 refuse 信封（评审 M2 补例，issu
     const { dispatcher, calls } = setupTrust({
       trust: () => undefined,
       profile: { name: 'ondevice', kind: 'web', dir: '/h/profiles/ondevice', source: 'host' },
-      overrides: {
-        routeWebMutation: async () => ({ route: 'refuse', error: new DesktopOpsError('no-exec-capability', '环境不可执行子进程（测试注入）') }),
-      },
+      // ADR-0043 T5：执行能力门经 IntakeEnv.execGate 注入（overrides.routeWebMutation 退役）
+      execGate: async () => ({ route: 'refuse', error: new DesktopOpsError('no-exec-capability', '环境不可执行子进程（测试注入）') }),
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'pkg-i' } })
     assert.equal(res.status, 409)

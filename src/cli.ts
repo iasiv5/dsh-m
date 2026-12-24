@@ -11,13 +11,8 @@ import {
   type InstalledResult,
   type MarketResult,
 } from './core/market.js'
-import {
-  installFromRegistry,
-  uninstallPlugin,
-  upgradePlugin,
-  InstallGuardError,
-} from './core/market-mutation.js'
-import { togglePlugin as coreTogglePlugin } from './core/toggle.js'
+import { InstallGuardError, type InstallResult, type UpgradeResult } from './core/market-mutation.js'
+import { createIntake, createLiveNetPort, createNullManagerPort, createWebLadder, type MutationIntake } from './core/intake.js'
 import { runDoctor } from './core/doctor.js'
 import { readLauncherPackageVersion } from './core/dsh-version.js'
 import { dshProfileDirByName, isDshProfileName, DESKTOP_PROFILE_NAMES, WEB_PROFILE } from './core/env.js'
@@ -49,10 +44,8 @@ export interface CliDeps {
   listMarket?: typeof listMarket
   loadRegistry?: typeof loadRegistry
   listInstalledWithMeta?: typeof listInstalledWithMeta
-  installFromRegistry?: typeof installFromRegistry
-  uninstallPlugin?: typeof uninstallPlugin
-  upgradePlugin?: typeof upgradePlugin
-  togglePlugin?: typeof coreTogglePlugin
+  /** ADR-0043 T5：写路径受理点（生产 = cliIntake 缺省构造；测试经 createIntake + recordingLadder 注入）。 */
+  intake?: MutationIntake
   /** #51/ADR-0032：CLI 通道注入（测试桩走此位；生产缺省走真实现）。 */
   scheduleRestart?: typeof scheduleRestart
 }
@@ -221,10 +214,6 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     listMarket: deps.listMarket ?? listMarket,
     loadRegistry: deps.loadRegistry ?? loadRegistry,
     listInstalledWithMeta: deps.listInstalledWithMeta ?? listInstalledWithMeta,
-    installFromRegistry: deps.installFromRegistry ?? installFromRegistry,
-    uninstallPlugin: deps.uninstallPlugin ?? uninstallPlugin,
-    upgradePlugin: deps.upgradePlugin ?? upgradePlugin,
-    togglePlugin: deps.togglePlugin ?? coreTogglePlugin,
     scheduleRestart: deps.scheduleRestart ?? scheduleRestart,
   }
   const { cmd, flags, positionals } = parseArgs(argv)
@@ -251,6 +240,14 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
   // CLI 目标 profile 唯一解析点（ADR-0030）：写命令与 doctor 共用；desktop 名仅 doctor 可达（门禁已拦写命令）。
   const cliProfileName = profileFlag !== '' ? profileFlag : WEB_PROFILE
   const cliProfileDir = dshProfileDirByName(cliProfileName)
+  // CLI 读侧作用域（ADR-0043 T3a）：fallback 形态（CLI 无 profileContext）；T5 flip 起为唯一受理 scope
+  const cliScope = { profile: { name: cliProfileName, kind: 'web', dir: cliProfileDir, source: 'fallback' }, namespace: 'cli' } as const
+  // ADR-0043 T5：CLI 受理点（policy 'cli' = 不过执行能力门、只 web 文件事务；manager 端口结构占位不可达
+  // ——desktop 名门禁上方已拦写命令）。namespace 恒 'cli'：段漂移 typecheck 不可检，靠本行 + 钉例（T6）。
+  const writeIntake = deps.intake ?? createIntake(
+    { manager: createNullManagerPort(), net: createLiveNetPort(), ladder: createWebLadder() },
+    { profile: cliScope.profile, namespace: 'cli', channel: 'cli', policy: 'cli' },
+  )
 
   switch (cmd) {
     case 'help':
@@ -277,10 +274,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         limit: intake.limit,
         withLatest: false,
         withPublishedAt: true, // ADR-0031（B5）：维护信号进 CLI 输出
-        namespace: 'cli',
+        scope: cliScope,
         deadlineMs: SEARCH_CORE_DEADLINE_MS,
-        profileDir: cliProfileDir,
-        profile: cliProfileName,
       })
       if (result.registryState.status === 'unavailable') {
         if (result.community.status !== 'ready' && result.community.status !== 'stale') {
@@ -323,7 +318,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     case 'list': {
       // ADR-0030 读侧接线（issue #42）：与写命令消费同一对 cliProfileDir/cliProfileName，
       // 已装枚举/缓存分段不再静默落 webProfileDir()。
-      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { namespace: 'cli', profileDir: cliProfileDir, profile: cliProfileName })
+      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { scope: cliScope })
       if (result.registryState.status === 'unavailable') {
         for (const line of unavailableLines(result.registryState)) out(line)
         out('(registry unavailable; listing installed plugins only)')
@@ -346,7 +341,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     case 'outdated': {
       // 双源判定（Task 7 ⑧）：主 unavailable + 社区 ready → 正常输出 + warning；
       // 社区 stale → 「缓存快照」行；两层皆不可用 → exit 1
-      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { namespace: 'cli', deadlineMs: INSTALLED_CORE_DEADLINE_MS, profileDir: cliProfileDir, profile: cliProfileName })
+      const result: InstalledResult = await d.listInstalledWithMeta(cfg, { scope: cliScope, deadlineMs: INSTALLED_CORE_DEADLINE_MS })
       if (result.registryState.status === 'unavailable') {
         if (result.community.status !== 'ready' && result.community.status !== 'stale') {
           for (const line of unavailableLines(result.registryState)) err(line)
@@ -380,7 +375,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
 
     case 'registry': {
       // web 梯 profile 漏传修复：--profile <名> registry 读侧同段缓存（此前恒落 web 段）
-      const loaded: LoadedRegistry = await d.loadRegistry(cfg, { namespace: 'cli', force: flags.force === true, profile: cliProfileName })
+      const loaded: LoadedRegistry = await d.loadRegistry(cfg, { scope: cliScope, force: flags.force === true })
       if (loaded.status === 'unavailable') {
         for (const line of unavailableLines(loaded)) err(line)
         return 1
@@ -403,15 +398,15 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         : undefined
       let res
       try {
-        res = await d.installFromRegistry(id, cfg, {
-          version,
-          forceIncompatible: flags.force === true,
+        // ADR-0043 T5：受理点单点（policy 'cli' = 不过执行能力门、只 web 文件事务）
+        res = await writeIntake.accept({
+          action: 'install',
+          cfg,
+          id,
+          ...(version !== undefined ? { version } : {}),
+          ...(flags.force === true ? { forceIncompatible: true } : {}),
           ...(approvedBuilds !== undefined && approvedBuilds.length > 0 ? { approvedBuilds } : {}),
-          namespace: 'cli',
-          channel: 'cli',
-          // web 梯 profile 漏传修复：resolveRegistryEntry 读侧按 opts.profile 分段缓存，此前缺省落 web 段
-          profile: cliProfileName,
-        }, { profileDir: cliProfileDir, profileName: cliProfileName })
+        })
       } catch (e) {
         if (e instanceof InstallGuardError) {
           err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
@@ -427,8 +422,9 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         err(res.pendingBuilds.length > 0 ? 'After user confirmation, retry echoing the list verbatim with --approved-builds <pkg,pkg>; dsh-m never approves all builds.' : 'dsh-m never approves all builds; resolve it in the official Settings → Plugins and retry.')
         return 1
       }
-      out(`✅ installed ${res.pkg} (${res.spec})`)
-      outBuildsNote(res, out)
+      const installed = res as InstallResult
+      out(`✅ installed ${installed.pkg} (${installed.spec})`)
+      outBuildsNote(installed, out)
       out('Restart DSH Web to take effect: dshm restart --yes')
       return 0
     }
@@ -442,14 +438,14 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         : undefined
       let res
       try {
-        res = await d.upgradePlugin(target, cfg, {
-          forceIncompatible: flags.force === true,
+        // ADR-0043 T5：受理点单点
+        res = await writeIntake.accept({
+          action: 'upgrade',
+          cfg,
+          pkg: target,
+          ...(flags.force === true ? { forceIncompatible: true } : {}),
           ...(approvedBuilds !== undefined && approvedBuilds.length > 0 ? { approvedBuilds } : {}),
-          namespace: 'cli',
-          channel: 'cli',
-          // web 梯 profile 漏传修复：resolveUpgradeTarget 梯读 opts.profile 分段缓存，此前缺省落 web 段
-          profile: cliProfileName,
-        }, { profileDir: cliProfileDir, profileName: cliProfileName })
+        })
       } catch (e) {
         if (e instanceof InstallGuardError) {
           err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
@@ -465,11 +461,12 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         err(res.pendingBuilds.length > 0 ? 'After user confirmation, retry echoing the list verbatim with --approved-builds <pkg,pkg>; dsh-m never approves all builds.' : 'dsh-m never approves all builds; resolve it in the official Settings → Plugins and retry.')
         return 1
       }
-      const from = res.fromVersion ? `v${res.fromVersion} → ` : ''
-      const to = res.version ? `v${res.version}` : res.sha ? res.sha.slice(0, 7) : 'latest'
-      out(`✅ upgraded ${res.pkg} (${from}${to})`)
-      outBuildsNote(res, out)
-      out(upgradeEffectLine(res.activation))
+      const upgraded = res as UpgradeResult
+      const from = upgraded.fromVersion ? `v${upgraded.fromVersion} → ` : ''
+      const to = upgraded.version ? `v${upgraded.version}` : upgraded.sha ? upgraded.sha.slice(0, 7) : 'latest'
+      out(`✅ upgraded ${upgraded.pkg} (${from}${to})`)
+      outBuildsNote(upgraded, out)
+      out(upgradeEffectLine(upgraded.activation))
       return 0
     }
 
@@ -479,7 +476,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       const offFlag = flags.off === true
       if (onFlag === offFlag) throw new Error('toggle requires exactly one of --on or --off')
       requireYes(flags, 'toggle plugin enabled state')
-      const res = await d.togglePlugin(target, onFlag, { channel: 'cli', profileDir: cliProfileDir, profileName: cliProfileName })
+      // ADR-0043 T5：受理点单点
+      const res = (await writeIntake.accept({ action: 'set-enabled', cfg, pkg: target, enabled: onFlag })) as import('./core/toggle.js').ToggleResult
       out(`✅ ${onFlag ? 'enabled' : 'disabled'} ${res.pkg} (profile file updated)`)
       if (res.applied === 'live') out('Took effect immediately in this process; the state persists across restarts.')
       else out('Restart DSH Web to take effect: dshm restart --yes')
@@ -489,7 +487,8 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     case 'uninstall': {
       const target = needFlag(flags, 'pkg')
       requireYes(flags, 'uninstall')
-      const res = await d.uninstallPlugin(target, cfg, { namespace: 'cli', channel: 'cli' }, { profileDir: cliProfileDir, profileName: cliProfileName })
+      // ADR-0043 T5：受理点单点
+      const res = (await writeIntake.accept({ action: 'uninstall', cfg, pkg: target })) as import('./core/market-mutation.js').UninstallResult
       out(`✅ uninstalled ${res.pkg}${res.liveDisabled ? ' (running UI taken offline first)' : ''}`)
       if (res.leftovers.length) out(`ℹ️  Suspected leftover data (not deleted): ${res.leftovers.join(', ')}`)
       out('Restart DSH Web to take effect: dshm restart --yes')

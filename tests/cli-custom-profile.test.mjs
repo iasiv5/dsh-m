@@ -5,18 +5,40 @@
  */
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, readdirSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { webProfileDir, desktopProfileDir, dshHome } from '../lib/core/env.js'
 
 async function runCapture(argv, deps = {}) {
+  // ADR-0043 T5：写命令经 deps.intake（真 intake + recordingLadder）；ladderScripts 按 --profile 名编段
   const { runCli } = await import('../lib/cli.js')
   const lines = []
   const errLines = []
   const code = await runCli(argv, deps, { out: (l) => lines.push(l), err: (l) => errLines.push(l) })
   return { code, text: lines.join('\n'), errText: errLines.join('\n') }
+}
+
+/** 写命令测试夹具：构造 CLI intake（channel 'cli'、policy 'cli'），ladderScripts 为记录+回放脚本。 */
+async function cliIntakeWith(profileName, profileDir, ladderScripts) {
+  const { createIntake, createLiveNetPort, createNullManagerPort, createWebLadder } = await import('../lib/core/intake.js')
+  const { recordingLadder } = await import('./helpers/intake-fakes.mjs')
+  const profile = { name: profileName, kind: 'web', dir: profileDir, source: 'fallback' }
+  // policy 'cli' 恒 web 梯（结构性）——脚本经 WebLadderTargets 缝注入（desktop 梯不可达占位）。
+  // 适配层：targets 四参形态收合为单 req 对象（与 recordingLadder 的 calls 记录形态一致）
+  const adapted = {}
+  for (const [k, fn] of Object.entries(ladderScripts)) {
+    if (k === 'set-enabled') adapted.setEnabled = (pkg, enabled, deps) => fn({ pkg, enabled, scope: deps?.scope, deps })
+    else adapted[k] = (a, b, c, d) => fn({ id: a, pkg: a, cfg: b, currentVersion: b === undefined ? undefined : undefined, ...c, deps: d })
+  }
+  const ladder = createWebLadder({}, adapted)
+  const { ladder: deadLadder } = recordingLadder({})
+  return createIntake(
+    { manager: createNullManagerPort(), net: createLiveNetPort(), ladder, desktopLadder: deadLadder },
+    { profile, namespace: 'cli', channel: 'cli', policy: 'cli' },
+  )
 }
 
 let cacheRoot = ''
@@ -36,43 +58,44 @@ const uninstallResult = { pkg: 'p', liveDisabled: false, needsRestart: true, lef
 const toggleResult = { pkg: 'p', enabled: true, applied: 'restart-required', via: 'fallback', warnings: [] }
 
 describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
-  it("--profile aqua install --id p → 放行，installFromRegistry deps 收 profileDir/profileName", async () => {
+  it("--profile aqua install --id p → 放行，installFromRegistry opts.scope 收 aqua dir/name（T4 scope 单源）", async () => {
     const captured = []
     const { code } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
-      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ id, deps }); return installResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { install: async (req) => { captured.push({ id: req.id, opts: req }); return installResult } }),
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it("--profile aqua upgrade --pkg p --yes → 放行，upgradePlugin deps 接线", async () => {
+  it("--profile aqua upgrade --pkg p --yes → 放行，upgradePlugin opts.scope 接线（T4）", async () => {
     const captured = []
     const { code } = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      upgradePlugin: async (pkg, cfg, opts, deps) => { captured.push({ pkg, deps }); return upgradeResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { upgrade: async (req) => { captured.push({ pkg: req.pkg, opts: req }); return upgradeResult } }),
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it("--profile aqua uninstall --pkg p --yes → 放行，uninstallPlugin deps 接线", async () => {
+  it("--profile aqua uninstall --pkg p --yes → 放行，uninstallPlugin opts.scope 接线（T4）", async () => {
     const captured = []
     const { code } = await runCapture(['uninstall', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      uninstallPlugin: async (pkg, cfg, opts, deps) => { captured.push({ pkg, deps }); return uninstallResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { uninstall: async (req) => { captured.push({ pkg: req.pkg, opts: req }); return uninstallResult } }),
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
-    assert.equal(captured[0].deps.profileName, 'aqua')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
-  it("--profile aqua toggle --pkg p --on --yes → 放行，togglePlugin deps 收 profileDir", async () => {
+  it("--profile aqua toggle --pkg p --on --yes → 放行，togglePlugin deps.scope 收 profileDir/name（T4）", async () => {
     const captured = []
     const { code } = await runCapture(['toggle', '--pkg', 'p', '--on', '--yes', '--profile', 'aqua'], {
-      togglePlugin: async (pkg, enabled, deps) => { captured.push({ pkg, enabled, deps }); return toggleResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { 'set-enabled': async (req) => { captured.push({ pkg: req.pkg, enabled: req.enabled, opts: req }); return toggleResult } }),
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua')
   })
 
   it('--profile desktop install → 拒绝并指引官方 Desktop 插件管理页', async () => {
@@ -92,14 +115,14 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
     assert.ok(errText.includes('cannot be used as a directory segment'), '拒绝文案锚（0.13.x 起 CLI 产出英文缺省）')
   })
 
-  it('无 flag install → web 零漂移（profileName web / dir webProfileDir()）', async () => {
+  it('无 flag install → web 零漂移（opts.scope 名 web / dir webProfileDir()，T4 scope 单源行为等值）', async () => {
     const captured = []
     const { code } = await runCapture(['install', '--id', 'p'], {
-      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ deps }); return installResult },
+      intake: await cliIntakeWith('web', webProfileDir(), { install: async (req) => { captured.push({ opts: req }); return installResult } }),
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].deps.profileDir, webProfileDir())
-    assert.equal(captured[0].deps.profileName, 'web')
+    assert.equal(captured[0].opts.scope.profile.dir, webProfileDir())
+    assert.equal(captured[0].opts.scope.profile.name, 'web')
   })
 
   it('doctor --profile aqua --json → profileDir 为 profiles/aqua；--profile desktop --json → desktopProfileDir()', async () => {
@@ -126,8 +149,8 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'list 已装枚举不得落 webProfileDir()')
-    assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
+    assert.equal(captured[0].scope.profile.dir, join(dshHome(), 'profiles', 'aqua'), 'list 已装枚举不得落 webProfileDir()')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'registry/社区缓存按 profile 分段')
   })
 
   it('--profile aqua outdated → listInstalledWithMeta opts 收 profileDir/profile', async () => {
@@ -139,8 +162,8 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'outdated 已装枚举不得落 webProfileDir()')
-    assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
+    assert.equal(captured[0].scope.profile.dir, join(dshHome(), 'profiles', 'aqua'), 'outdated 已装枚举不得落 webProfileDir()')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'registry/社区缓存按 profile 分段')
   })
 
   it('--profile aqua search kw → listMarket opts 收 profileDir/profile', async () => {
@@ -152,26 +175,25 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profileDir, join(dshHome(), 'profiles', 'aqua'), 'search 已装徽标不得落 webProfileDir()')
-    assert.equal(captured[0].profile, 'aqua', 'registry/社区缓存按 profile 分段')
+    assert.equal(captured[0].scope.profile.dir, join(dshHome(), 'profiles', 'aqua'), 'search 已装徽标不得落 webProfileDir()')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'registry/社区缓存按 profile 分段')
   })
 
   // ---------- web 梯 profile 漏传修复（0.13.5 前置）：写命令 opts 与 registry 读命令同段缓存 ----------
-  it('--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts 收 profile 名', async () => {
+  it('--profile aqua install / upgrade → installFromRegistry/upgradePlugin opts.scope 收 aqua（T4 scope 单源）', async () => {
     const captured = []
     const { code: installCode } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
-      installFromRegistry: async (id, cfg, opts, deps) => { captured.push({ fn: 'install', opts, deps }); return installResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { install: async (req) => { captured.push({ fn: 'install', opts: req }); return installResult } }),
     })
     assert.equal(installCode, 0)
-    assert.equal(captured[0].opts.profile, 'aqua', 'installFromRegistry opts.profile 与 desktop 臂同键同形态（resolveRegistryEntry 读侧缓存分段）')
-    assert.equal(captured[0].deps.profileName, 'aqua', 'deps 原样不动（写路径目录权威）')
+    assert.equal(captured[0].opts.scope.profile.name, 'aqua', 'installFromRegistry opts.scope 单源（registry 读侧缓存分段）')
+    assert.equal(captured[0].opts.scope.profile.dir, join(dshHome(), 'profiles', 'aqua'))
 
     const { code: upgradeCode } = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      upgradePlugin: async (pkg, cfg, opts, deps) => { captured.push({ fn: 'upgrade', opts, deps }); return upgradeResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { upgrade: async (req) => { captured.push({ fn: 'upgrade', opts: req }); return upgradeResult } }),
     })
     assert.equal(upgradeCode, 0)
-    assert.equal(captured[1].opts.profile, 'aqua', 'upgradePlugin opts.profile 同透传（resolveUpgradeTarget 梯）')
-    assert.equal(captured[1].deps.profileName, 'aqua', 'deps 原样不动')
+    assert.equal(captured[1].opts.scope.profile.name, 'aqua', 'upgradePlugin opts.scope 同透传')
   })
 
   it("--profile aqua registry → loadRegistry opts.profile === 'aqua'（读侧不再落 web 段缓存）", async () => {
@@ -183,8 +205,60 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
       },
     })
     assert.equal(code, 0)
-    assert.equal(captured[0].profile, 'aqua', 'dshm registry 读侧按 --profile 分段（与写命令同段）')
-    assert.equal(captured[0].namespace, 'cli', 'namespace 通道键不受影响')
+    assert.equal(captured[0].scope.profile.name, 'aqua', 'dshm registry 读侧按 --profile 分段（与写命令同段）')
+    assert.equal(captured[0].scope.namespace, 'cli', 'namespace 通道键不受影响')
+  })
+
+  it('陷阱 #23（ADR-0043 T5 收口）：--profile aqua 跑 registry 后缓存落 tmp/cli/ 段且无 tmp/host/ 段（段漂移 typecheck 不可检，fs 断言补位）', async () => {
+    // 真 loadRegistry（无假件）+ 环回线路成功（DSHM_REGISTRY_URL env 注入位）：writeCacheFile
+    // 真实落盘（bundled 兜底形态不写缓存，故必须走线路成功通路）；DSHM_CACHE_DIR 指 tmp 根
+    // （文件既有 env 隔离纪律）。namespace 段的落盘位置是本用例唯一断言面——对偶 T3b
+    // 「显式 web 同键」钉例（那边钉 web 段同键，这边钉 cli 段不漂向 host）。
+    const regFile = join(cacheRoot, 'loopback-registry.json')
+    writeFileSync(regFile, JSON.stringify({
+      version: 1,
+      plugins: [{ id: 'trap23', name: 'Trap23', description: 'd', category: 'essentials', tags: [], source: 'npm', npm: 'trap23-pkg' }],
+    }))
+    const server = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(readFileSync(regFile))
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = server.address().port
+    const prevCache = process.env.DSHM_CACHE_DIR
+    const prevUrl = process.env.DSHM_REGISTRY_URL
+    process.env.DSHM_CACHE_DIR = cacheRoot
+    process.env.DSHM_REGISTRY_URL = `http://127.0.0.1:${port}/registry.json`
+    try {
+      // 形态一：--profile aqua（非 web 名 → cacheRoot 加 profile 段）→ cache/aqua/cli/
+      const ra = await runCapture(['registry', '--profile', 'aqua'], {})
+      assert.equal(ra.code, 0, `registry --profile aqua 应 exit 0（环回线路 ready）：${ra.errText.slice(0, 200)}`)
+      assert.match(ra.text, /Trap23|trap23/, '环回 registry 的条目应出现在输出（线路确实走到环回源）')
+      const aquaCliDir = join(cacheRoot, 'aqua', 'cli')
+      assert.ok(existsSync(aquaCliDir), 'cache/aqua/cli/ 段目录应存在（profile 段 × cli namespace 段）')
+      const aquaFiles = existsSync(aquaCliDir) ? readdirSync(aquaCliDir) : []
+      assert.ok(aquaFiles.filter((f) => f.endsWith('.json')).length >= 1, `cache/aqua/cli/ 段应有缓存产物，实际：${aquaFiles.join(',')}`)
+
+      // 形态二：默认（web 名 → cacheRoot 旧路径基座）→ cache/cli/
+      const rw = await runCapture(['registry'], {})
+      assert.equal(rw.code, 0, `registry（默认 web）应 exit 0：${rw.errText.slice(0, 200)}`)
+      const webCliDir = join(cacheRoot, 'cli')
+      assert.ok(existsSync(webCliDir), 'cache/cli/ 段目录应存在（web 名走旧路径基座 × cli namespace 段）')
+      const webFiles = existsSync(webCliDir) ? readdirSync(webCliDir) : []
+      assert.ok(webFiles.filter((f) => f.endsWith('.json')).length >= 1, `cache/cli/ 段应有缓存产物，实际：${webFiles.join(',')}`)
+
+      // 段漂移防线：两种形态全程不得出现 host 段（cli 通道 namespace 恒 cli）
+      assert.ok(
+        !existsSync(join(cacheRoot, 'host')) && !existsSync(join(cacheRoot, 'aqua', 'host')),
+        '不得出现 cache/host/ 段（cli 通道 namespace 不得漂向 host）',
+      )
+    } finally {
+      server.close()
+      if (prevCache === undefined) delete process.env.DSHM_CACHE_DIR
+      else process.env.DSHM_CACHE_DIR = prevCache
+      if (prevUrl === undefined) delete process.env.DSHM_REGISTRY_URL
+      else process.env.DSHM_REGISTRY_URL = prevUrl
+    }
   })
 })
 
@@ -232,7 +306,7 @@ const approvalPendingResult = {
 describe('CLI 构建审批未遂分支与 --approved-builds（安全修订 sfind-5dbc…）', () => {
   it('install 未遂 → exit 1 + stderr 指引（名单 + 回显重试语法），stdout 不出现「✅ 已安装」', async () => {
     const { code, text, errText } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
-      installFromRegistry: async () => approvalPendingResult,
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { install: async () => approvalPendingResult }),
     })
     assert.equal(code, 1)
     assert.match(errText, /pending approval/)
@@ -244,7 +318,7 @@ describe('CLI 构建审批未遂分支与 --approved-builds（安全修订 sfind
   it('install --approved-builds a,b → opts.approvedBuilds 原样透传（逗号分隔，去空白）', async () => {
     const captured = []
     const { code } = await runCapture(['install', '--id', 'p', '--approved-builds', 'node-pty, node-sass', '--profile', 'aqua'], {
-      installFromRegistry: async (id, cfg, opts) => { captured.push(opts); return installResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { install: async (req) => { captured.push(req); return installResult } }),
     })
     assert.equal(code, 0)
     assert.deepEqual(captured[0].approvedBuilds, ['node-pty', 'node-sass'])
@@ -253,7 +327,7 @@ describe('CLI 构建审批未遂分支与 --approved-builds（安全修订 sfind
   it('install 无 --approved-builds → opts 无显式键（零漂移）', async () => {
     const captured = []
     const { code } = await runCapture(['install', '--id', 'p', '--profile', 'aqua'], {
-      installFromRegistry: async (id, cfg, opts) => { captured.push(opts); return installResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { install: async (req) => { captured.push(req); return installResult } }),
     })
     assert.equal(code, 0)
     assert.ok(!('approvedBuilds' in captured[0]))
@@ -262,14 +336,14 @@ describe('CLI 构建审批未遂分支与 --approved-builds（安全修订 sfind
   it('upgrade 未遂 → exit 1 + stderr 指引；--approved-builds 同款透传', async () => {
     const captured = []
     const blocked = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--profile', 'aqua'], {
-      upgradePlugin: async () => approvalPendingResult,
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { upgrade: async () => approvalPendingResult }),
     })
     assert.equal(blocked.code, 1)
     assert.match(blocked.errText, /pending approval/)
     assert.ok(!blocked.text.includes('✅ upgraded'), '未遂绝不冒充成功')
 
     const echoed = await runCapture(['upgrade', '--pkg', 'p', '--yes', '--approved-builds', 'node-pty', '--profile', 'aqua'], {
-      upgradePlugin: async (pkg, cfg, opts) => { captured.push(opts); return upgradeResult },
+      intake: await cliIntakeWith('aqua', join(dshHome(), 'profiles', 'aqua'), { upgrade: async (req) => { captured.push(req); return upgradeResult } }),
     })
     assert.equal(echoed.code, 0)
     assert.deepEqual(captured[0].approvedBuilds, ['node-pty'])

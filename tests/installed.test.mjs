@@ -9,6 +9,8 @@
  * 契约只承诺「读取/解析失败 → complete:false」，不承诺特定 errno）。
  * 运行：npm run build && node --test tests/installed.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -336,7 +338,7 @@ describe('listInstalledWithMeta icon 接线（ADR-0025 T3.4，market 级）', ()
     const pkgDir = join(dir, 'node_modules', 'dsh-iconic')
     mkdirSync(pkgDir, { recursive: true })
     writeFileSync(join(pkgDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
-    const res = await listInstalledWithMeta({}, { namespace: 'host', probeMode: 'none', icon: true }, iconWiringDeps(wiringItems(pkgDir)))
+    const res = await listInstalledWithMeta({}, { scope: SCOPE, probeMode: 'none', icon: true }, iconWiringDeps(wiringItems(pkgDir)))
     assert.match(String(res.items[0]?.iconDataUri), /^data:image\/svg\+xml;base64,/)
   })
 
@@ -344,7 +346,7 @@ describe('listInstalledWithMeta icon 接线（ADR-0025 T3.4，market 级）', ()
     const pkgDir = join(dir, 'node_modules', 'dsh-iconic')
     mkdirSync(pkgDir, { recursive: true })
     writeFileSync(join(pkgDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
-    const res = await listInstalledWithMeta({}, { namespace: 'host', probeMode: 'none' }, iconWiringDeps(wiringItems(pkgDir)))
+    const res = await listInstalledWithMeta({}, { scope: SCOPE, probeMode: 'none' }, iconWiringDeps(wiringItems(pkgDir)))
     assert.equal(res.items[0]?.iconDataUri, undefined)
   })
 })
@@ -380,7 +382,7 @@ describe('listMarket 市场条目 icon join（ADR-0025 增补，主人修订）'
       mkdirSync(pkgDir, { recursive: true })
       writeFileSync(join(pkgDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
       const items = [{ pkg: 'dsh-iconic', name: 'dsh-iconic', version: '1.0.0', description: '', homepage: '', spec: '1.0.0', source: 'npm', dsh: true, path: pkgDir, manifestIcon: './icon.svg' }]
-      const res = await listMarket({}, { namespace: 'host', limit: 10 }, marketDeps(items))
+      const res = await listMarket({}, { scope: SCOPE, limit: 10 }, marketDeps(items))
       const dump = JSON.stringify({ total: res.total, ids: res.items.map((i) => i.id) })
       const iconic = res.items.find((i) => i.id === 'dsh-iconic')
       const other = res.items.find((i) => i.id === 'dsh-other')

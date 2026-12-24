@@ -10,9 +10,9 @@ import { localUpgradeAllowSet } from './local-allow.js'
 import type { UpgradePath } from './market.js'
 import type { InstalledPlugin } from './installed.js'
 import type { InstallableEntry } from './market-mutation.js'
-import { loadRegistry as defaultLoadRegistry, type LoadedRegistry, type RegistryConfig, type RegistryCacheNamespace } from './registry.js'
+import { loadRegistry as defaultLoadRegistry, type LoadedRegistry, type RegistryConfig } from './registry.js'
+import type { ReadScope } from './intake.js'
 import { fetchCommunityCatalog as defaultFetchCommunityCatalog } from './community.js'
-import { WEB_PROFILE } from './env.js'
 
 export type UnsupportedReasonCode = 'local-spec' | 'github-spec-unparseable' | 'source-unresolvable'
 
@@ -156,7 +156,7 @@ export interface UpgradeTargetDeps {
  * registryUsable 门 → 主清单 matchInstalledByEntry → 物化合并市场 lookupInstalledAll
  * （含 displaced 让位条目；reject 窄 catch 吞为 miss）→ 合成兜底 / unsupported。
  * profile 透传逐点复刻现行两梯（mergedOutcome 的 profile 必传且无内部缺省，错传将使
- * 社区物化代缓存段错位）：mergedOutcome 传 `opts.profile ?? WEB_PROFILE`；
+ * 社区物化代缓存段错位）：mergedOutcome 传 `opts.scope.profile.name`（T3b 收必填 scope）；
  * communityTask / loadRegistry 传 raw `opts.profile`（二者内部自缺省）。
  * issue #76/ADR-0038：unsupported 判定提前到 registry 加载之前——名单外本地 spec 不触网、
  * 不发起任何请求，直接结构化拒绝（message 模板与尾臂逐字同形）；名单内继续既有编排序。
@@ -167,7 +167,7 @@ export interface UpgradeTargetDeps {
 export async function resolveUpgradeTarget(
   target: InstalledPlugin,
   cfg: RegistryConfig,
-  opts: { namespace?: RegistryCacheNamespace; profile?: string; signal?: AbortSignal } = {},
+  opts: { scope: ReadScope; signal?: AbortSignal },
   deps: UpgradeTargetDeps = {},
 ): Promise<UpgradeTargetResolution> {
   const allow = localUpgradeAllowSet(cfg)
@@ -177,15 +177,15 @@ export async function resolveUpgradeTarget(
   if (early?.code === 'local-spec' && !localOverwriteAllowed(target, allow)) {
     return { kind: 'unsupported', reason: { code: early.code, detail: early.detail, message: `「${target.pkg}」无法自动升级：${early.detail}` } }
   }
-  const loaded = deps.loaded ?? await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
+  const loaded = deps.loaded ?? await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: opts.scope })
   if (loaded.status !== 'unavailable') {
     const primary = loaded.registry.plugins.find((e) => matchInstalledByEntry(e, [target]))
     if (primary) return { kind: 'resolved', entry: primary, matchPath: 'primary' }
     try {
-      const communityTask = (deps.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { namespace: opts.namespace ?? 'host', signal: opts.signal, profile: opts.profile })
+      const communityTask = (deps.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { scope: opts.scope, signal: opts.signal })
       const outcome = await mergedOutcome({
-        namespace: opts.namespace ?? 'host',
-        profile: opts.profile ?? WEB_PROFILE,
+        namespace: opts.scope.namespace,
+        profile: opts.scope.profile.name,
         cfg,
         registry: loaded,
         communityTask,

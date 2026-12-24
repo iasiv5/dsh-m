@@ -4,6 +4,8 @@
  * 直测真实 runDoctor（测试进程 runtimeVersion 必为 null——正好覆盖降级路径，评审 R2.1 分工）。
  * 运行：npm run build && node --test tests/doctor-api.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -45,7 +47,7 @@ function mockRes() {
 
 async function callDoctor(profileDir) {
   const dispatcher = createApiDispatcher({
-    controller: createRegistryController({}),
+    controller: createRegistryController({}, { scope: SCOPE }),
     pkg: { name: 'dsh-m', version: '0.0.0-test' },
     profile: { name: 'web', kind: 'web', dir: profileDir, source: 'fallback' },
     deps: { rejectRequest: () => undefined },
@@ -104,7 +106,7 @@ describe('doctor method', () => {
     writeFileSync(join(desk, 'package.json'), JSON.stringify({ dependencies: { 'some-pkg': '1.0.0' } }))
     writeFileSync(join(desk, 'node_modules', 'some-pkg', 'package.json'), JSON.stringify({ name: 'some-pkg', version: '1.0.0' }))
     const dispatcher = createApiDispatcher({
-      controller: createRegistryController({}),
+      controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'desktop', kind: 'desktop', dir: desk, source: 'host' },
       deps: { rejectRequest: () => undefined },

@@ -21,12 +21,8 @@ import {
   listMarket,
   type InstalledResult,
 } from './core/market.js'
-import {
-  installFromRegistry,
-  uninstallPlugin,
-  upgradePlugin,
-  InstallGuardError,
-} from './core/market-mutation.js'
+import { InstallGuardError } from './core/market-mutation.js'
+import type { MutationIntake } from './core/intake.js'
 import type { CommunityRegistrySummary } from './core/merged-market.js'
 import type { RegistryConfig, RegistryEntry, RegistryState } from './core/registry.js'
 import { COMMUNITY_CATEGORY_LABELS } from './core/community.js'
@@ -36,10 +32,8 @@ import { unsupportedCauseLabel } from './core/upgrade-target.js'
 import { appExitFromContext, scheduleRestart, type RestartResult } from './core/restart.js'
 import { readLastRestart, foldLastRestartIntoJournal, describeLastRestart, type LastRestartState } from './core/restart-state.js'
 import type { OperationChannel } from './core/external-journal.js'
-import { togglePlugin as coreTogglePlugin, type ToggleResult } from './core/toggle.js'
-import { resolveActiveProfile, assertWriteAllowed, type ActiveProfile } from './core/active-profile.js'
-import { desktopInstallFromRegistry, desktopToggle, desktopUninstall, desktopUpgradeFromRegistry } from './core/profile-ops.js'
-import { routeWebMutation } from './core/exec-route.js'
+import type { ToggleResult } from './core/toggle.js'
+import { resolveActiveProfile, type ActiveProfile } from './core/active-profile.js'
 
 /** 分类中文标签（0.7.0 Task 5）：精选 5 类（单一事实源 market-query PRIMARY_CATEGORY_LABELS）+ 社区已知标签（单一事实源 COMMUNITY_CATEGORY_LABELS）；未知 slug 原样。 */
 function categoryLabelOf(category: string): string {
@@ -82,26 +76,15 @@ export function latestErrorCodeReason(code: string | null | undefined): string {
   }
 }
 
-/** 可注入 market 依赖（测试用；生产走真实 core）。 */
+/**
+ * 可注入 market 依赖（测试用；生产走真实 core）。ADR-0043 T5：写字段（install/uninstall/
+ * upgrade/toggle/desktop 五入口/routeWebMutation/getService/ensureService）删除——写路径测试
+ * 缝由 intake 端口假件（createIntake + recordingLadder）承接。
+ */
 export interface ToolMarketDeps {
   listMarket?: typeof listMarket
   listInstalledWithMeta?: typeof listInstalledWithMeta
-  installFromRegistry?: typeof installFromRegistry
-  uninstallPlugin?: typeof uninstallPlugin
-  upgradePlugin?: typeof upgradePlugin
   restart?: (port: number | null, channel?: OperationChannel) => RestartResult
-  togglePlugin?: typeof coreTogglePlugin
-  /** 0.9.0：Desktop adapter 注入（测试可替换；生产 = profile-ops 实现） */
-  desktopInstall?: typeof desktopInstallFromRegistry
-  desktopToggle?: typeof desktopToggle
-  /** 0.9.8：Desktop 卸载/升级委派（dsh-market 同策略；生产 = profile-ops 实现） */
-  desktopUninstall?: typeof desktopUninstall
-  desktopUpgrade?: typeof desktopUpgradeFromRegistry
-  /** 0.9.8：官方服务探测/惰性拉起（host.ts 共用同一解析器；缺省退回外层 ctx 一次性 get） */
-  getService?: () => unknown
-  ensureService?: (timeoutMs?: number) => Promise<unknown>
-  /** ADR-0034（issue #65）：web 执行能力门（测试注入缝；生产 = exec-route 实现） */
-  routeWebMutation?: typeof routeWebMutation
 }
 
 function cloneJson(value: unknown) {
@@ -134,27 +117,16 @@ export function registerTools(
   cfg: RegistryConfig,
   deps: ToolMarketDeps = {},
   profile: ActiveProfile = resolveActiveProfile(ctx),
+  intake?: MutationIntake,
 ): void {
   const m = {
     listMarket: deps.listMarket ?? listMarket,
     listInstalledWithMeta: deps.listInstalledWithMeta ?? listInstalledWithMeta,
-    installFromRegistry: deps.installFromRegistry ?? installFromRegistry,
-    uninstallPlugin: deps.uninstallPlugin ?? uninstallPlugin,
-    upgradePlugin: deps.upgradePlugin ?? upgradePlugin,
-    desktopInstall: deps.desktopInstall ?? desktopInstallFromRegistry,
-    desktopToggle: deps.desktopToggle ?? desktopToggle,
-    desktopUninstall: deps.desktopUninstall ?? desktopUninstall,
-    desktopUpgrade: deps.desktopUpgrade ?? desktopUpgradeFromRegistry,
   }
   const restart = deps.restart ?? ((port: number | null = null, channel?: OperationChannel) =>
     scheduleRestart(port, { appExit: appExitFromContext(ctx), channel }))
-  const toggle = deps.togglePlugin ?? coreTogglePlugin
-  // 开关委派服务探测（ADR-0001）：运行时按存在性，不判版本号。
-  // 0.9.8：host.ts 共用解析器（双上下文 + 惰性拉起）优先；缺省退回外层 ctx 一次性 get（旧行为）。
-  const getService = deps.getService ?? ((): unknown =>
-    (ctx as unknown as { get?: (name: string) => unknown }).get?.('pluginManager'))
-  const ensureService = deps.ensureService
-  const routeGate = deps.routeWebMutation ?? routeWebMutation
+  // ADR-0043 T5：受理点必传（host.ts 生产装配；测试经 createIntake + recordingLadder 构造）
+  const writeIntake = intake as MutationIntake
 
   registerGated(ctx, defineTool({
     name: 'dshm_search',
@@ -209,11 +181,9 @@ export function registerTools(
         limit,
         withLatest: false,
         withPublishedAt: true,
-        namespace: 'host',
+        scope: { profile, namespace: 'host' },
         deadlineMs: SEARCH_CORE_DEADLINE_MS,
         signal: exec?.signal,
-        profileDir: profile.dir,
-        profile: profile.name,
       })
       // 安装标注唯一来源：listMarket 的单次 profile 快照。
       // 状态不完整且存在可被误标的条目时 fail-closed——不把未知安装状态呈现成未安装；
@@ -280,11 +250,9 @@ export function registerTools(
     timeoutMs: INSTALLED_TOOL_TIMEOUT_MS,
     async execute(args, exec) {
       const result: InstalledResult = await m.listInstalledWithMeta(cfg, {
-        namespace: 'host',
+        scope: { profile, namespace: 'host' },
         deadlineMs: INSTALLED_CORE_DEADLINE_MS,
         signal: exec?.signal,
-        profileDir: profile.dir,
-        profile: profile.name,
         force: args.refresh === true,
       })
       const unavailable = result.registryState.status === 'unavailable'
@@ -351,23 +319,17 @@ export function registerTools(
       if (!id) throw new Error('Missing registry id')
       const version = typeof args.version === 'string' && args.version.trim() ? args.version.trim() : undefined
       const force = args.force === true
-      // 0.9.0：desktop → 官方 pluginManager 委派（新包）；未知 profile → 结构化拒绝
-      const desktopInstallArm = async () => {
-        assertWriteAllowed(profile, 'install')
-        // 0.9.8：补传服务解析 deps（此前漏传 → desktop 安装恒 no-manager，实机 2026-10-01）
-        // issue #41：approvedBuilds 条件展开（空数组视为缺省，与 core :515 同构）——不传时 opts 形态零漂移
-        return cloneJson(await m.desktopInstall(id, cfg, { version, forceIncompatible: force, namespace: 'host', profile: profile.name, profileDir: profile.dir, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { getService: getService as never, ensureService: ensureService as never }))
-      }
-      if (profile.kind !== 'web') return desktopInstallArm()
-      // ADR-0034（issue #65）：web 执行能力门——spawn 残局委派 desktop ops / 结构化拒绝（进事务前）
-      const route = await routeGate({ getService: getService as never, ensureService: ensureService as never, op: 'install' })
-      if (route.route === 'refuse') throw route.error
-      if (route.route === 'delegate') return desktopInstallArm()
+      // ADR-0043 T5：受理点单点（desktop 委派/执行能力门/会话在 intake 内承接）。
+      // 安全修订 sfind-5dbc…：approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）随请求透传。
       try {
-        // ADR-0030：web 分支补 profileDir/profileName（此前缺省落 webProfileDir()——issue #39 写路径错配）
-        // 安全修订 sfind-5dbc…：web 路径同样消费 approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）
-        // web 梯 profile 漏传修复：opts.profile 与 desktop 臂同键（resolveRegistryEntry 读侧缓存按 profile 分段）
-        return cloneJson(await m.installFromRegistry(id, cfg, { version, forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
+        return cloneJson(await writeIntake.accept({
+          action: 'install',
+          cfg,
+          id,
+          ...(version !== undefined ? { version } : {}),
+          ...(force ? { forceIncompatible: true } : {}),
+          ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}),
+        }))
       } catch (err) {
         if (err instanceof InstallGuardError) {
           // 结构化 error result（M2 Task 3 ㉑-㉜）：不渲染「已安装」，无 force 通道；restartSafe 随结果携带
@@ -406,12 +368,8 @@ export function registerTools(
       const target = String(args.pkg || '').trim()
       if (!target) throw new Error('Missing pkg')
       if (typeof args.enabled !== 'boolean') throw new Error('Missing enabled (boolean)')
-      // 0.9.0：desktop → 官方管理器委派（服务缺席结构化拒绝）；web → 既有委派/降级
-      if (profile.kind !== 'web') {
-        assertWriteAllowed(profile, 'set-enabled')
-        return cloneJson(await m.desktopToggle(target, args.enabled, { getService: getService as never, ensureService: ensureService as never, profileDir: profile.dir, profileName: profile.name, channel: 'host-tool' }))
-      }
-      return cloneJson(await toggle(target, args.enabled, { getService: getService as never, channel: 'host-tool', profileDir: profile.dir, profileName: profile.name }))
+      // ADR-0043 T5：受理点单点（set-enabled 永不过执行能力门；desktop 委派在梯内承接）
+      return cloneJson(await writeIntake.accept({ action: 'set-enabled', cfg, pkg: target, enabled: args.enabled }))
     },
   }), () => sessionToolsEnabled(cfg))
 
@@ -437,17 +395,8 @@ export function registerTools(
     async execute(args) {
       const target = String(args.pkg || '').trim()
       if (!target) throw new Error('Missing pkg')
-      assertWriteAllowed(profile, 'uninstall')
-      const desktopUninstallArm = async () => {
-        // 0.9.8：desktop → 官方管理器 removeBundle（dsh-market 同策略；此前该工具在 desktop 走 web 事务必然错位）
-        return cloneJson(await m.desktopUninstall(target, { getService: getService as never, ensureService: ensureService as never, profileDir: profile.dir, channel: 'host-tool' }))
-      }
-      if (profile.kind !== 'web') return desktopUninstallArm()
-      // ADR-0034（issue #65）：web 执行能力门
-      const route = await routeGate({ getService: getService as never, ensureService: ensureService as never, op: 'uninstall' })
-      if (route.route === 'refuse') throw route.error
-      if (route.route === 'delegate') return desktopUninstallArm()
-      return cloneJson(await m.uninstallPlugin(target, cfg, { namespace: 'host', channel: 'host-tool' }, { profileDir: profile.dir, profileName: profile.name }))
+      // ADR-0043 T5：受理点单点（desktop removeBundle 委派在梯内承接）
+      return cloneJson(await writeIntake.accept({ action: 'uninstall', cfg, pkg: target }))
     },
   }), () => sessionToolsEnabled(cfg))
 
@@ -479,21 +428,15 @@ export function registerTools(
       const target = String(args.pkg || '').trim()
       if (!target) throw new Error('Missing pkg')
       const force = args.force === true
-      assertWriteAllowed(profile, 'upgrade')
-      const desktopUpgradeArm = async () => {
-        // 0.9.8：desktop → 官方管理器覆盖安装（dsh-market 同策略；此前该工具在 desktop 走 web 事务必然错位）
-        // issue #41：approvedBuilds 条件展开（空数组视为缺省，与 core :515 同构）——不传时 opts 形态零漂移
-        return cloneJson(await m.desktopUpgrade(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, profileDir: profile.dir, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { getService: getService as never, ensureService: ensureService as never }))
-      }
-      if (profile.kind !== 'web') return desktopUpgradeArm()
-      // ADR-0034（issue #65）：web 执行能力门
-      const route = await routeGate({ getService: getService as never, ensureService: ensureService as never, op: 'upgrade' })
-      if (route.route === 'refuse') throw route.error
-      if (route.route === 'delegate') return desktopUpgradeArm()
+      // ADR-0043 T5：受理点单点（desktop 覆盖安装/SELF_PKG 缝改道在梯内承接）
       try {
-        // 安全修订 sfind-5dbc…：web 路径同样消费 approvedBuilds 回显（needsBuildApproval 未遂后的重试通道）
-        // web 梯 profile 漏传修复：opts.profile 与 desktop 臂同键（resolveUpgradeTarget 梯读侧缓存按 profile 分段）
-        return cloneJson(await m.upgradePlugin(target, cfg, { forceIncompatible: force, namespace: 'host', profile: profile.name, channel: 'host-tool', ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}) }, { profileDir: profile.dir, profileName: profile.name }))
+        return cloneJson(await writeIntake.accept({
+          action: 'upgrade',
+          cfg,
+          pkg: target,
+          ...(force ? { forceIncompatible: true } : {}),
+          ...(Array.isArray(args.approvedBuilds) && args.approvedBuilds.length > 0 ? { approvedBuilds: args.approvedBuilds.map(String) } : {}),
+        }))
       } catch (err) {
         if (err instanceof InstallGuardError) {
           return { ok: false, guard: true, message: err.message, ...err.toWire() }
@@ -524,7 +467,7 @@ export function registerTools(
     }),
     timeoutMs: 15_000,
     async execute() {
-      assertWriteAllowed(profile, 'restart')
+      writeIntake.assertAllowed('restart')
       const res = cloneJson(restart(null, 'host-tool'))
       // #51/ADR-0032（F1 修复）：惰性折叠外部通道 journal 先于读取——读取态携带 foldedAt（幂等证据）；
       // fold fail-open（B6 不反噬）；无此折叠，外部通道重启的终态只有面板横幅流程才落账。

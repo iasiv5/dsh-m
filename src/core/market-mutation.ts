@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { dshHome, webProfileDir, WEB_PROFILE } from './env.js'
+import { dshHome } from './env.js'
 import { parseLockfile } from './lockfile.js'
 import {
   runProfileTransaction,
@@ -49,9 +49,12 @@ import {
   npmLatest as defaultNpmLatest,
   npmVersion,
 } from './versions.js'
-import { invalidateLatestForEntry, DEFAULT_DEADLINE_MS, type MarketDeps, type RegistryRuntimeOptions } from './market.js'
+import { invalidateLatestForEntry, DEFAULT_DEADLINE_MS, type MarketDeps } from './market.js'
+import type { ReadScope } from './intake.js'
 
 // ---------- 安装 / 升级 ----------
+
+/** 读侧作用域（ADR-0043 T4 写侧必填单一形态）。 */
 
 /** 安装/升级路径可注入依赖（测试用；生产走真实实现）。Task 9 起事务注入走 `transaction`。 */
 export interface InstallDeps extends Partial<MarketDeps> {
@@ -64,10 +67,6 @@ export interface InstallDeps extends Partial<MarketDeps> {
   classifyActivation?: (pkg: string, fromVersion: string, toVersion: string) => Promise<ActivationClassification>
   /** 事务依赖注入（runner/预热/退避/tmpdir 等）；B3 预热统一走 transaction.warmPackument */
   transaction?: TransactionDeps
-  /** 目标 profile 目录（0.9.0 双 profile；缺省 webProfileDir()；transaction.profileDir 优先） */
-  profileDir?: string
-  /** 目标 profile 名（ADR-0030）：只传给事务作 `dsh plugin --profile <名>`；transaction.profileName 优先 */
-  profileName?: string
   /** 外部操作直落钩子注入（0.9.79 ADR-0018，R3-1；缺省 = 真实现 appendExternalOperation） */
   appendExternalOperation?: AppendExternalOperation
 }
@@ -136,10 +135,11 @@ function buildApprovalPendingOf(result: FailedTransactionResult, id: string, pkg
 export async function resolveRegistryEntry(
   id: string,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallableEntry> {
-  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
+  const entryScope = opts.scope
+  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: entryScope })
   if (loaded.status === 'unavailable') {
     throw fail('REGISTRY_LISTING_UNAVAILABLE', `收录清单不可用，无法安装 ${id}；请检查 registry 配置或网络后重试`, 500, 'target')
   }
@@ -150,10 +150,10 @@ export async function resolveRegistryEntry(
   // 含 displaced 让位条目——id-让位条目今日可装，语义零变化）；同身份命中免每装机 4,400 条重 adapt。
   // communityTask reject 透传，由窄 catch 吞为 miss（与旧 findCommunityInstallEntry 同构 →「没有该条目」）。
   try {
-    const communityTask = (deps?.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { namespace: opts.namespace ?? 'host', signal: opts.signal, profile: opts.profile })
+    const communityTask = (deps?.fetchCommunityCatalog ?? defaultFetchCommunityCatalog)(cfg, { scope: entryScope, signal: opts.signal })
     const outcome = await mergedOutcome({
-      namespace: opts.namespace ?? 'host',
-      profile: opts.profile ?? WEB_PROFILE,
+      namespace: opts.scope.namespace,
+      profile: opts.scope.profile.name,
       cfg,
       registry: loaded,
       communityTask,
@@ -170,7 +170,7 @@ export async function resolveRegistryEntry(
 export async function installFromRegistry(
   id: string,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
   // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，成功与失败都记；append 失败被钩子吞（R1-1）
@@ -210,26 +210,8 @@ export type InstallableEntry = Pick<RegistryEntry, 'id' | 'source' | 'npm' | 'gi
 
 // ---------- M2 Task 3：统一 mutation session + 装后守卫 + 补偿接线 ----------
 
-let sessionTail: Promise<unknown> = Promise.resolve()
-
-/**
- * 统一 mutation 串行区间（模块级 FIFO，非重入）：包住全部五个 profile mutation 入口
- * （installFromRegistry / upgradePlugin / uninstallPlugin / selfUpgrade / toggle）。
- * session 单点获取——只在 core façade 获取（toggle 在 togglePlugin 本体），host-api/tools/CLI
- * 层不得重复获取（session 非重入，多层重复获取会死锁）。锁序：mutation session 外层 →
- * toggle file lock / 事务 FIFO 内层。
- */
-export async function withMutationSession<T>(fn: () => Promise<T>): Promise<T> {
-  const run = sessionTail.then(
-    () => fn(),
-    () => fn(),
-  )
-  sessionTail = run.then(
-    () => undefined,
-    () => undefined,
-  )
-  return run
-}
+// ADR-0043 T5：会话实现迁 intake.ts（受理点单点获取）；既有 tests 直引符号经此 re-export 兼容。
+export { withMutationSession } from './intake.js'
 
 /** 守卫拦截的结构化错误（非成功状态）：三端按 kind/needsRestart/restartSafe 渲染，无 force 通道。 */
 export class InstallGuardError extends Error {
@@ -474,6 +456,7 @@ async function throwCompensated(args: {
   deps?: TransactionDeps
   evidence: CompensateEvidence
   prior: ReturnType<typeof derivePrior>
+  scope: ReadScope
 }): Promise<never> {
   const { pkg, guard, deps, evidence, prior } = args
   const violations = guard.violations
@@ -489,6 +472,7 @@ async function throwCompensated(args: {
     comp = await runProfileTransaction(
       { kind: 'compensate-install', pkg, evidence, prior: priorForTx },
       deps,
+      args.scope,
     )
   } catch (err) {
     throw new InstallGuardError({
@@ -518,7 +502,7 @@ async function throwCompensated(args: {
     // 复读 profile 实况决定 restartSafe（不因零写入直接 false）
     let pkgStillThere = false
     try {
-      const now = await capturePreMutationState(deps?.profileDir ?? webProfileDir())
+      const now = await capturePreMutationState(args.deps?.profileDir ?? args.scope.profile.dir)
       pkgStillThere = now.kind === 'snapshot' && pkg in now.snapshot.deps
     } catch {
       pkgStillThere = true
@@ -573,10 +557,11 @@ function guardManualRequired(message: string, violations: GuardViolation[]): Ins
 export async function installEntry(
   entry: InstallableEntry,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[] } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
-  return withMutationSession(() => installEntryLocked(entry, cfg, opts, deps))
+  // ADR-0043 T5：会话由受理点 accept 单点获取（此前本入口自包——flip 后 *Locked 直通）
+  return installEntryLocked(entry, cfg, opts, deps)
 }
 
 /** installEntry 主体（session 区间内）。入口约定：installFromRegistry 走 installEntry（获取 session）；
@@ -584,13 +569,13 @@ export async function installEntry(
 async function installEntryLocked(
   entry: InstallableEntry,
   cfg: RegistryConfig = {},
-  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[] } & RegistryRuntimeOptions = {},
+  opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
   const timeoutMs = cfg.timeoutMs ?? 20_000
-  const profileDir = deps?.transaction?.profileDir ?? deps?.profileDir ?? webProfileDir()
-  // ADR-0030：profile 名与 dir 同优先级（transaction 显式值 > 顶层字段）；只进子进程 argv，不进文件路径
-  const profileName = deps?.transaction?.profileName ?? deps?.profileName
+  // ADR-0043 T4：scope 是唯一事实源（transaction 显式注入仅供测试 tmpdir 隔离）；只进子进程 argv，不进文件路径
+  const profileDir = deps?.transaction?.profileDir ?? opts.scope.profile.dir
+  const profileName = deps?.transaction?.profileName ?? opts.scope.profile.name
   const d = {
     npmLatest: deps?.npmLatest ?? defaultNpmLatest,
     npmVersion: deps?.npmVersion ?? npmVersion,
@@ -652,6 +637,7 @@ async function installEntryLocked(
         // 安全修订 sfind-5dbc…：已获用户确认的构建包名回显（ladder 只对回显项写 allowBuilds）
         ...(opts.approvedBuilds !== undefined ? { approvedBuilds: opts.approvedBuilds } : {}),
       },
+      opts.scope,
     )
     if (!result.ok) {
       const pending = buildApprovalPendingOf(result, entry.id, pkg, `${pkg}@${version}`)
@@ -666,7 +652,7 @@ async function installEntryLocked(
     })
     if (guard.unavailable.length > 0) {
       // 0.9.20 ①：事务已 committed（守卫不可定 fail-open 亦是成功态）→ 定向作废该条目 latest 缓存
-      invalidateLatestForEntry(opts.namespace, entry)
+      invalidateLatestForEntry(opts.scope.namespace, entry)
       return {
         id: entry.id,
         pkg: result.pkg ?? pkg,
@@ -695,11 +681,12 @@ async function installEntryLocked(
           integrity: expectedIntegrity ?? '',
         },
         prior,
+        scope: opts.scope,
       })
     }
     const notes = result.healActions.map((h) => h.note).filter((n) => n !== '')
     // 0.9.20 ①：安装成功 → 定向作废该条目 latest 缓存（只失效不回写，ADR-0006）
-    invalidateLatestForEntry(opts.namespace, entry)
+    invalidateLatestForEntry(opts.scope.namespace, entry)
     return {
       id: entry.id,
       pkg: result.pkg ?? pkg,
@@ -752,6 +739,7 @@ async function installEntryLocked(
         // 安全修订 sfind-5dbc…：github 源的 prepare 拦截（ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED）同样走逐项同意
         ...(opts.approvedBuilds !== undefined ? { approvedBuilds: opts.approvedBuilds } : {}),
       },
+      opts.scope,
     )
     if (!result.ok) {
       const pending = buildApprovalPendingOf(result, entry.id, candidate, `github:${entry.github}#${sha}`)
@@ -788,7 +776,7 @@ async function installEntryLocked(
     })
     if (guard.unavailable.length > 0) {
       // 0.9.20 ①：事务已 committed（守卫不可定 fail-open 亦是成功态）→ 定向作废该条目 latest 缓存
-      invalidateLatestForEntry(opts.namespace, entry)
+      invalidateLatestForEntry(opts.scope.namespace, entry)
       const notes = result.healActions.map((h) => h.note).filter((n) => n !== '')
       return {
         id: entry.id,
@@ -818,11 +806,12 @@ async function installEntryLocked(
         deps: deps?.transaction,
         evidence: { source: 'github', pinnedSpec: `github:${entry.github}#${sha}`, sha, lockCommitIdentity: lockCommit },
         prior,
+        scope: opts.scope,
       })
     }
     const notes = result.healActions.map((h) => h.note).filter((n) => n !== '')
     // 0.9.20 ①：安装成功 → 定向作废该条目 latest 缓存（只失效不回写，ADR-0006）
-    invalidateLatestForEntry(opts.namespace, entry)
+    invalidateLatestForEntry(opts.scope.namespace, entry)
     return {
       id: entry.id,
       pkg: realKey,
@@ -853,43 +842,37 @@ export interface UninstallResult {
 export interface UninstallDeps {
   /** Task 6 起：卸载走事务（validate 前置 + 快照 + 回滚）；注入仅为可测试性 */
   transaction?: TransactionDeps
-  /** 目标 profile 目录（ADR-0030；缺省 webProfileDir()；transaction.profileDir 优先） */
-  profileDir?: string
-  /** 目标 profile 名（ADR-0030）：只作 `dsh plugin --profile <名>`；transaction.profileName 优先 */
-  profileName?: string
   /** 外部操作直落钩子注入（0.9.79 ADR-0018，R3-1；缺省 = 真实现） */
   appendExternalOperation?: AppendExternalOperation
 }
 
 /** 卸载：validate（严格读取）→ live-disable → 摘补丁 → pnpm remove → verify gone（DESIGN.md §3：删包不删数据）。 */
-export function uninstallPlugin(
+export async function uninstallPlugin(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: { channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps: UninstallDeps = {},
 ): Promise<UninstallResult> {
-  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，session 区间内保持单写者
-  return withMutationSession(async () => {
-    try {
-      const result = await uninstallPluginLocked(pkg, cfg, opts, deps)
-      await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'ok', {
-        appendExternalOperation: deps.appendExternalOperation,
-      })
-      return result
-    } catch (err) {
-      await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'failed', {
-        reason: errText(err),
-        appendExternalOperation: deps.appendExternalOperation,
-      })
-      throw err
-    }
-  })
+  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩（ADR-0043 T5：journal 随 accept 的 session 区间内执行，trap #12）
+  try {
+    const result = await uninstallPluginLocked(pkg, cfg, opts, deps)
+    await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'ok', {
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    return result
+  } catch (err) {
+    await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'failed', {
+      reason: errText(err),
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    throw err
+  }
 }
 
 async function uninstallPluginLocked(
   pkg: string,
-  _cfg: RegistryConfig = {},
-  opts: RegistryRuntimeOptions = {},
+  _cfg: RegistryConfig,
+  opts: { channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps: UninstallDeps = {},
 ): Promise<UninstallResult> {
   // 保护门（Task 12，grilling Q3）：dsh-m 自身与官方宿主命脉拒绝卸载（升级不受影响）
@@ -903,14 +886,15 @@ async function uninstallPluginLocked(
     { kind: 'uninstall', pkg, signal: opts.signal },
     {
       ...deps.transaction,
-      profileDir: deps.transaction?.profileDir ?? deps.profileDir,
-      profileName: deps.transaction?.profileName ?? deps.profileName,
+      profileDir: deps.transaction?.profileDir ?? opts.scope.profile.dir,
+      profileName: deps.transaction?.profileName ?? opts.scope.profile.name,
     },
+    opts.scope,
   )
   if (!result.ok) throw new TransactionError(result)
   // 0.9.20 ①：卸载成功 → 尽力作废 npm-only 键（github 条目的 gh: 键无法由 pkg 名重构，
   // 交由 TTL 自然过期——卸载后已装列表无此条目，不存在「已装/最新」自相矛盾场景）
-  invalidateLatestCache(opts.namespace ?? 'host', `npm:${pkg}`)
+  invalidateLatestCache(opts.scope.namespace, `npm:${pkg}`)
   const orphaned = result.orphanedPatchFiles ?? []
   const leftovers = [...new Set([...leftoverCandidates(pkg), ...orphaned])]
   return {
@@ -929,67 +913,67 @@ export interface UpgradeResult extends InstallResult {
 }
 
 /** 升级 = 按最新重新安装（npm 拉最新精确版；github 重新锁 HEAD）。 */
-export function upgradePlugin(
+export async function upgradePlugin(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: { forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<UpgradeResult | (BuildApprovalPending & { fromVersion?: string })> {
-  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，session 区间内保持单写者
-  return withMutationSession(async () => {
-    try {
-      const result = await upgradePluginLocked(pkg, cfg, opts, deps)
-      if ('needsBuildApproval' in result) {
-        // 构建审批未遂：journal 记 failed（与 desktop profile-ops 同语义），不冒充成功
-        await journalExternalOperation(opts.channel, { kind: 'upgrade', target: pkg }, 'failed', {
-          reason: result.message,
-          appendExternalOperation: deps?.appendExternalOperation,
-        })
-        return result
-      }
-      await journalExternalOperation(
-        opts.channel,
-        {
-          kind: 'upgrade',
-          target: pkg,
-          ...(result.fromVersion ? { fromVersion: result.fromVersion } : {}),
-          ...(result.version ? { toVersion: result.version } : {}),
-        },
-        'ok',
-        { appendExternalOperation: deps?.appendExternalOperation },
-      )
-      return result
-    } catch (err) {
+  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩（ADR-0043 T5：journal 随 accept 的 session 区间内执行，trap #12）
+  try {
+    const result = await upgradePluginLocked(pkg, cfg, opts, deps)
+    if ('needsBuildApproval' in result) {
+      // 构建审批未遂：journal 记 failed（与 desktop profile-ops 同语义），不冒充成功
       await journalExternalOperation(opts.channel, { kind: 'upgrade', target: pkg }, 'failed', {
-        reason: errText(err),
+        reason: result.message,
         appendExternalOperation: deps?.appendExternalOperation,
       })
-      throw err
+      return result
     }
-  })
+    await journalExternalOperation(
+      opts.channel,
+      {
+        kind: 'upgrade',
+        target: pkg,
+        ...(result.fromVersion ? { fromVersion: result.fromVersion } : {}),
+        ...(result.version ? { toVersion: result.version } : {}),
+      },
+      'ok',
+      { appendExternalOperation: deps?.appendExternalOperation },
+    )
+    return result
+  } catch (err) {
+    await journalExternalOperation(opts.channel, { kind: 'upgrade', target: pkg }, 'failed', {
+      reason: errText(err),
+      appendExternalOperation: deps?.appendExternalOperation,
+    })
+    throw err
+  }
 }
 
 async function upgradePluginLocked(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: { forceIncompatible?: boolean; approvedBuilds?: string[] } & RegistryRuntimeOptions = {},
+  opts: { forceIncompatible?: boolean; approvedBuilds?: string[]; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<UpgradeResult | (BuildApprovalPending & { fromVersion?: string })> {
-  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
+  const upScope = opts.scope
+  const loaded = await (deps?.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: upScope })
   // ADR-0030 读侧接线（issue #42）：已装枚举与同文件三兄弟（installEntryLocked/uninstall/selfUpgrade）
-  // 同形态——实参恒走 deps 接线（transaction 优先），不读 opts；未接线时保持 undefined 落
-  // listInstalledPlugins 缺省 webProfileDir()，调用零漂移。
-  const { items: installed } = await (deps?.listInstalledPlugins ?? defaultListInstalledPlugins)(deps?.transaction?.profileDir ?? deps?.profileDir)
+  // 同形态——实参恒走 deps 接线（transaction 优先），不读 opts；未接线时显式落
+  // webProfileDir()（ADR-0043 T3a：listInstalledPlugins 缺省已删，行为零漂移）。
+  const { items: installed } = await (deps?.listInstalledPlugins ?? defaultListInstalledPlugins)(deps?.transaction?.profileDir ?? opts.scope.profile.dir)
   const target = installed.find((it) => it.pkg === pkg)
   if (!target) {
-    const profileLabel = deps?.profileName ?? opts.profile ?? WEB_PROFILE
+    const profileLabel = opts.scope.profile.name
     throw fail('PLUGIN_NOT_INSTALLED', `${profileLabel} profile 未安装该插件: ${pkg}`, 500, 'target')
   }
   // ADR-0028：升级目标解析收编 resolveUpgradeTarget（编排序与原内联梯逐点一致：registryUsable 门
   // → 主清单匹配 → 物化合并市场全量域 lookupInstalledAll（窄 catch 吞 miss）→ 合成/unsupported；
   // registry unavailable 不阻断升级的 ADR-0026 语义由壳继承）。unsupported 在边缘重抛既有错误
   // （message 字节不变）；web/desktop 共享单一判定产地。
-  const resolution = await resolveUpgradeTarget(target, cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile, signal: opts.signal }, { loaded, loadRegistry: deps?.loadRegistry, fetchCommunityCatalog: deps?.fetchCommunityCatalog })
+  // ADR-0043 T3a 过渡形态：读侧解析收必填 scope，写侧 opts（T4 收 scope 后直通）
+  const resolution = await resolveUpgradeTarget(target, cfg, { scope: opts.scope, signal: opts.signal }, { loaded, loadRegistry: deps?.loadRegistry, fetchCommunityCatalog: deps?.fetchCommunityCatalog })
   if (resolution.kind === 'unsupported') {
     // #35：结构化 reason（{code,detail} 为 resolution.reason 的结构子类型）直传，message 字节不变。
     throw new UpgradePathUnsupportedError(target.pkg, resolution.reason)
@@ -1018,10 +1002,11 @@ export async function selfUpgrade(
   pkgName: string,
   currentVersion: string,
   cfg: RegistryConfig = {},
-  opts: { approvedBuilds?: string[]; channel?: OperationChannel } & RegistryRuntimeOptions = {},
+  opts: { approvedBuilds?: string[]; channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
-  return withMutationSession(async () => {
+  // ADR-0043 T5：会话由受理点 accept 单点获取；函数体原 session 区间内容直通
+  {
     try {
       const timeoutMs = cfg.timeoutMs ?? 20_000
       const latest = await (deps?.npmLatest ?? defaultNpmLatest)(pkgName, timeoutMs, opts.signal)
@@ -1033,12 +1018,13 @@ export async function selfUpgrade(
         {
           ...(deps?.transaction ?? {}),
           // 评审 F1：同 uninstall 形态双并入（顶层 profileDir 在生产入口传入）
-          profileDir: deps?.transaction?.profileDir ?? deps?.profileDir,
-          profileName: deps?.transaction?.profileName ?? deps?.profileName,
+          profileDir: deps?.transaction?.profileDir ?? opts.scope.profile.dir,
+          profileName: deps?.transaction?.profileName ?? opts.scope.profile.name,
           warmPackument: deps?.transaction?.warmPackument ?? makeNpmWarmPackument(timeoutMs),
           // 安全修订 sfind-5dbc…：自升级被拦同样零写盘请示（回显经 approvedBuilds 重试）
           ...(opts.approvedBuilds !== undefined ? { approvedBuilds: opts.approvedBuilds } : {}),
         },
+        opts.scope,
       )
       if (!result.ok) {
         const pending = buildApprovalPendingOf(result, pkgName, pkgName, `${pkgName}@${latest.version}`)
@@ -1086,7 +1072,7 @@ export async function selfUpgrade(
       )
       throw err
     }
-  })
+  }
 }
 
 /** 疑似残留路径（存在才列出）：删包不删数据，只报告。 */

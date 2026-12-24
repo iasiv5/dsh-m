@@ -12,7 +12,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { WEB_PROFILE, cacheRoot } from './env.js'
+import { cacheRoot } from './env.js'
 import {
   listInstalledPlugins as defaultListInstalledPlugins,
   type InstalledPlugin,
@@ -56,6 +56,7 @@ import { GithubBudgetExhaustedError, createGithubRequestBudget, type GithubBudge
 import { localUpgradeAllowSet } from './local-allow.js'
 import { localOverwriteAllowed, stampUpgradeProjection, unsupportedReasonFor, type UnsupportedReasonCode } from './upgrade-target.js'
 import { HttpError } from './httpx.js'
+import type { ReadScope } from './intake.js'
 import { annotateDirectStats, curatedGapKeys, loadCuratedStats, type LoadCuratedStatsInput, type LoadCuratedStatsResult } from './curated-stats.js'
 
 /** 缺口直查生产缺省（ADR-0036）：缓存优先 + 24h TTL；测试夹具必须显式惰性桩（R4⑩）。 */
@@ -74,10 +75,8 @@ import {
 // ---------- 契约类型 ----------
 
 export type RegistryRuntimeOptions = {
-  /** Host API / Agent tools 固定 host；独立 CLI 固定 cli */
-  namespace?: RegistryCacheNamespace
-  /** 缓存 profile 段（0.9.0 双 profile；默认 web=旧路径，行为零漂移） */
-  profile?: string
+  /** 读侧作用域（ADR-0043 T3a 必填单一形态）：profile 绑定 + 缓存段，无缺省落回 */
+  scope: ReadScope
   signal?: AbortSignal
 }
 
@@ -140,8 +139,6 @@ export type CategoryCounts = Record<string, number>
 
 export interface MarketQuery extends RegistryRuntimeOptions {
   query?: string
-  /** 已装态枚举目标 profile 目录（0.9.0 双 profile；缺省 = webProfileDir()） */
-  profileDir?: string
   /** 精选 5 分类或社区开放分类 slug（host-api 层校验安全 slug；core 侧原样匹配） */
   category?: string | null
   /** 分区过滤（0.7.0 Task 2 / ADR-0004）：'primary'=只主清单（社区 loader 零调用，summary=skipped）、
@@ -590,7 +587,7 @@ function marketDeps(): MarketDeps {
 
 export async function listMarket(
   cfg: RegistryConfig = {},
-  opts: MarketQuery = {},
+  opts: MarketQuery,
   deps: Partial<MarketDeps> = {},
 ): Promise<MarketResult> {
   const d: MarketDeps = { ...marketDeps(), ...deps }
@@ -600,7 +597,7 @@ export async function listMarket(
     ? opts.deadlineMs
     : DEFAULT_DEADLINE_MS
   const deadlineAt = startedAt + deadlineMs
-  const namespace = opts.namespace ?? 'host'
+  const namespace = opts.scope.namespace
   // 分区归一（0.7.0 Task 2）：非法值一律按 'all'
   const source: 'primary' | 'community' | 'all' =
     opts.source === 'primary' || opts.source === 'community' ? opts.source : 'all'
@@ -609,13 +606,13 @@ export async function listMarket(
   const signal = opts.signal
   const remaining = () => deadlineAt - now()
 
-  const registryTask = d.loadRegistry(cfg, { namespace, signal, force: opts.force, deadlineMs, profile: opts.profile })
+  const registryTask = d.loadRegistry(cfg, { scope: opts.scope, signal, force: opts.force, deadlineMs })
   const installedTask: Promise<Awaited<ReturnType<MarketDeps['listInstalledPlugins']>> | null> =
-    d.listInstalledPlugins(opts.profileDir, { patchRows: false }).catch(() => null)
+    d.listInstalledPlugins(opts.scope.profile.dir, { patchRows: false }).catch(() => null)
   // 社区 flight 并发启动（source=primary 零调用；0.7.0 Task 7：primaryOnly 字段已删除）；共享 loader 不接收调用者 deadline——
   // listMarket 作为 waiter 在 communityOutcome 内 race 自己的剩余 deadline/signal（v10 契约）
   const communityTask =
-    source === 'primary' ? null : d.fetchCommunityCatalog(cfg, { namespace, signal, force: opts.force, profile: opts.profile })
+    source === 'primary' ? null : d.fetchCommunityCatalog(cfg, { scope: opts.scope, signal, force: opts.force })
 
   let loaded: LoadedRegistry | 'deadline'
   try {
@@ -653,7 +650,7 @@ export async function listMarket(
   // summary 仍由当次 state 现算；失败/deadline/unavailable/disabled/task=null 形态透传不落代。
   const community: MergedOutcome = await mergedOutcome({
     namespace,
-    profile: opts.profile ?? WEB_PROFILE,
+    profile: opts.scope.profile.name,
     cfg,
     registry: loaded,
     communityTask,
@@ -674,7 +671,7 @@ export async function listMarket(
       // C 方案：精选只取下载量——npm-only（githubKeys/配对不传，gh 直查运行时归零；模块 gh 能力留作未来扩展）
       if (gap.npmKeys.length > 0) {
         try {
-          const dir = join(cacheRoot(opts.profile ?? WEB_PROFILE), namespace, 'curated-stats')
+          const dir = join(cacheRoot(opts.scope.profile.name), namespace, 'curated-stats')
           const raced = await deadlineRace(
             fetchCurated({ npmKeys: gap.npmKeys, dir, deadlineAt: Date.now() + CURATED_DIRECT_RACE_MS }),
             CURATED_DIRECT_RACE_MS,
@@ -756,7 +753,7 @@ export async function listMarket(
   let latestTimedOut = false
   if (withLatest && items.length > 0) {
     // 0.9.20：latest 缓存纯内存（ADR-0006）——探测段前仅一次性清扫 0.9.14 遗留磁盘信封
-    await ensureLatestCacheSwept({ namespace, profile: opts.profile })
+    await ensureLatestCacheSwept({ namespace, profile: opts.scope.profile.name })
     // 0.9.45 探测两态（ADR-0013）：'full'（缺省，行为不变）| 'cache-only'（两段加载第一段：零网络）
     const mode = opts.probeMode ?? 'full'
     // force（P2，ADR-0013）：peek 旧值兜底 + 全页重探——不走 ttlMin=0（ADR-0006 在案约束：
@@ -878,8 +875,7 @@ export async function listMarket(
 // ---------- 批量 id 存在性（FP2 2026-10-15：收藏 stale 检测批量化） ----------
 
 export interface ExistingMarketIdsOptions {
-  namespace?: RegistryCacheNamespace
-  profile?: string
+  scope: ReadScope
   signal?: AbortSignal
   force?: boolean
   deadlineMs?: number
@@ -915,7 +911,7 @@ export interface ExistingMarketIdsOptions {
 export async function existingMarketIds(
   ids: string[],
   cfg: RegistryConfig = {},
-  opts: ExistingMarketIdsOptions = {},
+  opts: ExistingMarketIdsOptions,
   deps?: Partial<Pick<MarketDeps, 'loadRegistry' | 'fetchCommunityCatalog' | 'fetchCuratedStats'>>,
 ): Promise<{ present: string[]; icons: Record<string, string>; stats: Record<string, { downloads: number | null; stars: number | null }> }> {
   const list = Array.isArray(ids) ? ids : []
@@ -928,11 +924,11 @@ export async function existingMarketIds(
     ? opts.deadlineMs
     : DEFAULT_DEADLINE_MS
   const deadlineAt = Date.now() + deadlineMs
-  const namespace = opts.namespace ?? 'host'
+  const namespace = opts.scope.namespace
   const signal = opts.signal
 
-  const registryTask = d.loadRegistry(cfg, { namespace, signal, force: opts.force, deadlineMs, profile: opts.profile })
-  const communityTask = d.fetchCommunityCatalog(cfg, { namespace, signal, force: opts.force, profile: opts.profile })
+  const registryTask = d.loadRegistry(cfg, { scope: opts.scope, signal, force: opts.force, deadlineMs })
+  const communityTask = d.fetchCommunityCatalog(cfg, { scope: opts.scope, signal, force: opts.force })
 
   let loaded: LoadedRegistry | 'deadline'
   try {
@@ -947,7 +943,7 @@ export async function existingMarketIds(
   }
   const community = await mergedOutcome({
     namespace,
-    profile: opts.profile ?? WEB_PROFILE,
+    profile: opts.scope.profile.name,
     cfg,
     registry: loaded,
     communityTask,
@@ -963,7 +959,7 @@ export async function existingMarketIds(
       // C 方案：精选只取下载量——npm-only（githubKeys/配对不传，gh 直查运行时归零；模块 gh 能力留作未来扩展）
       if (gap.npmKeys.length > 0) {
         try {
-          const dir = join(cacheRoot(opts.profile ?? WEB_PROFILE), namespace, 'curated-stats')
+          const dir = join(cacheRoot(opts.scope.profile.name), namespace, 'curated-stats')
           const raced = await deadlineRace(
             fetchCurated({ npmKeys: gap.npmKeys, dir, deadlineAt: Date.now() + CURATED_DIRECT_RACE_MS }),
             CURATED_DIRECT_RACE_MS,
@@ -1017,7 +1013,7 @@ export async function existingMarketIds(
 
 export async function listInstalledWithMeta(
   cfg: RegistryConfig = {},
-  opts: RegistryRuntimeOptions & { deadlineMs?: number; force?: boolean; profileDir?: string; probeMode?: 'full' | 'none' | 'only'; icon?: boolean } = {},
+  opts: RegistryRuntimeOptions & { deadlineMs?: number; force?: boolean; probeMode?: 'full' | 'none' | 'only'; icon?: boolean },
   deps: Partial<MarketDeps> = {},
 ): Promise<InstalledResult> {
   const d: MarketDeps = { ...marketDeps(), ...deps }
@@ -1026,14 +1022,14 @@ export async function listInstalledWithMeta(
     ? opts.deadlineMs
     : DEFAULT_DEADLINE_MS
   const deadlineAt = startedAt + deadlineMs
-  const namespace = opts.namespace ?? 'host'
+  const namespace = opts.scope.namespace
   const signal = opts.signal
   const remaining = () => deadlineAt - Date.now()
 
-  const installedPromise = d.listInstalledPlugins(opts.profileDir)
-  const registryTask = d.loadRegistry(cfg, { namespace, signal, force: opts.force, deadlineMs, profile: opts.profile })
+  const installedPromise = d.listInstalledPlugins(opts.scope.profile.dir)
+  const registryTask = d.loadRegistry(cfg, { scope: opts.scope, signal, force: opts.force, deadlineMs })
   // 社区 flight 并发启动 + request-scoped GitHub 预算（本次检查 ≤25 个 wire 请求、宿主滚动 50/h）
-  const communityTask = d.fetchCommunityCatalog(cfg, { namespace, signal, force: opts.force, profile: opts.profile })
+  const communityTask = d.fetchCommunityCatalog(cfg, { scope: opts.scope, signal, force: opts.force })
   const githubBudget = createGithubRequestBudget()
   const installed = await installedPromise
   // enablement join（Task 13，ADR-0001 读路径自读）：loader ⋈ bundles ⋈ profile 覆盖行
@@ -1066,7 +1062,7 @@ export async function listInstalledWithMeta(
     ? withFallbackLookups(await communityOutcome(communityTask, deadlineAt, []))
     : await mergedOutcome({
         namespace,
-        profile: opts.profile ?? WEB_PROFILE,
+        profile: opts.scope.profile.name,
         cfg,
         registry: loaded,
         communityTask,
@@ -1097,7 +1093,7 @@ export async function listInstalledWithMeta(
   // 手动穿透走 force——peek 不删除纪律，latest-cache 在案约束「不得以 ttlMin=0 当 force 穿透用」）。
   if ((opts.probeMode ?? 'full') !== 'none') {
     // 0.9.20：latest 缓存纯内存（ADR-0006）——探测段前仅一次性清扫 0.9.14 遗留磁盘信封
-    await ensureLatestCacheSwept({ namespace, profile: opts.profile })
+    await ensureLatestCacheSwept({ namespace, profile: opts.scope.profile.name })
     await probeLatest(items, { allow, merged: community.merged, lookup: community.lookupInstalled, registryAddress: loaded.configuredAddress, ttlMin: opts.probeMode === 'only' ? INSTALLED_UPDATES_TTL_MIN : Math.max(0, cfg.cacheTtlMin ?? 60), force: opts.probeMode === 'none' ? false : opts.force === true }, d, { namespace, signal, githubBudget, remaining, timeoutMs: cfg.timeoutMs ?? 20_000 })
   }
 

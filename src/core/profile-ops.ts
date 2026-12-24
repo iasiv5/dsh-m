@@ -21,7 +21,7 @@
  * 禁止事项：desktop 路径零 Web fallback——不做文件级装后守卫（app.asar 探测盲区）、
  * 不写 allowBuilds、不跑 dsh-m 自实现 pnpm 编排、服务缺席一律结构化拒绝。
  */
-import { withMutationSession, resolveRegistryEntry, type InstallableEntry, type InstallResult, type InstallDeps } from './market-mutation.js'
+import { resolveRegistryEntry, type InstallableEntry, type InstallResult, type InstallDeps } from './market-mutation.js'
 import { resolveUpgradeTarget, UpgradePathUnsupportedError, type UnsupportedReasonCode } from './upgrade-target.js'
 import { loadRegistry as defaultLoadRegistry } from './registry.js'
 import { fetchCommunityCatalog as defaultFetchCommunityCatalog } from './community.js'
@@ -31,11 +31,12 @@ import { npmLatest as defaultNpmLatest, npmTarballUrl as defaultNpmTarballUrl, g
 import { isExactVersion } from './packument.js'
 import { writeUpgradeIntent as defaultWriteUpgradeIntent, resolveUpgradeIntent as defaultResolveUpgradeIntent } from './upgrade-intent.js'
 import { resolveUpgradeActivation, type ActivationClassification } from './activation.js'
-import { togglePlugin, ToggleError, type PluginManagerRow } from './toggle.js'
+import { togglePluginLocked, ToggleError, type PluginManagerRow, type ToggleResult } from './toggle.js'
 import { describeReleaseAgeFailure, releaseAgePrecheck, type ReleaseAgePrecheckDeps } from './release-age.js'
 import { governExcludeBlock, registerExclusion } from './exclude-governance.js'
 import { journalExternalOperation, type OperationChannel, type AppendExternalOperation } from './external-journal.js'
-import type { RegistryConfig, RegistryCacheNamespace } from './registry.js'
+import type { RegistryConfig } from './registry.js'
+import type { ReadScope } from './intake.js'
 
 /** 官方 pluginManager 的 Desktop 超集投影（运行时探测，缺方法按不可用处理）。 */
 export interface DesktopManagerLike {
@@ -149,10 +150,8 @@ export interface DesktopInstallOptions {
   forceIncompatible?: boolean
   /** 结构化 needsBuildApproval 后的重试通道：原样回传官方 pending 名单 */
   approvedBuilds?: string[]
-  namespace?: RegistryCacheNamespace
-  profile?: string
-  /** 目标 profile 目录（0.9.19 供应链等待期预检与账实分裂复读需要；缺席则两者跳过） */
-  profileDir?: string
+  /** 读侧作用域（ADR-0043 T4 必填单一形态）：等待期预检/账实分裂复读的 dir 权威 + 缓存段 */
+  scope: ReadScope
   signal?: AbortSignal
   /** 调用通道（0.9.79 ADR-0018）：调用点显式传值；缺省 'external' */
   channel?: OperationChannel
@@ -205,13 +204,14 @@ export type DesktopInstallResult =
 export async function desktopInstallFromRegistry(
   id: string,
   cfg: RegistryConfig = {},
-  opts: DesktopInstallOptions = {},
+  opts: DesktopInstallOptions,
   deps: DesktopInstallDeps = {},
 ): Promise<DesktopInstallResult> {
   // 0.9.79 外部操作直落（ADR-0018）：自记（call-graph audit：内部走 resolveEntry + service.installBundle，
   // 不经 market.ts 已插桩入口）；成功/失败/needsBuildApproval（结构化未遂）都记；append 失败被钩子吞
   try {
-    const result = await withMutationSession(() => desktopInstallLocked(id, cfg, opts, deps))
+    // ADR-0043 T5：会话由受理点 accept 单点获取（desktop 卸载/开关由此进会话——已批准的行为变化②）
+    const result = await desktopInstallLocked(id, cfg, opts, deps)
     if ('needsBuildApproval' in result) {
       await journalExternalOperation(opts.channel, { kind: 'desktop-install', target: id }, 'failed', {
         reason: result.message,
@@ -296,9 +296,9 @@ async function desktopInstallLocked(
   let governanceNote = ''
   let releaseAgeNotice = ''
   let governedMergedNames: string[] | undefined
-  if (entry.source === 'npm' && version !== undefined && opts.profileDir) {
+  if (entry.source === 'npm' && version !== undefined) {
     try {
-      const gov = await (deps.governExclude ?? governExcludeBlock)(opts.profileDir)
+      const gov = await (deps.governExclude ?? governExcludeBlock)(opts.scope.profile.dir)
       if (gov.changed && gov.mergedNames?.length) {
         governanceNote = `；排除条目治理：合并 ${gov.mergedNames.join('、')}`
         governedMergedNames = gov.mergedNames
@@ -309,7 +309,7 @@ async function desktopInstallLocked(
     const gate = await releaseAgePrecheck({
       pkg,
       version,
-      profileDir: opts.profileDir,
+      profileDir: opts.scope.profile.dir,
       timeoutMs,
       signal: opts.signal,
       deps: { packumentTimes: deps.packumentTimes, workspacePolicy: deps.workspacePolicy },
@@ -324,9 +324,9 @@ async function desktopInstallLocked(
   // 使 runManagedInstall 在守卫命中时可静默两步化（remove+add）；全新包（未命中）不注入——
   // T6 钉零 removeBundle。探测失败 fail-open（守卫命中且无 previousVersion 时走既有失败形态）。
   let previousVersion: string | undefined
-  if (opts.profileDir) {
+  {
     try {
-      const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir)
+      const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.scope.profile.dir)
       previousVersion = items.find((it) => it.pkg === pkg)?.version
     } catch {
       previousVersion = undefined
@@ -336,7 +336,7 @@ async function desktopInstallLocked(
   // 0.10.0 R6（install 臂）：dsh-m 已装态下的 install 调用实为升级（守卫必拦）→ 改道 D3；
   // 全新安装（未装）走既有单步——守卫不触发，R1「新装路径不动」。
   if (pkg === SELF_PKG && previousVersion !== undefined) {
-    return desktopSelfUpgradeViaTarballLocked(pkg, previousVersion, { timeoutMs, signal: opts.signal, profileDir: opts.profileDir }, {
+    return desktopSelfUpgradeViaTarballLocked(pkg, previousVersion, { timeoutMs, signal: opts.signal, scope: opts.scope }, {
       getService: () => service,
       npmLatest: deps.npmLatest,
       npmTarballUrl: deps.npmTarballUrl,
@@ -353,7 +353,7 @@ async function desktopInstallLocked(
   try {
     managed = await runManagedInstall(
       service,
-      { pkg, spec, version, ...(previousVersion !== undefined ? { previousVersion } : {}), profileDir: opts.profileDir, approvedBuilds: opts.approvedBuilds, listInstalled: deps.listInstalled },
+      { pkg, spec, version, ...(previousVersion !== undefined ? { previousVersion } : {}), profileDir: opts.scope.profile.dir, approvedBuilds: opts.approvedBuilds, listInstalled: deps.listInstalled },
       { governExclude: deps.governExclude, registerExclude: deps.registerExclude, packumentTimes: deps.packumentTimes },
     )
     change = managed.change
@@ -398,22 +398,22 @@ async function desktopInstallLocked(
 export interface DesktopToggleDeps {
   getService?: () => DesktopManagerLike | undefined
   ensureService?: (timeoutMs?: number) => Promise<DesktopManagerLike | undefined>
-  profileDir?: string
-  /** 调用通道（0.9.79 ADR-0018）：透传给 togglePlugin（唯一嵌套对）；缺省 'external' */
+  /** 读侧作用域（ADR-0043 T4 必填单一形态） */
+  scope: ReadScope
+  /** 调用通道（0.9.79 ADR-0018）：透传 togglePluginLocked；缺省 'external' */
   channel?: OperationChannel
-  /** 外部操作直落钩子注入（R3-1；透传 togglePlugin） */
+  /** 外部操作直落钩子注入（R3-1） */
   appendExternalOperation?: AppendExternalOperation
-  /** ADR-0030 / issue #43：透传给 togglePlugin 作 not-installed 报错标签；缺省 'web' */
-  profileName?: string
 }
 
 /**
  * Desktop 开关：服务缺席 → 结构化拒绝（ToggleError/unaddressable，禁 fallback 文件写；
  * 该拒绝发生在透传前，由本入口自记 desktop-toggle failed——类型契约中该 kind 的唯一可达路径）；
- * 服务在用 → 既有 togglePlugin 委派路径（installed 校验按 profileDir，与 web 委派同代码；
- * channel/钩子透传，单笔事务只产生一条 toggle 记录，不双记——R1-2）。
+ * 服务在用 → togglePluginLocked 直通（ADR-0043 T4 陷阱 #10 死锁防线：T5 flip 起 accept 已持
+ * mutation session，嵌套 togglePlugin 会二次获取自死锁；记账与 togglePlugin 本体同形，单笔
+ * 事务只产生一条 toggle 记录，不双记——R1-2 口径保持）。
  */
-export async function desktopToggle(pkg: string, enabled: boolean, deps: DesktopToggleDeps = {}): Promise<ReturnType<typeof togglePlugin>> {
+export async function desktopToggle(pkg: string, enabled: boolean, deps: DesktopToggleDeps): Promise<ToggleResult> {
   const service = await resolveManager(deps)
   if (!service) {
     const message = '官方 pluginManager 服务不可用：desktop profile 的开关必须走官方管理器（dsh-m 不做文件级 fallback）；请在官方 Desktop 插件页操作'
@@ -423,13 +423,26 @@ export async function desktopToggle(pkg: string, enabled: boolean, deps: Desktop
     })
     throw new ToggleError('unaddressable', message)
   }
-  return togglePlugin(pkg, enabled, {
-    getService: () => service,
-    profileDir: deps.profileDir,
-    channel: deps.channel,
-    appendExternalOperation: deps.appendExternalOperation,
-    profileName: deps.profileName,
-  })
+  // 记账与 togglePlugin 本体逐字节同形（trap #12：字段与 channel 透传不变；T5 flip 起区间随
+  // accept 的 session 内执行——ADR-0018 终态直落语义不变）
+  try {
+    const result = await togglePluginLocked(pkg, enabled, {
+      scope: deps.scope,
+      getService: () => service,
+      channel: deps.channel,
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    await journalExternalOperation(deps.channel, { kind: 'toggle', target: pkg }, 'ok', {
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    return result
+  } catch (err) {
+    await journalExternalOperation(deps.channel, { kind: 'toggle', target: pkg }, 'failed', {
+      reason: err instanceof Error ? err.message : String(err),
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    throw err
+  }
 }
 
 /**
@@ -801,8 +814,8 @@ async function runManagedInstall(
 
 export interface DesktopUninstallDeps extends DesktopEnsureService {
   getService?: () => DesktopManagerLike | undefined
-  /** 管理器按 bundle 名操作，目录当前用不上；保留与 install/toggle 对称（dsh-market 同注释） */
-  profileDir?: string
+  /** 读侧作用域（ADR-0043 T4 必填单一形态） */
+  scope: ReadScope
   /** 调用通道（0.9.79 ADR-0018）：缺省 'external' */
   channel?: OperationChannel
   /** 外部操作直落钩子注入（R3-1；缺省 = 真实现） */
@@ -823,7 +836,7 @@ export interface DesktopUninstallResult {
  * listBundles 复读（可用时必须不见目标在装）。服务缺席 → 结构化拒绝，零 CLI、零文件级 fallback。
  * 0.9.79：自记外部操作（call-graph audit：内部直接 service.removeBundle，不经 market.ts 插桩入口）。
  */
-export async function desktopUninstall(pkg: string, deps: DesktopUninstallDeps = {}): Promise<DesktopUninstallResult> {
+export async function desktopUninstall(pkg: string, deps: DesktopUninstallDeps): Promise<DesktopUninstallResult> {
   try {
     const service = await resolveManager(deps)
     if (!service || typeof service.removeBundle !== 'function') {
@@ -866,9 +879,8 @@ export interface DesktopUpgradeOptions {
   approvedBuilds?: string[]
   /** 显式锁定目标版本（缺省 = npm latest 精确版） */
   version?: string
-  namespace?: RegistryCacheNamespace
-  profile?: string
-  profileDir?: string
+  /** 读侧作用域（ADR-0043 T4 必填单一形态） */
+  scope: ReadScope
   signal?: AbortSignal
   /** 调用通道（0.9.79 ADR-0018）：调用点显式传值；缺省 'external' */
   channel?: OperationChannel
@@ -908,11 +920,12 @@ export interface DesktopUpgradeDeps extends DesktopEnsureService {
 export async function desktopUpgradeFromRegistry(
   pkg: string,
   cfg: RegistryConfig = {},
-  opts: DesktopUpgradeOptions = {},
+  opts: DesktopUpgradeOptions,
   deps: DesktopUpgradeDeps = {},
 ): Promise<DesktopInstallResult & { fromVersion?: string; activation?: ActivationClassification }> {
   try {
-    const result = await withMutationSession(() => desktopUpgradeLocked(pkg, cfg, opts, deps))
+    // ADR-0043 T5：会话由受理点 accept 单点获取
+    const result = await desktopUpgradeLocked(pkg, cfg, opts, deps)
     if ('needsBuildApproval' in result) {
       await journalExternalOperation(opts.channel, { kind: 'desktop-upgrade', target: pkg }, 'failed', {
         reason: result.message,
@@ -964,22 +977,22 @@ export interface DesktopSelfUpgradeDeps {
  * - install 终态失败 → 旧版不受影响（spike 实证）+ intent 收口 failed；
  * - 成功（applied/restart-required/overridden）→ intent 收口 ok + installedVersion；
  * - promise 悬垂（进程死于活交换）→ intent 保持 delegated，由 self-check 对账收口（崩溃兜底网）。
- * 导出层自包 withMutationSession（market.ts 同惯例）；core 缝改道发生在宿主 upgrade/install 的
- * session 之内，直接调 Locked 内层避免嵌套。
+ * ADR-0043 T5：导出层不再自包 session——受理点 accept 单点获取；core 缝改道发生在宿主
+ * upgrade/install 的 session 之内，直接调 Locked 内层避免嵌套。
  */
 export async function desktopSelfUpgradeViaTarball(
   pkgName: string,
   currentVersion: string,
-  opts: { timeoutMs?: number; signal?: AbortSignal; profileDir?: string } = {},
+  opts: { timeoutMs?: number; signal?: AbortSignal; scope: ReadScope },
   deps: DesktopSelfUpgradeDeps = {},
 ): Promise<DesktopInstallResult & { needsRestart: boolean }> {
-  return withMutationSession(() => desktopSelfUpgradeViaTarballLocked(pkgName, currentVersion, opts, deps))
+  return desktopSelfUpgradeViaTarballLocked(pkgName, currentVersion, opts, deps)
 }
 
 async function desktopSelfUpgradeViaTarballLocked(
   pkgName: string,
   currentVersion: string,
-  opts: { timeoutMs?: number; signal?: AbortSignal; profileDir?: string },
+  opts: { timeoutMs?: number; signal?: AbortSignal; scope: ReadScope },
   deps: DesktopSelfUpgradeDeps,
 ): Promise<DesktopInstallResult & { needsRestart: boolean }> {
   const service = await resolveManager(deps)
@@ -1013,9 +1026,9 @@ async function desktopSelfUpgradeViaTarballLocked(
       // （自指操作伪影：写完后 manifest 含该名，宿主完成路径自触守卫）。终态失败一律实读账面：
       // 目标版已写入 = 升级事实成立，按成功改判（needsRestart=true，重启激活）；否则真失败（原语义）。
       let installedVersion: string | undefined
-      if (opts.profileDir && deps.listInstalled) {
+      if (deps.listInstalled) {
         try {
-          const row = (await deps.listInstalled(opts.profileDir)).items.find((it) => it.pkg === pkgName)
+          const row = (await deps.listInstalled(opts.scope.profile.dir)).items.find((it) => it.pkg === pkgName)
           installedVersion = row?.version
         } catch {
           // 复读失败按真失败处理
@@ -1093,10 +1106,10 @@ async function desktopUpgradeLocked(
   // remove+add 对调用者自身是破坏性路径，绝不落入通用两步；host-api `case 'upgrade'`、tools
   // `dshm_upgrade` 与一切经 core 的入口在此自动获得同语义（客户端与工具层零特判）。
   if (pkg === SELF_PKG) {
-    const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir)
+    const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.scope.profile.dir)
     const selfTarget = items.find((it) => it.pkg === pkg)
     if (!selfTarget) throw new DesktopOpsError('install-refused', `desktop profile 未安装该插件: ${pkg}（升级目标必须是已装插件）`)
-    return desktopSelfUpgradeViaTarballLocked(pkg, selfTarget.version, { timeoutMs, signal: opts.signal, profileDir: opts.profileDir }, {
+    return desktopSelfUpgradeViaTarballLocked(pkg, selfTarget.version, { timeoutMs, signal: opts.signal, scope: opts.scope }, {
       getService: () => service,
       npmLatest: deps.npmLatest,
       npmTarballUrl: deps.npmTarballUrl,
@@ -1105,8 +1118,8 @@ async function desktopUpgradeLocked(
       listInstalled: deps.listInstalled,
     })
   }
-  const loaded = await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile })
-  const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.profileDir)
+  const loaded = await (deps.loadRegistry ?? defaultLoadRegistry)(cfg, { scope: opts.scope })
+  const { items } = await (deps.listInstalled ?? defaultListInstalled)(opts.scope.profile.dir)
   const target = items.find((it) => it.pkg === pkg)
   if (!target) throw new DesktopOpsError('install-refused', `desktop profile 未安装该插件: ${pkg}（升级目标必须是已装插件）`)
   // #35（评审 #2 修订/交接 impl-review 建议 1）：unsupported 信封单点映射——联合臂与 W2 边缘
@@ -1118,7 +1131,8 @@ async function desktopUpgradeLocked(
   // 不阻断升级的 ADR-0026 语义由壳继承）。unsupported 在边缘翻译为既有 DesktopOpsError 信封
   // （'upgrade-unsupported' + 完整 message，字节与原 synthesize 抛出经 catch 翻译链一致）；
   // web/desktop 共享单一判定产地。
-  const resolution = await resolveUpgradeTarget(target, cfg, { namespace: opts.namespace ?? 'host', profile: opts.profile, signal: opts.signal }, { loaded, loadRegistry: deps.loadRegistry, fetchCommunityCatalog: deps.fetchCommunityCatalog }).catch((err) => {
+  // ADR-0043 T3a 过渡形态：读侧解析收必填 scope，desktop opts（T4/T5 收 scope 后直通）
+  const resolution = await resolveUpgradeTarget(target, cfg, { scope: opts.scope, signal: opts.signal }, { loaded, loadRegistry: deps.loadRegistry, fetchCommunityCatalog: deps.fetchCommunityCatalog }).catch((err) => {
     // ADR-0028 评审 W2：信封保真——desktop 的 unsupported 对外形态恒为 DesktopOpsError('upgrade-unsupported')。
     // 正常路径 unsupported 经判别联合返回（下方翻译）；此 catch 兜住任何 future UpgradePathUnsupportedError
     // （如判据原子 GITHUB_SPEC_RE 被改坏使壳内不可达兜底变得可达），与旧梯 catch-all 翻译深度等价。
@@ -1174,9 +1188,9 @@ async function desktopUpgradeLocked(
   let governanceNote = ''
   let releaseAgeNotice = ''
   let governedMergedNames: string[] | undefined
-  if (entry.source === 'npm' && version !== undefined && opts.profileDir) {
+  if (entry.source === 'npm' && version !== undefined) {
     try {
-      const gov = await (deps.governExclude ?? governExcludeBlock)(opts.profileDir)
+      const gov = await (deps.governExclude ?? governExcludeBlock)(opts.scope.profile.dir)
       if (gov.changed && gov.mergedNames?.length) {
         governanceNote = `；排除条目治理：合并 ${gov.mergedNames.join('、')}`
         governedMergedNames = gov.mergedNames
@@ -1187,7 +1201,7 @@ async function desktopUpgradeLocked(
     const gate = await releaseAgePrecheck({
       pkg,
       version,
-      profileDir: opts.profileDir,
+      profileDir: opts.scope.profile.dir,
       timeoutMs,
       signal: opts.signal,
       deps: { packumentTimes: deps.packumentTimes, workspacePolicy: deps.workspacePolicy },
@@ -1205,7 +1219,7 @@ async function desktopUpgradeLocked(
   try {
     managed = await runManagedInstall(
       service,
-      { pkg, spec, version, previousVersion: target.version, profileDir: opts.profileDir, approvedBuilds: opts.approvedBuilds, listInstalled: deps.listInstalled },
+      { pkg, spec, version, previousVersion: target.version, profileDir: opts.scope.profile.dir, approvedBuilds: opts.approvedBuilds, listInstalled: deps.listInstalled },
       { governExclude: deps.governExclude, registerExclude: deps.registerExclude, packumentTimes: deps.packumentTimes },
     )
     change = managed.change

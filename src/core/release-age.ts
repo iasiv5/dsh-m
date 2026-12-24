@@ -205,7 +205,7 @@ export type ReleaseAgePrecheckResult =
 
 export interface ReleaseAgePrecheckDeps {
   packumentTimes?: (pkg: string, timeoutMs?: number, signal?: AbortSignal) => Promise<Record<string, string> | null>
-  workspacePolicy?: (profileDir?: string) => Promise<WorkspacePolicy | null>
+  workspacePolicy?: (profileDir: string) => Promise<WorkspacePolicy | null>
 }
 
 export interface PackumentTimesDeps {
@@ -228,8 +228,7 @@ export async function npmPackumentTimes(
 }
 
 /** 读 profile 的 pnpm-workspace.yaml 策略；缺席/不可读 → null（调用方 fail-open）。 */
-export async function readWorkspacePolicy(profileDir?: string): Promise<WorkspacePolicy | null> {
-  if (!profileDir) return null
+export async function readWorkspacePolicy(profileDir: string): Promise<WorkspacePolicy | null> {
   try {
     return parseWorkspacePolicy(await readFile(join(profileDir, 'pnpm-workspace.yaml'), 'utf8'))
   } catch {

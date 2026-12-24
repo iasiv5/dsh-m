@@ -4,6 +4,9 @@
  * 自 market.test.mjs 整块迁出（ADR-0024 分册），夹具独立、可独立运行。
  * 运行：npm run build && node --test tests/market-mutation.test.mjs
  */
+import { makeScope } from './helpers/scope.mjs'
+const SCOPE = makeScope('/tmp/profile')
+const AQUA_SCOPE = makeScope('/tmp/profile', { profile: 'aqua' })
 import { describe, it, beforeEach, afterEach, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, rmSync, mkdtempSync, mkdirSync } from 'node:fs'
@@ -130,7 +133,7 @@ describe('install/upgrade：unavailable 抛业务错误', () => {
       loadRegistry: async () => unavailableLoaded(),
     })
     await assert.rejects(
-      () => installFromRegistry('p-1', cfg, {}, deps),
+      () => installFromRegistry('p-1', cfg, { scope: SCOPE }, deps),
       (err) => err instanceof Error && /不可用/.test(err.message),
     )
   })
@@ -227,7 +230,7 @@ describe('installEntry npm 分支：事务注入（Task 9 起生产原生形态�
         return { class: 'ok', output: 'added-via-tx-runner', buildApprovals: [], fallbackAllBuilds: false }
       }],
     }, dir)
-    const res = await installFromRegistry('p', {}, {}, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
       ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
       transaction: { runner: () => tx.runner, profileDir: dir },
     })
@@ -250,7 +253,7 @@ describe('installEntry npm 分支：事务注入（Task 9 起生产原生形态�
     const tx = mockTxRunner({
       add: [async () => ({ class: 'needs-builds', output: '构建脚本被拦，等待逐项确认后重试：node-pty', buildApprovalNeeded: true, pendingBuilds: ['node-pty'] })],
     }, dir)
-    const res = await installFromRegistry('p', {}, {}, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
       ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
       transaction: { runner: () => tx.runner, profileDir: dir },
     })
@@ -279,7 +282,7 @@ describe('installEntry npm 分支：事务注入（Task 9 起生产原生形态�
         return { class: 'ok', output: 'added', buildApprovals: [], fallbackAllBuilds: false }
       }],
     }, dir)
-    const res = await installFromRegistry('p', {}, { approvedBuilds: ['node-pty'] }, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE, approvedBuilds: ['node-pty'] }, {
       ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
       transaction: { runner: (profileDir, profileName, opts) => { seen.push(opts); return tx.runner }, profileDir: dir },
     })
@@ -301,7 +304,7 @@ describe('installEntry npm 分支：事务注入（Task 9 起生产原生形态�
         return { class: 'ok', output: 'gh-added', buildApprovals: [], fallbackAllBuilds: false }
       }],
     }, dir)
-    const res = await installFromRegistry('p', {}, {}, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
       loadRegistry: async () => ({
         configuredAddress: '', activeAddress: null, source: 'default-raw', status: 'ready',
         isDefault: true, stale: false, fetchedAt: null, errors: [], count: 1,
@@ -381,7 +384,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
 
   it('Task 11：预检不兼容且未 force → IncompatibleError（结构化 issue）', async () => {
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, issueDeps()),
+      () => installFromRegistry('p', {}, { scope: SCOPE }, issueDeps()),
       (err) => err instanceof IncompatibleError && err.issue.peers['@deepseek-ai/dsh'] === '<=0.1.6',
     )
   })
@@ -392,7 +395,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
       'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
       'pnpm-workspace.yaml': 'packages:\n  - .\n',
     })
-    const res = await installFromRegistry('p', {}, { forceIncompatible: true }, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE, forceIncompatible: true }, {
       ...issueDeps(),
       transaction: okTx(dir),
     })
@@ -407,7 +410,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
       'pnpm-workspace.yaml': 'packages:\n  - .\n',
     })
     const ghSpec = `github:owner/repo#${'a'.repeat(40)}`
-    const res = await installFromRegistry('p', {}, {}, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
       loadRegistry: async () => ({
         configuredAddress: '', activeAddress: null, source: 'default-raw', status: 'ready',
         isDefault: true, stale: false, fetchedAt: null, errors: [], count: 1,
@@ -443,11 +446,11 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
     let txCalls = 0
     const guardDeps = { transaction: { runner: () => ({ add: async () => { throw new Error('不应装') }, remove: async () => { txCalls += 1; return { class: 'ok', output: 'ok' } }, frozenInstall: async () => ({ class: 'ok', output: 'ok' }), rebuildInstall: async () => ({ class: 'ok', output: 'ok' }) }) } }
     await assert.rejects(
-      () => uninstallPlugin('dsh-m', {}, {}, guardDeps),
+      () => uninstallPlugin('dsh-m', {}, { scope: SCOPE }, guardDeps),
       (err) => /拒绝卸载受保护插件/.test(err.message),
     )
     await assert.rejects(
-      () => uninstallPlugin('@deepseek-ai/dsh-hmr', {}, {}, guardDeps),
+      () => uninstallPlugin('@deepseek-ai/dsh-hmr', {}, { scope: SCOPE }, guardDeps),
       (err) => /受保护/.test(err.message),
     )
     assert.equal(txCalls, 0, '保护门零事务调用')
@@ -459,7 +462,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
       'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
       'pnpm-workspace.yaml': 'packages:\n  - .\n',
     })
-    const res = await installFromRegistry('p', {}, {}, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
       ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
       transaction: okTx(dir, 'no-patch-layer'),
     })
@@ -472,7 +475,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
       ['pkg-1', { pkg: 'pkg-1', enabled: true, phase: 'active', granularity: 'row', toggleable: true }],
       ['dsh-m', { pkg: 'dsh-m', enabled: true, phase: 'active', granularity: 'bundle', toggleable: false, lockReason: 'self' }],
     ])
-    const res = await listInstalledWithMeta(cfg, {}, { ...base.deps, composeEnablement: async () => map })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, { ...base.deps, composeEnablement: async () => map })
     const byPkg = Object.fromEntries(res.items.map((it) => [it.pkg, it]))
     assert.equal(byPkg['pkg-1'].phase, 'active')
     assert.equal(byPkg['pkg-1'].toggleable, true)
@@ -482,7 +485,7 @@ describe('0.4.0：兼容预检门 / 卸载保护门 / 结果透传（Tasks 11-13
 
   it('Task 13：composeEnablement 缺省注入也工作（真实 compose，fake profileDir → no-entry 兜底不抛）', async () => {
     const { deps } = fakeDeps({ listInstalledPlugins: async () => installed })
-    const res = await listInstalledWithMeta(cfg, {}, deps)
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
     assert.equal(res.items.length >= 1, true)
     assert.equal(res.items[0].enabled, false, '/tmp/profile 无 bundles → 推断未启用')
     assert.equal(res.items[0].toggleable, false)
@@ -565,7 +568,7 @@ describe('M2 Task 3：守卫接线与 mutation session', () => {
       const tx = { runner: () => ({ add: async () => { addCalls += 1; return { class: 'ok', output: '' } }, remove: async () => ({ class: 'ok', output: '' }), frozenInstall: async () => ({ class: 'ok', output: '' }), rebuildInstall: async () => ({ class: 'ok', output: '' }) }), profileDir }
       let caught = null
       try {
-        await installFromRegistry('p-a', {}, {}, {
+        await installFromRegistry('p-a', {}, { scope: SCOPE }, {
           loadRegistry: async () => readyLoaded([{ id: 'p-a', name: 'A', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'pkg-a' }]),
           npmLatest: async () => ({ version: '2.0.0', integrity: 'sha512-x' }),
           precheck: async () => null,
@@ -600,7 +603,7 @@ describe('M2 Task 3：守卫接线与 mutation session', () => {
           return { class: 'ok', output: 'added', buildApprovals: [], fallbackAllBuilds: false }
         }],
       }, profileDir)
-      const res = await installFromRegistry('p', {}, {}, {
+      const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
         ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
         transaction: { runner: () => tx.runner, profileDir },
       })
@@ -705,7 +708,7 @@ packages:
         transaction: { runner: () => runner, profileDir },
         classifyActivation: async () => 'unknown',
       }
-      const res = await upgradePlugin('@scope/pkg-a', cfg, {}, deps)
+      const res = await upgradePlugin('@scope/pkg-a', cfg, { scope: SCOPE }, deps)
       assert.equal(res.version, '2.0.0')
       assert.equal(res.fromVersion, '1.2.3')
       assert.equal(calls.add.length, 1, 'prior 门放行后 add 恰好执行一次')
@@ -873,7 +876,7 @@ packages:
         transaction: { runner: () => runner, profileDir },
         classifyActivation: async () => 'unknown',
       }
-      const res = await upgradePlugin('dsh-x', cfg, {}, deps)
+      const res = await upgradePlugin('dsh-x', cfg, { scope: SCOPE }, deps)
       assert.equal(res.version, '2.0.0')
       assert.equal(calls.add.length, 1, '投影事实放行后 add 恰好执行一次')
     } finally {
@@ -905,7 +908,7 @@ importers:
         transaction: { profileDir },
         classifyActivation: async () => 'unknown',
       }
-      await assert.rejects(upgradePlugin('dsh-x', cfg, {}, deps), /无法自动回退/, 'restorable:false 无事实兜底必须仍被硬拒')
+      await assert.rejects(upgradePlugin('dsh-x', cfg, { scope: SCOPE }, deps), /无法自动回退/, 'restorable:false 无事实兜底必须仍被硬拒')
     } finally {
       rmSync(profileDir, { recursive: true, force: true })
     }
@@ -947,7 +950,7 @@ packages:
         transaction: { runner: () => runner, profileDir },
         classifyActivation: async () => 'unknown',
       }
-      const res = await upgradePlugin('@scope/pkg-b', cfg, {}, deps)
+      const res = await upgradePlugin('@scope/pkg-b', cfg, { scope: SCOPE }, deps)
       assert.equal(res.version, '1.1.0')
       assert.equal(res.id, 'o--pkg-b', '命中社区合成条目 id')
       assert.equal(res.fromVersion, '1.0.0')
@@ -992,7 +995,7 @@ packages:
         transaction: { runner: () => runner, profileDir },
         classifyActivation: async () => 'unknown',
       }
-      const res = await upgradePlugin('pkg-x', cfg, {}, deps)
+      const res = await upgradePlugin('pkg-x', cfg, { scope: SCOPE }, deps)
       assert.equal(res.version, '2.0.0')
       assert.equal(res.id, 'installed:pkg-x', '未命中任何清单 → 合成条目 id')
       assert.equal(res.fromVersion, '1.0.0')
@@ -1033,7 +1036,7 @@ packages:
         fetchCommunityCatalog: async () => communityLoaded([communityRaw('pkg-b', 'o', { npm: '@scope/pkg-b' })]),
         transaction: { runner: () => runner, profileDir },
       }
-      const res = await installFromRegistry('o--pkg-b', {}, {}, deps)
+      const res = await installFromRegistry('o--pkg-b', {}, { scope: SCOPE }, deps)
       assert.equal(res.id, 'o--pkg-b', '安装结果携带社区合成 id')
       assert.equal(res.pkg, '@scope/pkg-b')
       assert.equal(res.version, '1.1.0')
@@ -1049,7 +1052,7 @@ packages:
       fetchCommunityCatalog: async () => communityLoaded([]),
     }
     await assert.rejects(
-      () => installFromRegistry('o--nope', {}, {}, deps),
+      () => installFromRegistry('o--nope', {}, { scope: SCOPE }, deps),
       (err) => err instanceof Error && /registry 中没有该条目/.test(err.message),
     )
   })
@@ -1060,7 +1063,7 @@ packages:
       fetchCommunityCatalog: async () => { throw new Error('network down') },
     }
     await assert.rejects(
-      () => installFromRegistry('o--nope', {}, {}, deps),
+      () => installFromRegistry('o--nope', {}, { scope: SCOPE }, deps),
       (err) => err instanceof Error && /registry 中没有该条目/.test(err.message),
     )
   })
@@ -1090,7 +1093,7 @@ packages:
         fetchCommunityCatalog: async () => { throw new Error('network down') },
         transaction: { runner: () => runner, profileDir },
       }
-      const res = await installFromRegistry('p', {}, {}, deps)
+      const res = await installFromRegistry('p', {}, { scope: SCOPE }, deps)
       assert.equal(res.pkg, 'pkg-a')
       assert.equal(res.version, '1.2.3')
       assert.deepEqual(calls.add, [{ arg: 'pkg-a@1.2.3', signal: undefined }])
@@ -1131,7 +1134,7 @@ describe('0.9.20 mutation → latest 缓存定向失效', () => {
         return { class: 'ok', output: 'added', buildApprovals: [], fallbackAllBuilds: false }
       }],
     }, dir)
-    const res = await installFromRegistry('p', {}, {}, {
+    const res = await installFromRegistry('p', {}, { scope: SCOPE }, {
       ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
       transaction: { runner: () => tx.runner, profileDir: dir },
     })
@@ -1146,7 +1149,7 @@ describe('0.9.20 mutation → latest 缓存定向失效', () => {
     const key = latestCacheKey('host', 'reg-x', { source: 'npm', id: 'p', npm: 'pkg-a' })
     writeLatestCache(key, { version: '0.9.9' })
     await assert.rejects(
-      () => installFromRegistry('p', {}, {}, {
+      () => installFromRegistry('p', {}, { scope: SCOPE }, {
         ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
         precheck: async () => ({ pkg: 'pkg-a', version: '1.2.3', runtimeVersion: '0.1.7-rc.2', peers: { '@deepseek-ai/dsh': '<=0.1.6' } }),
       }),
@@ -1165,7 +1168,7 @@ describe('0.9.20 mutation → latest 缓存定向失效', () => {
     const key = latestCacheKey('host', 'npm-only', { source: 'npm', id: 'p', npm: 'pkg-a' })
     writeLatestCache(key, { version: '1.2.3' })
 
-    const res = await uninstallPlugin('pkg-a', {}, {}, {
+    const res = await uninstallPlugin('pkg-a', {}, { scope: SCOPE }, {
       transaction: {
         profileDir: dir,
         runner: () => ({
@@ -1185,17 +1188,17 @@ describe('0.9.20 mutation → latest 缓存定向失效', () => {
 
   it('② 重启语义：reset（模拟重启，无磁盘 seed）后同名 key 重探', async () => {
     const { deps, calls } = fakeDeps()
-    await listMarket(cfg, { limit: 5 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 5 }, deps)
     assert.equal(calls.npm.length, 5)
     resetLatestCacheForTest()
-    await listMarket(cfg, { limit: 5 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 5 }, deps)
     assert.equal(calls.npm.length, 10, '重启后重探（0.9.14 会 seed 免重探）')
   })
 
   it('② 探测不再落盘：listMarket 后 cacheRoot 无 latest 信封文件', async () => {
     const { existsSync } = await import('node:fs')
     const { deps } = fakeDeps()
-    await listMarket(cfg, { limit: 5 }, deps)
+    await listMarket(cfg, { scope: SCOPE,  limit: 5 }, deps)
     assert.equal(existsSync(join(marketTestCacheRoot, 'latest', 'host.json')), false)
   })
 })
@@ -1233,7 +1236,7 @@ packages:
           return { class: 'ok', output: 'add-ok', buildApprovals: [], fallbackAllBuilds: false }
         }],
       }, profileDir)
-      const res = await upgradePlugin('non-catalog-pkg', cfg, {}, {
+      const res = await upgradePlugin('non-catalog-pkg', cfg, { scope: SCOPE }, {
         loadRegistry: async () => unavailableLoaded(),
         listInstalledPlugins: async () => ({ items: [{ pkg: 'non-catalog-pkg', name: 'non-catalog-pkg', version: '1.0.0', source: 'npm', spec: '^1.0.0' }], others: 0, complete: true, profileDir }),
         npmLatest: async () => ({ version: '2.0.0', integrity: sha512('good') }),
@@ -1276,7 +1279,7 @@ packages:
         frozenInstall: async () => ({ class: 'ok', output: 'ok' }),
         rebuildInstall: async () => ({ class: 'ok', output: 'ok' }),
       }
-      const res = await upgradePlugin('owner-repo', cfg, {}, {
+      const res = await upgradePlugin('owner-repo', cfg, { scope: SCOPE }, {
         loadRegistry: async () => readyLoaded([]),
         listInstalledPlugins: async () => ({ items: [{ pkg: 'owner-repo', name: 'owner-repo', version: '0.1.0', source: 'github', spec: `github:owner/repo#${'b'.repeat(40)}` }], others: 0, complete: true, profileDir }),
         githubLatestTag: async (repo) => {
@@ -1297,7 +1300,7 @@ packages:
 
   it('③ 本地 file: spec 已装项 → UpgradePathUnsupportedError（结构化不支持，B5 边界）', async () => {
     await assert.rejects(
-      () => upgradePlugin('baz', cfg, {}, {
+      () => upgradePlugin('baz', cfg, { scope: SCOPE }, {
         loadRegistry: async () => readyLoaded([]),
         listInstalledPlugins: async () => ({ items: [{ pkg: 'baz', name: 'baz', version: '1.0.0', source: 'npm', spec: 'file:../baz' }], others: 0, complete: true, profileDir: '/tmp/profile' }),
         fetchCommunityCatalog: communityDisabled,
@@ -1318,7 +1321,7 @@ describe('ADR-0030：InstallDeps/UninstallDeps profileName → 事务 runner 工
     return { factory, factories, tx }
   }
 
-  it("installFromRegistry 顶层 profileName:'aqua' → runner 工厂收到 (dir,'aqua')", async () => {
+  it("installFromRegistry scope.profile dir/name ('<tmp>','aqua') → runner 工厂收到 (dir,'aqua')（T4：顶层字段删，scope 单源）", async () => {
     const dir = txProfile({
       'package.json': JSON.stringify({ dependencies: { existing: '^1.0.0' } }, null, 2) + '\n',
       'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
@@ -1332,10 +1335,8 @@ describe('ADR-0030：InstallDeps/UninstallDeps profileName → 事务 runner 工
           return { class: 'ok', output: 'added', buildApprovals: [], fallbackAllBuilds: false }
         }],
       })
-      const res = await installFromRegistry('p', {}, {}, {
+      const res = await installFromRegistry('p', {}, { scope: makeScope(dir, { profile: 'aqua' }) }, {
         ...txRegistryDeps(TX_ENTRY, { version: '1.2.3', integrity: sha512('good') }),
-        profileDir: dir,
-        profileName: 'aqua',
         transaction: { runner: factory },
       })
       assert.equal(res.version, '1.2.3')
@@ -1345,7 +1346,7 @@ describe('ADR-0030：InstallDeps/UninstallDeps profileName → 事务 runner 工
     }
   })
 
-  it("upgradePlugin 顶层 profileName:'aqua' → runner 工厂收到 (dir,'aqua')", async () => {
+  it("upgradePlugin scope.profile ('<tmp>','aqua') → runner 工厂收到 (dir,'aqua')（T4 scope 单源）", async () => {
     const profileDir = txProfile({
       'package.json': JSON.stringify({ name: 'p', private: true, dependencies: { 'pkg-x': '1.0.0' } }, null, 2) + '\n',
       'pnpm-lock.yaml': `lockfileVersion: '9.0'
@@ -1375,12 +1376,10 @@ packages:
         npmLatest: async () => ({ version: '2.0.0', integrity: sha512('good') }),
         precheck: async () => null,
         fetchCommunityCatalog: async () => communityLoaded([]),
-        profileDir: profileDir,
-        profileName: 'aqua',
         transaction: { runner: factory },
         classifyActivation: async () => 'unknown',
       }
-      const res = await upgradePlugin('pkg-x', cfg, {}, deps)
+      const res = await upgradePlugin('pkg-x', cfg, { scope: makeScope(profileDir, { profile: 'aqua' }) }, deps)
       assert.equal(res.version, '2.0.0')
       assert.deepEqual(factories[0], [profileDir, 'aqua'])
     } finally {
@@ -1388,19 +1387,19 @@ packages:
     }
   })
 
-  it("uninstallPlugin 顶层 profileDir/profileName（UninstallDeps 新字段）→ 工厂收到", async () => {
+  it("uninstallPlugin scope.profile ('<tmp>','aqua') → 工厂收到（T4：UninstallDeps 顶层字段删）", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dshm-un-txname-'))
     try {
       const { factory, factories } = capturingFactory(dir)
       // validate 阶段大概率拒绝（空 profile）——工厂在 validate 前构造，吞拒绝、只看参数
-      await uninstallPlugin('pkg-a', {}, {}, { profileDir: dir, profileName: 'aqua', transaction: { runner: factory } }).catch(() => undefined)
+      await uninstallPlugin('pkg-a', {}, { scope: makeScope(dir, { profile: 'aqua' }) }, { transaction: { runner: factory } }).catch(() => undefined)
       assert.deepEqual(factories[0], [dir, 'aqua'])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  it("selfUpgrade 顶层 profileName:'aqua' → runner 工厂收到", async () => {
+  it("selfUpgrade scope.profile ('<tmp>','aqua') → runner 工厂收到（T4 scope 单源）", async () => {
     const dir = txProfile({
       'package.json': JSON.stringify({ dependencies: { 'dsh-m': '1.0.0' } }, null, 2) + '\n',
       'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
@@ -1410,10 +1409,8 @@ packages:
       const { selfUpgrade } = await import('../lib/core/market-mutation.js')
       const { factory, factories } = capturingFactory(dir)
       // 后续阶段可能拒绝（守卫/校验）——工厂在事务入口即构造，吞异常、只看参数
-      await selfUpgrade('dsh-m', '1.0.0', {}, {}, {
+      await selfUpgrade('dsh-m', '1.0.0', {}, { scope: makeScope(dir, { profile: 'aqua' }) }, {
         npmLatest: async () => ({ version: '1.1.0', integrity: sha512('good') }),
-        profileDir: dir,
-        profileName: 'aqua',
         transaction: { runner: factory, retryDelaysMs: [0, 0] },
       }).catch(() => undefined)
       assert.deepEqual(factories[0], [dir, 'aqua'])
@@ -1434,23 +1431,21 @@ describe('ADR-0030 读侧接线：upgradePluginLocked 已装枚举目录', () =>
     return { items: [], others: 0, complete: true, profileDir: dir }
   }
 
-  it("① 生产形态镜像：deps 顶层 profileDir:'<fake>'+profileName:'aqua' → 桩收 fakeDir，报错带 aqua 名", async () => {
+  it("① 生产形态镜像：scope.profile ('<fake>','aqua') → 桩收 fakeDir，报错带 aqua 名（T4：顶层字段删，scope 单源）", async () => {
     const fakeDir = mkdtempSync(join(tmpdir(), 'dshm-up-readside-'))
     assert.notEqual(fakeDir, webProfileDir(), '夹具前提：fakeDir 与 webProfileDir() 不同')
     const captured = []
     const deps = {
       loadRegistry: async () => readyLoaded([{ id: 'p', name: 'P', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'p' }]),
       listInstalledPlugins: capturingListInstalled(captured),
-      profileDir: fakeDir,
-      profileName: 'aqua',
     }
     try {
       await assert.rejects(
-        () => upgradePlugin('p', cfg, {}, deps),
+        () => upgradePlugin('p', cfg, { scope: makeScope(fakeDir, { profile: 'aqua' }) }, deps),
         /aqua profile 未安装该插件/,
         '漏改文案（只修实参）的中间态在此红——R4 防线',
       )
-      assert.equal(captured[0], fakeDir, '已装枚举必须读 deps 接线的 profileDir，不得落 webProfileDir()')
+      assert.equal(captured[0], fakeDir, '已装枚举必须读 scope.profile.dir，不得落 webProfileDir()')
     } finally {
       rmSync(fakeDir, { recursive: true, force: true })
     }
@@ -1466,21 +1461,21 @@ describe('ADR-0030 读侧接线：upgradePluginLocked 已装枚举目录', () =>
       transaction: { profileDir: fakeDir },
     }
     try {
-      await assert.rejects(() => upgradePlugin('p', cfg, {}, deps), /未安装该插件/)
+      await assert.rejects(() => upgradePlugin('p', cfg, { scope: SCOPE }, deps), /未安装该插件/)
       assert.equal(captured[0], fakeDir, 'transaction.profileDir 必须优先于缺省 webProfileDir()')
     } finally {
       rmSync(fakeDir, { recursive: true, force: true })
     }
   })
 
-  it('③ 零漂移钉：deps 无任何 profileDir → 桩实参保持 undefined，消息恒 web profile', async () => {
+  it('③ 零漂移钉：deps 无任何接线 → 桩实参 = scope.profile.dir，消息恒 web profile（T4 scope 单源；旧 undefined 兜底已删）', async () => {
     const captured = []
     const deps = {
       loadRegistry: async () => readyLoaded([{ id: 'p', name: 'P', description: 'd', category: 'tools', tags: [], source: 'npm', npm: 'p' }]),
       listInstalledPlugins: capturingListInstalled(captured),
     }
-    await assert.rejects(() => upgradePlugin('p', cfg, {}, deps), /web profile 未安装该插件/)
-    assert.equal(captured[0], undefined, '调用方未接线时实参保持 undefined（由 installed 层缺省兜底），不得显式传推导值')
+    await assert.rejects(() => upgradePlugin('p', cfg, { scope: SCOPE }, deps), /web profile 未安装该插件/)
+    assert.equal(captured[0], SCOPE.profile.dir, '调用方未注入 transaction 时枚举目录 = scope.profile.dir（T4 scope 单源），不得落 webProfileDir()')
   })
 })
 
@@ -1523,11 +1518,11 @@ packages:
         transaction: { runner: () => runner, profileDir },
       }
       // host-api install 臂通道形态：namespace 'host' + channel 'panel' + profile + signal 缺省
-      const res = await installFromRegistry('o--pkg-b', cfg, { namespace: 'host', channel: 'panel', profile: 'aqua' }, deps)
+      const res = await installFromRegistry('o--pkg-b', cfg, { scope: AQUA_SCOPE, channel: 'panel' }, deps)
       assert.equal(res.pkg, '@scope/pkg-b', '夹具前提：主清单 miss → 社区命中完成安装')
-      assert.equal(regCalls[0].profile, 'aqua', 'loadRegistry 读侧按 opts.profile 分段缓存')
-      assert.equal(regCalls[0].namespace, 'host', 'namespace 通道键不受本次修复影响')
-      assert.equal(communityCalls[0].profile, 'aqua', 'fetchCommunityCatalog 同段缓存（mergedOutcome 物化代）')
+      assert.equal(regCalls[0].scope.profile.name, 'aqua', 'loadRegistry 读侧按 scope.profile.name 分段缓存（T3b：opts 形态改 scope）')
+      assert.equal(regCalls[0].scope.namespace, 'host', 'namespace 通道键不受本次修复影响')
+      assert.equal(communityCalls[0].scope.profile.name, 'aqua', 'fetchCommunityCatalog 同段缓存（mergedOutcome 物化代）')
     } finally {
       rmSync(profileDir, { recursive: true, force: true })
     }
@@ -1571,10 +1566,10 @@ packages:
         transaction: { runner: () => runner, profileDir },
         classifyActivation: async () => 'unknown',
       }
-      const res = await upgradePlugin('@scope/pkg-b', cfg, { namespace: 'host', channel: 'panel', profile: 'aqua' }, deps)
+      const res = await upgradePlugin('@scope/pkg-b', cfg, { scope: AQUA_SCOPE, channel: 'panel' }, deps)
       assert.equal(res.id, 'o--pkg-b', '夹具前提：主清单 miss → 社区命中完成升级')
-      assert.equal(regCalls[0].profile, 'aqua', 'upgradePlugin 壳层 loadRegistry 读 opts.profile')
-      assert.equal(communityCalls[0].profile, 'aqua', 'resolveUpgradeTarget 梯内 fetchCommunityCatalog 同收（upgrade-target :185）')
+      assert.equal(regCalls[0].scope.profile.name, 'aqua', 'upgradePlugin 壳层 loadRegistry 读 scope.profile.name（T3b）')
+      assert.equal(communityCalls[0].scope.profile.name, 'aqua', 'resolveUpgradeTarget 梯内 fetchCommunityCatalog 同收（T3b scope 形态）')
       assert.equal(calls.add.length, 1)
     } finally {
       rmSync(profileDir, { recursive: true, force: true })
@@ -1590,8 +1585,8 @@ packages:
       },
     }
     // desktopInstallLocked（profile-ops）解析收录条目形态：opts 带 profile，deps 只接线 loadRegistry
-    const entry = await resolveRegistryEntry('target', cfg, { namespace: 'host', profile: 'desktop' }, deps)
+    const entry = await resolveRegistryEntry('target', cfg, { scope: { profile: { name: 'desktop', kind: 'desktop', dir: '/d/profiles/desktop', source: 'host' }, namespace: 'host' } }, deps)
     assert.equal(entry.id, 'target', '夹具前提：主清单命中短路')
-    assert.equal(calls[0].profile, 'desktop', 'desktop 形态无 profileDir/Name deps 也不得丢 profile（core 无条件透传）')
+    assert.equal(calls[0].scope.profile.name, 'desktop', 'desktop 形态无 profileDir/Name deps 也不得丢 profile（core 无条件透传，T3b scope 形态）')
   })
 })

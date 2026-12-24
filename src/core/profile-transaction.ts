@@ -34,7 +34,7 @@
 import { Buffer } from 'node:buffer'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { webProfileDir, WEB_PROFILE } from './env.js'
+import type { ReadScope } from './intake.js'
 import { isGenerationProjectionPkg } from './generation-projection.js'
 import { isSafePkgName, resolvePluginDir } from './installed.js'
 import { setLivePluginDisabled } from './live-plugin.js'
@@ -143,7 +143,7 @@ export interface TransactionDeps {
   /** 卸载门的补丁条目摘除（缺省 = dsh-cli removePatchedDependencyEntries）；注入仅为可测试性 */
   stripPatchedEntries?: (profileDir: string, pkg: string) => { changed: boolean; orphanedPatchFiles: string[] }
   retryDelaysMs?: readonly number[]             // 默认 [5_000, 15_000]；测试 [0, 0]
-  profileDir?: string                           // 缺省 webProfileDir()；测试 tmpdir
+  profileDir?: string                           // 测试 tmpdir 隔离注入（生产由 scope 单源，ADR-0043 T4）
   /** ADR-0030（issue #39）：目标 profile 名——只用于 `dsh plugin --profile <名>` 子进程；文件路径一律只认 profileDir */
   profileName?: string
   /** 安全修订 sfind-5dbc…：needsBuildApproval 后用户确认、原样回显的 pending 包名（ladder 只对回显项写 allowBuilds） */
@@ -624,7 +624,7 @@ async function rollbackAndConverge(
 
 interface ResolvedDeps {
   profileDir: string
-  profileName: string | undefined
+  profileName: string
   runner: PnpmRunner
   warmPackument: ((pkg: string, signal?: AbortSignal) => Promise<void>) | undefined
   syncNpmmirror: (pkg: string) => Promise<boolean>
@@ -635,11 +635,12 @@ interface ResolvedDeps {
   paths: string[]
 }
 
-function resolveDeps(deps?: TransactionDeps): Omit<ResolvedDeps, 'runner'> {
-  const profileDir = deps?.profileDir ?? webProfileDir()
+function resolveDeps(deps: TransactionDeps | undefined, scope: ReadScope): Omit<ResolvedDeps, 'runner'> {
+  // ADR-0043 T4：scope 单源（TransactionDeps 显式注入仅供测试 tmpdir 隔离），webProfileDir() 缺省删
+  const profileDir = deps?.profileDir ?? scope.profile.dir
   return {
     profileDir,
-    profileName: deps?.profileName,
+    profileName: deps?.profileName ?? scope.profile.name,
     warmPackument: deps?.warmPackument,
     syncNpmmirror: deps?.syncNpmmirror ?? syncNpmmirrorPackage,
     clearLatestCache: deps?.clearLatestCache ?? clearAllLatestCache,
@@ -973,7 +974,7 @@ async function validateUninstall(
     return rejected({ code: 'PROFILE_MANIFEST_UNREADABLE', note: errText(err) }, req.kind)
   }
   if (!(req.pkg in depsNow)) {
-    return rejected({ code: 'NOT_INSTALLED', note: `${d.profileName ?? WEB_PROFILE} profile 未安装该插件: ${req.pkg}` }, req.kind) // ADR-0030 / issue #43
+    return rejected({ code: 'NOT_INSTALLED', note: `${d.profileName} profile 未安装该插件: ${req.pkg}` }, req.kind) // ADR-0043 T4 scope 单源（ADR-0030 / issue #43 承接）
   }
   const dir = resolvePluginDir(d.profileDir, req.pkg, depsNow[req.pkg])
   if (dir === null) {
@@ -1325,12 +1326,13 @@ let txTail: Promise<unknown> = Promise.resolve()
 
 export async function runProfileTransaction(
   req: TransactionRequest,
-  deps?: TransactionDeps,
+  deps: TransactionDeps | undefined,
+  scope: ReadScope,
 ): Promise<TransactionResult> {
   validateRequest(req) // 畸形 request 快速失败：零排队、零写入
   const exec = txTail.then(
-    () => executeTransaction(req, deps),
-    () => executeTransaction(req, deps),
+    () => executeTransaction(req, deps, scope),
+    () => executeTransaction(req, deps, scope),
   )
   txTail = exec.catch(() => undefined)
   return exec
@@ -1338,9 +1340,10 @@ export async function runProfileTransaction(
 
 async function executeTransaction(
   req: TransactionRequest,
-  deps?: TransactionDeps,
+  deps: TransactionDeps | undefined,
+  scope: ReadScope,
 ): Promise<TransactionResult> {
-  const base = resolveDeps(deps)
+  const base = resolveDeps(deps, scope)
   // 排队期 abort
   if (req.signal?.aborted) {
     return rejected({ code: 'ABORTED', note: '排队期已取消' }, req.kind)
