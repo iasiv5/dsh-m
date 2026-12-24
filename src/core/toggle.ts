@@ -1,13 +1,15 @@
 /**
  * 开关写路径编排（0.4.0，plan Task 5；ADR-0001 委派降级）。
  *
- * 判定顺序（Rev2.1 定稿）：
+ * 判定顺序（Rev2.2，issue #122 行挂载分流；Rev2.1 的「委派一律 Bundle」收窄到 bundles 已选形态）：
  * ① 保护门最先（纯名单检查，无需枚举已装清单——空 profile 下 CLI 冒烟也得 protected）；
  * ② 不在已装清单 → not-installed；
- * ③ 粒度路由：单 insert 行插件 → 行覆盖；多行/不可解析 → Bundle 选择；
- * ④ 委派优先：`getService()` 探测官方 pluginManager（运行时探测，不判版本号），
- *    官方 readOnlyReason 映射：'management-required'→protected、'unaddressable'→unaddressable；
- *    applied 以复读为准（官方富结果 application 字段鸭子读兜底）；
+ * ③ bundles 已选 + 官方服务在场 → 委派 Bundle 选择（官方插件页主开关同层；
+ *    `getService()` 运行时探测，不判版本号；readOnlyReason 映射：'management-required'→
+ *    protected、'unaddressable'→unaddressable；applied 以复读为准，官方富结果 application
+ *    字段鸭子读兜底）；
+ * ④ 行挂载态（不在 bundles 且 loader 树有本包条目）→ 行覆盖（停/启用双向，不碰 bundles——
+ *    官方 setBundleEnabled 对该形态是 no-op，委派只会假成功）；
  * ⑤ 降级：行级 = 锁内保注释 YAML 编辑 + `setLivePluginDisabled(pkg, !enabled)` 活体
  *    （注意 live-plugin.ts 第二参是 disabled，方向取反）；bundle 级 = 锁内 bundles 数组
  *    编辑，恒 restart-required。
@@ -138,13 +140,7 @@ export async function togglePluginLocked(pkg: string, enabled: boolean, deps: To
 
   const granularity = item.patchRows && isSingleRowPlugin(item.patchRows) ? 'row' : 'bundle'
   const service = deps.getService?.()
-
-  if (service !== undefined) {
-    // 委派一律走 Bundle 选择（官方插件页主开关同层，两层 UI 状态一致；
-    // 行覆盖残留由启用路径的清理扫描兜底）。行覆盖仅是降级路径的实现细节。
-    return toggleViaService(service, item, enabled)
-  }
-  // 降级：Bundle 退选态的「启用」必须走 bundles 编辑（行覆盖救不回未合成的树）
+  // inBundles 判定（issue #122）：委派与降级两条臂都需要形态信号，读取前移一次
   let inBundles = false
   try {
     const manifest = JSON.parse(await io.readFile(join(profileDir, 'package.json'), 'utf8')) as BundlesManifest
@@ -153,8 +149,25 @@ export async function togglePluginLocked(pkg: string, enabled: boolean, deps: To
   } catch {
     /* 读不到按不在 bundles 处理 */
   }
+  const loaderCtx = deps.loaderHost ?? loaderHost()
+
+  if (service !== undefined && inBundles) {
+    // 委派走 Bundle 选择仅限 bundles 已选形态（官方插件页主开关同层，两层 UI 状态一致；
+    // 行覆盖残留由启用路径的清理扫描兜底）。issue #122：官方 setBundleEnabled→selectBundle
+    // 只写 bundles 数组，对行挂载插件（不在 bundles）是 no-op，且复读会把「行仍在运行」
+    // 误报成 restart-required 假成功——该形态分流到下方行覆盖路径。
+    return toggleViaService(service, item, enabled)
+  }
+  // 行挂载态（issue #122）：不在 bundles 且 loader 树里有本包条目（非退选态）——停/启用
+  // 双向走行覆盖（cordis.patch.yml 行覆盖 + 活体翻转），不碰 bundles 数组（启用也不把
+  // 行挂载包塞进 bundles，防形态侵蚀）。
+  const rowMounted = !inBundles && findLoaderEntryForItem(loaderCtx, item, ownedIdsOf(item)) !== null
+  if (rowMounted) {
+    return toggleRowFallback(item, enabled, { profileDir, io, loaderHost: loaderCtx })
+  }
+  // 降级：Bundle 退选态的「启用」必须走 bundles 编辑（行覆盖救不回未合成的树）
   const route: 'row' | 'bundle' = enabled && !inBundles ? 'bundle' : granularity
-  return toggleFallback(item, enabled, route, { profileDir, io, loaderHost: deps.loaderHost ?? loaderHost() })
+  return toggleFallback(item, enabled, route, { profileDir, io, loaderHost: loaderCtx })
 }
 
 // ---------- 委派路径 ----------
@@ -253,11 +266,23 @@ async function toggleFallback(
   return toggleBundleFallback(item, enabled, ctx)
 }
 
-/** 行覆盖降级：锁内保注释 YAML 编辑 + loader 活体翻转。 */
-async function toggleRowFallback(item: InstalledPlugin, enabled: boolean, ctx: FallbackCtx): Promise<ToggleResult> {
-  const ownedIds = new Set((item.patchRows?.inserts ?? []).map((row) => row.id))
+/** 包补丁声明的 insert id 集合（载体条目/行覆盖的认领凭据，issue #72 口径）。 */
+function ownedIdsOf(item: InstalledPlugin): ReadonlySet<string> {
+  return new Set((item.patchRows?.inserts ?? []).map((row) => row.id))
+}
+
+/**
+ * 行覆盖目标行集合（issue #122 通用化）：多行补丁按全部声明 insert 行（包级开关 = 全行覆盖，
+ * name 逐行按声明限定）；单行形态维持既有双投影解析（loader 裸 id 认领优先，零漂移）。
+ */
+function resolveRowOverrideTargets(item: InstalledPlugin, ctx: FallbackCtx): Array<{ id: string; name?: string }> {
+  const inserts = item.patchRows?.readable === true ? item.patchRows.inserts : []
+  if (inserts.length > 1) {
+    return inserts.map((row) => ({ id: row.id, name: row.name }))
+  }
+  const ownedIds = ownedIdsOf(item)
   const loaderEntry = findLoaderEntryForItem(ctx.loaderHost, item, ownedIds)
-  const insert = item.patchRows?.readable ? item.patchRows.inserts[0] : undefined
+  const insert = inserts[0]
   // 覆盖行 id 落盘裸形态（issue #72）：id 认领命中时 loaderEntry.id 可能带 include: 前缀
   // （宿主投影），而 dsh-m 读路径（enablement overrideIndex）按补丁声明的裸 insert id 匹配
   // 覆盖行——带前缀原样落盘会让自己的覆盖行读不回来。
@@ -268,16 +293,28 @@ async function toggleRowFallback(item: InstalledPlugin, enabled: boolean, ctx: F
   if (id === undefined || id === '') {
     throw new ToggleError('unknown-plugin', `无法定位该插件的合成条目 id（loader 与补丁行均无）: ${item.pkg}`)
   }
+  return [{ id, name }]
+}
+
+/** 行覆盖降级：锁内保注释 YAML 编辑 + loader 活体翻转。 */
+async function toggleRowFallback(item: InstalledPlugin, enabled: boolean, ctx: FallbackCtx): Promise<ToggleResult> {
+  const targets = resolveRowOverrideTargets(item, ctx)
   const patchPath = join(ctx.profileDir, 'cordis.patch.yml')
-  let liveFound = false
   await withFileLock(join(ctx.profileDir, 'package.json'), async () => {
-    const text = await readPatchText(ctx.io, patchPath)
-    const plan = planRowOverride(text, id, name, enabled)
-    if (plan.changed) {
-      await writeFileAtomic(patchPath, plan.text, { mode: 0o600 })
+    let text = await readPatchText(ctx.io, patchPath)
+    let mutated = false
+    for (const target of targets) {
+      const plan = planRowOverride(text, target.id, target.name, enabled)
+      if (plan.changed) {
+        text = plan.text
+        mutated = true
+      }
+    }
+    if (mutated) {
+      await writeFileAtomic(patchPath, text, { mode: 0o600 })
     }
   })
-  liveFound = await setLivePluginDisabled(item.pkg, !enabled, ctx.loaderHost, ownedIds)
+  const liveFound = await setLivePluginDisabled(item.pkg, !enabled, ctx.loaderHost, ownedIdsOf(item))
   return {
     pkg: item.pkg,
     enabled,

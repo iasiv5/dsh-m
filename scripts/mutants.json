@@ -557,6 +557,42 @@
       "expect": "零裸 undici 模块引用",
       "build": true,
       "why": "issue #108：build 跳过 vendor 内联后 lib/core/httpx.js 回落裸 undici 引用（共享槽位换版面重开）——构建产物守卫必须变红"
+    },
+    {
+      "id": "enablement-liveness-dissolve-dropped",
+      "file": "src/core/enablement.ts",
+      "needle": "const bundleRetired = !inBundles && hasPatchLayer && (loaderEntries === null || !enabled)",
+      "replacement": "const bundleRetired = !inBundles && hasPatchLayer",
+      "suite": [
+        "tests/enablement.test.mjs"
+      ],
+      "expect": "(g) 行挂载在运行",
+      "build": true,
+      "why": "issue #123：活体消解项回退到 ADR-0033 原判据后，在运行的行挂载插件重新被误标 userDisabled 并被排除出更新聚合——(g) 必须红"
+    },
+    {
+      "id": "toggle-delegate-unconditional",
+      "file": "src/core/toggle.ts",
+      "needle": "if (service !== undefined && inBundles) {",
+      "replacement": "if (service !== undefined) {",
+      "suite": [
+        "tests/toggle.test.mjs"
+      ],
+      "expect": "行挂载单行停用",
+      "build": true,
+      "why": "issue #122：委派回宽到无条件后，行挂载插件重新走官方 setBundleEnabled no-op 假成功——行挂载停用例的零调用断言必须红"
+    },
+    {
+      "id": "toggle-row-targets-single-only",
+      "file": "src/core/toggle.ts",
+      "needle": "if (inserts.length > 1) {",
+      "replacement": "if (false) {",
+      "suite": [
+        "tests/toggle.test.mjs"
+      ],
+      "expect": "行挂载多行停用",
+      "build": true,
+      "why": "issue #122：行覆盖目标解析回退单行后，多行行挂载的次行不落覆盖——多行停用例的 row-b 与计数断言必须红"
     }
   ]
 }

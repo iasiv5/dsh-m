@@ -2,8 +2,10 @@
  * toggle 契约（plan Task 5，ADR-0001；io/getService/loaderHost 全注入）：
  * - 保护门最先：空清单下 dsh-m 也拒绝 protected（先于 not-installed）；
  * - 未装 → not-installed；
- * - 委派行级 / 委派 bundle 级 / readOnlyReason 两值映射 / unknown-plugin；
+ * - 委派（bundles 已选形态）行级清理 / bundle 级 / readOnlyReason 两值映射 / unknown-plugin；
  * - 委派 applied 复读判定（application 鸭子读兜底、overridden 警告）；
+ * - 行挂载分流（issue #122）：不在 bundles 且 loader 有条目 → 行覆盖 + 活体翻转，
+ *   官方服务零调用；启用不写 bundles（形态侵蚀锚）；落盘失败 reject（底线锚）；
  * - 降级行级：cordis.patch.yml 保注释落盘（含 ENOENT → "[]\n"）+ 活体翻转（live）/
  *   无 loader entry（restart-required）；
  * - 降级 bundle：package.json bundles 数组增删（恒 restart-required）；
@@ -111,7 +113,7 @@ describe('togglePlugin：保护门与在装判定', () => {
   })
 })
 
-describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同层）', () => {
+describe('togglePlugin：委派路径（bundles 已选形态，与官方页主开关同层）', () => {
   /** 有状态官方服务模拟器：行翻转 + bundle 可见性（退选后 listPlugins 不再列出）。 */
   function mkService(initialRows, { bundleOn = true, bundleApplication = 'applied' } = {}) {
     const calls = []
@@ -135,8 +137,17 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     return { service, calls }
   }
 
-  it('单行插件停用 → setBundleEnabled（非行级）；退选后复读 → live', async () => {
+  // 委派通道只对「bundles 已选」形态成立（issue #122：不在 bundles 的行挂载走 setBundleEnabled
+  // 是官方侧 no-op）——本组 fixture 显式把被测包选入 bundles。
+  function selectBundle(pkg) {
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    manifest.dsh = { profile: { bundles: [pkg] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2))
+  }
+
+  it('bundles 已选单行插件停用 → setBundleEnabled（非行级）；退选后复读 → live', async () => {
     installFixture('demo-pkg', SINGLE_PATCH)
+    selectBundle('demo-pkg')
     const { service, calls } = mkService([
       { entryId: 'demo-row', moduleName: 'demo-pkg', enabled: true, fiberPhase: 'active' },
     ])
@@ -145,8 +156,9 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     assert.deepEqual(res, { pkg: 'demo-pkg', enabled: false, applied: 'live', via: 'delegate', warnings: [] })
   })
 
-  it('启用时先清理可见的历史行覆盖，再 selectBundle（obmc-web 形态）', async () => {
+  it('bundles 已选插件启用：先清理可见的历史行覆盖，再 selectBundle（obmc-web 形态）', async () => {
     installFixture('demo-pkg', SINGLE_PATCH)
+    selectBundle('demo-pkg')
     const { service, calls } = mkService([
       { entryId: 'demo-row', moduleName: 'demo-pkg', enabled: false, fiberPhase: null },
     ])
@@ -159,8 +171,9 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     assert.equal(res.warnings.some((w) => w.includes('历史行覆盖')), true)
   })
 
-  it('清理扫描跳过官方 readOnly 行', async () => {
+  it('bundles 已选插件：清理扫描跳过官方 readOnly 行', async () => {
     installFixture('demo-pkg', SINGLE_PATCH)
+    selectBundle('demo-pkg')
     const { service, calls } = mkService([
       { entryId: 'locked', moduleName: 'demo-pkg', enabled: false, readOnlyReason: 'management-required' },
     ])
@@ -171,8 +184,9 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     assert.equal(res.applied, 'restart-required')
   })
 
-  it('application=restart-required → 直接采信（不复读）', async () => {
+  it('bundles 已选插件：application=restart-required → 直接采信（不复读）', async () => {
     installFixture('demo-pkg', SINGLE_PATCH)
+    selectBundle('demo-pkg')
     const { service } = mkService(
       [{ entryId: 'demo-row', moduleName: 'demo-pkg', enabled: true, fiberPhase: 'active' }],
       { bundleApplication: 'restart-required' },
@@ -182,8 +196,9 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     assert.equal(res.via, 'delegate')
   })
 
-  it('多行插件 → setBundleEnabled（与单行同层）', async () => {
+  it('bundles 已选多行插件 → setBundleEnabled（与单行同层）', async () => {
     installFixture('demo-multi', MULTI_PATCH)
+    selectBundle('demo-multi')
     const { service, calls } = mkService([
       { entryId: 'demo-seam', moduleName: 'demo-multi', enabled: true, fiberPhase: 'active' },
     ])
@@ -191,6 +206,151 @@ describe('togglePlugin：委派路径（一律 Bundle，与官方页主开关同
     assert.deepEqual(calls, [['setBundleEnabled', 'demo-multi', false]])
     assert.equal(res.applied, 'live')
     assert.equal(res.via, 'delegate')
+  })
+})
+
+describe('togglePlugin：行挂载分流（不在 bundles、loader 有条目，issue #122）', () => {
+  /** 记录型官方服务桩：任何调用都记入 calls（行挂载分流断言它零调用）。 */
+  function spyService(calls) {
+    return {
+      async listPlugins() {
+        calls.push(['listPlugins'])
+        return [{ entryId: 'demo-row', moduleName: 'demo-pkg', enabled: true, fiberPhase: 'active' }]
+      },
+      async setPluginEnabled(id, enabled) {
+        calls.push(['setPluginEnabled', id, enabled])
+        return { application: 'applied' }
+      },
+      async setBundleEnabled(name, enabled) {
+        calls.push(['setBundleEnabled', name, enabled])
+        return { application: 'applied' }
+      },
+    }
+  }
+
+  /** loader 条目原地翻转：update 后自身 disabled/fiber 同步变化（flipEntry 复读可见）。 */
+  function flippingEntry(id, name) {
+    const entry = {
+      id,
+      options: { name },
+      disabled: false,
+      fiber: { state: 2 },
+      update: async (patch) => {
+        entry.disabled = patch.disabled === true
+        entry.fiber = patch.disabled === true ? undefined : { state: 2 }
+      },
+    }
+    return entry
+  }
+
+  it('行挂载单行停用：不触碰官方服务，行覆盖落盘 + 活体翻转 → live（#122 底线：文件真的写了）', async () => {
+    installFixture('demo-pkg', SINGLE_PATCH)
+    const calls = []
+    const host = loaderHostWith([flippingEntry('demo-row', 'demo-pkg')])
+    const res = await togglePlugin('demo-pkg', false, {
+      scope: makeScope(dir),
+      getService: () => spyService(calls),
+      loaderHost: host,
+      io: { readFile },
+    })
+    assert.deepEqual(calls, [], '官方服务零调用（setBundleEnabled 对行挂载是 no-op，委派即假成功）')
+    assert.equal(res.applied, 'live')
+    assert.equal(res.via, 'fallback')
+    // 底线锚：落盘必须真实发生——覆盖行必须在文件里（此前 bug 形态：文件未写还报 disabled）
+    const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
+    assert.equal(text.includes('id: demo-row'), true)
+    assert.equal(text.includes('disabled: true'), true)
+  })
+
+  it('行挂载多行停用：全部 inserts 行覆盖落盘（toggleRowFallback 通用化）', async () => {
+    installFixture('demo-multi', '- insert: [{id: row-a, name: demo-multi}, {id: row-b, name: demo-multi}]\n')
+    const calls = []
+    const host = loaderHostWith([flippingEntry('row-a', 'demo-multi'), flippingEntry('row-b', 'demo-multi')])
+    const res = await togglePlugin('demo-multi', false, {
+      scope: makeScope(dir),
+      getService: () => spyService(calls),
+      loaderHost: host,
+      io: { readFile },
+    })
+    assert.deepEqual(calls, [], '官方服务零调用')
+    assert.equal(res.applied, 'live')
+    const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
+    // 语义断言（空文件 append 产出 flow 风格，官方 writePluginEnabled 同款）而非格式断言
+    assert.equal(text.includes('id: row-a'), true)
+    assert.equal(text.includes('id: row-b'), true)
+    assert.equal(text.split('disabled: true').length - 1, 2)
+  })
+
+  it('行挂载启用：显式正覆盖 disabled:false + 活体开 → live；bundles 数组不被写入（形态侵蚀回归锚）', async () => {
+    installFixture('demo-pkg', SINGLE_PATCH)
+    profilePatch('- id: demo-row\n  disabled: true\n')
+    const calls = []
+    const entry = flippingEntry('demo-row', 'demo-pkg')
+    entry.disabled = true
+    entry.fiber = undefined
+    const host = loaderHostWith([entry])
+    const res = await togglePlugin('demo-pkg', true, {
+      scope: makeScope(dir),
+      getService: () => spyService(calls),
+      loaderHost: host,
+      io: { readFile },
+    })
+    assert.deepEqual(calls, [], '官方服务零调用')
+    assert.equal(res.applied, 'live')
+    const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
+    assert.equal(/id: demo-row\n {2}disabled: false/.test(text), true)
+    // 形态侵蚀锚：行挂载包的启用绝不写 bundles（此前降级 route 会把它塞进 bundles）
+    const doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    assert.equal(doc.dsh, undefined)
+  })
+
+  it('退选态启用（不在 bundles、loader 无条目）：不再委派 no-op，bundles 数组真写 → restart-required', async () => {
+    installFixture('demo-pkg', SINGLE_PATCH)
+    const calls = []
+    const host = loaderHostWith([])
+    const res = await togglePlugin('demo-pkg', true, {
+      scope: makeScope(dir),
+      getService: () => spyService(calls),
+      loaderHost: host,
+      io: { readFile },
+    })
+    assert.deepEqual(calls, [], '官方服务零调用（对退选态包 selectBundle(true) 之后的复读救不回树缺失）')
+    assert.equal(res.applied, 'restart-required')
+    assert.equal(res.via, 'fallback')
+    const doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    assert.deepEqual(doc.dsh.profile.bundles, ['demo-pkg'])
+  })
+
+  it('退选态停用（不在 bundles、loader 无条目）：行覆盖兜底落盘 → restart-required（不再报假 live）', async () => {
+    installFixture('demo-pkg', SINGLE_PATCH)
+    const calls = []
+    const host = loaderHostWith([])
+    const res = await togglePlugin('demo-pkg', false, {
+      scope: makeScope(dir),
+      getService: () => spyService(calls),
+      loaderHost: host,
+      io: { readFile },
+    })
+    assert.deepEqual(calls, [], '官方服务零调用')
+    assert.equal(res.applied, 'restart-required')
+    assert.equal(res.via, 'fallback')
+    const text = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
+    assert.equal(text.includes('id: demo-row'), true)
+    assert.equal(text.includes('disabled: true'), true)
+  })
+
+  it('底线锚（issue #122）：落盘失败（EISDIR）→ reject，绝不返回任何成功形态', async () => {
+    installFixture('demo-pkg', SINGLE_PATCH)
+    rmSync(join(dir, 'cordis.patch.yml'), { force: true })
+    mkdirSync(join(dir, 'cordis.patch.yml')) // 目录：patch 读取 EISDIR，fs 层错误必须透传
+    const host = loaderHostWith([flippingEntry('demo-row', 'demo-pkg')])
+    await assert.rejects(
+      () => togglePlugin('demo-pkg', false, { scope: makeScope(dir), loaderHost: host, io: { readFile } }),
+      (err) => err instanceof Error && err.code === 'EISDIR',
+    )
+    // 未写成功的文件必须保持缺失——不存在「没写还报 disabled」的路径
+    const stat = statSync(join(dir, 'cordis.patch.yml'))
+    assert.equal(stat.isDirectory(), true)
   })
 })
 

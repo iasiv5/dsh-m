@@ -369,7 +369,9 @@ describe('desktopToggle', () => {
   let profileDir = ''
   beforeEach(() => {
     profileDir = mkdtempSync(join(tmpdir(), 'dshm-dtop-'))
-    writeFileSync(join(profileDir, 'package.json'), JSON.stringify({ name: 'profile', private: true, dependencies: { 'pkg-x': '1.0.0' } }))
+    // 委派路径用例（服务在用/ensureService 拉起）测 desktopToggle 直通委派——委派自 issue #122
+    // 收窄到 bundles 已选形态，fixture 显式选入 bundles（与 toggle.test.mjs 委派组同一姿势）
+    writeFileSync(join(profileDir, 'package.json'), JSON.stringify({ name: 'profile', private: true, dependencies: { 'pkg-x': '1.0.0' }, dsh: { profile: { bundles: ['pkg-x'] } } }))
     mkdirSync(join(profileDir, 'node_modules', 'pkg-x'), { recursive: true })
     writeFileSync(join(profileDir, 'node_modules', 'pkg-x', 'package.json'), JSON.stringify({ name: 'pkg-x', version: '1.0.0', dsh: true }))
   })
