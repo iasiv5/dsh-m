@@ -16,19 +16,13 @@ import {
   listMarket,
   existingMarketIds,
 } from './market.js'
-import {
-  installFromRegistry,
-  selfUpgrade,
-  uninstallPlugin,
-  upgradePlugin,
-  InstallGuardError,
-} from './market-mutation.js'
-import { runProfileTransaction, TransactionError } from './profile-transaction.js'
+import { InstallGuardError, type InstallResult } from './market-mutation.js'
+import { TransactionError } from './profile-transaction.js'
 import { listExternalOperations, clearExternalOperations, removeExternalOperation } from './external-journal.js'
-import { readUpgradeIntent, resolveUpgradeIntent, writeUpgradeIntent } from './upgrade-intent.js'
+import { readUpgradeIntent, resolveUpgradeIntent } from './upgrade-intent.js'
 import { readInstalledPluginReadme, listInstalledPlugins, type PluginReadme } from './installed.js'
 import { loadPrimaryScreenshots, resolveEmbeddedScreenshotUrls } from './primary-screenshots.js'
-import { isNewerVersion, npmLatest, npmTarballUrl, npmPackumentReadme } from './versions.js'
+import { isNewerVersion, npmLatest, npmPackumentReadme } from './versions.js'
 import { getCommunitySummary } from './community.js'
 import type { RegistryController, RegistryControllerSnapshot } from './registry-controller.js'
 import { RegistryConfigError } from './registry-controller.js'
@@ -38,11 +32,11 @@ import { fetchPublishedAt } from './published-at.js'
 import { servingPort, scheduleRestart, type RestartResult } from './restart.js'
 import { foldLastRestartIntoJournal, readLastRestart } from './restart-state.js'
 import type { OperationChannel } from './external-journal.js'
-import { togglePlugin, ToggleError, type PluginManagerLike } from './toggle.js'
+import { ToggleError } from './toggle.js'
 import { IncompatibleError } from './compat-check.js'
-import { ProfileUnsupportedError, assertWriteAllowed, type ActiveProfile } from './active-profile.js'
-import { DesktopOpsError, desktopInstallFromRegistry, desktopToggle, desktopUninstall, desktopUpgradeFromRegistry, desktopSelfUpgradeViaTarball } from './profile-ops.js'
-import { routeWebMutation } from './exec-route.js'
+import { ProfileUnsupportedError, type ActiveProfile } from './active-profile.js'
+import type { MutationIntake } from './intake.js'
+import { DesktopOpsError } from './profile-ops.js'
 import { UpgradePathUnsupportedError } from './upgrade-target.js'
 import { HttpError } from './httpx.js'
 // #104 Batch 1b（ADR-0042）：装配器本体迁叶模块 api-fail.ts（域站零环导入），原样再导出保 1a 导出面
@@ -113,16 +107,17 @@ class ApiProtocolError extends Error {
   }
 }
 
-export interface HostApiOverrides {
+/**
+ * 读侧与面板 I/O 注入（ADR-0043 T5：原 HostApiOverrides 36 字段按 §5a 表收窄——写字段
+ * 由受理点 intake 端口假件承接测试缝；self-check 四缝与 rejectRequest 留通道侧）。
+ */
+export interface ReadOverrides {
   listMarket?: typeof listMarket
   listInstalledWithMeta?: typeof listInstalledWithMeta
   /** 0.9.87 FP2：批量 id 存在性（收藏 stale 检测批量化；测试注入）。 */
   existingMarketIds?: typeof existingMarketIds
-  installFromRegistry?: typeof installFromRegistry
-  uninstallPlugin?: typeof uninstallPlugin
-  upgradePlugin?: typeof upgradePlugin
-  selfUpgrade?: typeof selfUpgrade
   checkRegistryEntries?: typeof checkRegistryEntries
+  /** self-check 专用缝（记账锚：随行读盘的 profile 目录绑定读，ADR-0043 决策 3 R1 修订）。 */
   npmLatest?: typeof npmLatest
   /** 0.9.45 U10b：README 本地读取与 npm 兜底（测试注入；缺省 = 真实现）。 */
   readInstalledPluginReadme?: typeof readInstalledPluginReadme
@@ -131,8 +126,6 @@ export interface HostApiOverrides {
   loadPrimaryScreenshots?: typeof loadPrimaryScreenshots
   /** registry 分支社区 summary 数据源（M1 Task 6；测试注入 cache-first 模拟） */
   getCommunitySummary?: typeof getCommunitySummary
-  /** Task 7：self-upgrade 委派事务（缺省 = runProfileTransaction） */
-  runTransaction?: typeof runProfileTransaction
   /** Host 注入 appExit 后的重启调度器；测试可替换。channel 随调用方（panel）注入（#51/ADR-0032）。 */
   scheduleRestart?: (port: number | null, channel?: OperationChannel) => RestartResult
   /** #51/ADR-0032：重启终态读取（测试可替换；生产 = restart-state 实现）。 */
@@ -141,35 +134,17 @@ export interface HostApiOverrides {
   foldLastRestart?: typeof foldLastRestartIntoJournal
   /** DSH 运行版本解析（ping.dshVersion 数据源）；测试可替换。 */
   resolveDshVersion?: typeof resolveDshVersion
-  /** Task 14：开关委派的官方服务探测（ctx.get('pluginManager')）；测试可替换。 */
-  getService?: () => PluginManagerLike | undefined
-  /** Task 14：开关执行器；测试可替换。 */
-  togglePlugin?: typeof togglePlugin
   /** 0.9.0：宿主信任检查（官方 connection.requestRejection 委派）；缺省 = fail-closed 全拒。 */
   rejectRequest?: RequestTrustCheck
-  /** 0.9.0：Desktop adapter 注入（测试可替换；生产 = profile-ops 实现）。 */
-  desktopInstall?: typeof desktopInstallFromRegistry
-  desktopToggle?: typeof desktopToggle
-  /** 0.9.8：Desktop 卸载/升级委派（dsh-market 同策略；生产 = profile-ops 实现）。 */
-  desktopUninstall?: typeof desktopUninstall
-  desktopUpgrade?: typeof desktopUpgradeFromRegistry
-  /** 0.9.8：同步探测缺席时的官方惰性服务拉起（host 侧 cordis inject 实现）。 */
-  ensureService?: (timeoutMs?: number) => Promise<PluginManagerLike | undefined>
   /** 0.9.79 外部操作记录（ADR-0018）：读取/清除注入位（测试；缺省 = 真实现）。 */
   listExternalOperations?: typeof listExternalOperations
   clearExternalOperations?: typeof clearExternalOperations
   /** 0.9.82 修订 R2-3：外部 failed 行单条 ✕ 的服务端 per-id 删除注入位（测试；缺省 = 真实现）。 */
   removeExternalOperation?: typeof removeExternalOperation
-  /** 0.10.0 D3 自升级专用通道（desktop self-upgrade；测试注入假件）。 */
-  desktopSelfUpgradeViaTarball?: typeof desktopSelfUpgradeViaTarball
-  /** ADR-0034（issue #65）：web 执行能力门（测试注入缝；生产 = exec-route 实现） */
-  routeWebMutation?: typeof routeWebMutation
   /** 0.10.0 开机对账（self-check 每进程一次；测试注入真实现 + DSHM_UPGRADE_INTENT_FILE 隔离）。 */
   readUpgradeIntent?: typeof readUpgradeIntent
+  /** self-check 对账收口缝（D3 意图读缝的通道侧双址；桌面适配器从 env 装配写缝）。 */
   resolveUpgradeIntent?: typeof resolveUpgradeIntent
-  writeUpgradeIntent?: typeof writeUpgradeIntent
-  /** 0.10.0 D3 全链测试注入位（tarball 解析 / 已装列表，经 desktop deps 透传；缺省 = 真实现）。 */
-  npmTarballUrl?: typeof npmTarballUrl
   listInstalled?: typeof listInstalledPlugins
 }
 
@@ -178,7 +153,9 @@ export interface HostApiContext {
   pkg: { name: string; version: string }
   /** 宿主当前 profile（host.ts apply 期解析一次，生命周期内不可变） */
   profile: ActiveProfile
-  deps?: HostApiOverrides
+  /** 变更受理点（ADR-0043 T5）：五写 case 与 restart 能力表判定经此单点 */
+  intake: MutationIntake
+  deps?: ReadOverrides
 }
 
 interface ParsedRequest {
@@ -434,39 +411,24 @@ function errorStatus(err: unknown): { status: number; payload: Record<string, un
 }
 
 export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage, res: ServerResponse, peer?: unknown) => Promise<void> {
+  // ADR-0043 T5：写臂全部收进 ctx.intake（五写 case 塌缩 accept）；d 袋只剩读侧与面板 I/O
   const d = {
     listMarket: ctx.deps?.listMarket ?? listMarket,
     listInstalledWithMeta: ctx.deps?.listInstalledWithMeta ?? listInstalledWithMeta,
     existingMarketIds: ctx.deps?.existingMarketIds ?? existingMarketIds,
-    installFromRegistry: ctx.deps?.installFromRegistry ?? installFromRegistry,
-    uninstallPlugin: ctx.deps?.uninstallPlugin ?? uninstallPlugin,
-    upgradePlugin: ctx.deps?.upgradePlugin ?? upgradePlugin,
-    selfUpgrade: ctx.deps?.selfUpgrade ?? selfUpgrade,
     checkRegistryEntries: ctx.deps?.checkRegistryEntries ?? checkRegistryEntries,
     npmLatest: ctx.deps?.npmLatest ?? npmLatest,
     readInstalledPluginReadme: ctx.deps?.readInstalledPluginReadme ?? readInstalledPluginReadme,
     npmPackumentReadme: ctx.deps?.npmPackumentReadme ?? npmPackumentReadme,
     loadPrimaryScreenshots: ctx.deps?.loadPrimaryScreenshots ?? loadPrimaryScreenshots,
     getCommunitySummary: ctx.deps?.getCommunitySummary ?? getCommunitySummary,
-    runTransaction: ctx.deps?.runTransaction ?? runProfileTransaction,
     scheduleRestart: ctx.deps?.scheduleRestart ?? scheduleRestart,
     lastRestart: ctx.deps?.lastRestart ?? readLastRestart,
     foldLastRestart: ctx.deps?.foldLastRestart ?? foldLastRestartIntoJournal,
     resolveDshVersion: ctx.deps?.resolveDshVersion ?? resolveDshVersion,
-    getService: ctx.deps?.getService,
-    toggle: ctx.deps?.togglePlugin ?? togglePlugin,
-    desktopInstall: ctx.deps?.desktopInstall ?? desktopInstallFromRegistry,
-    desktopToggle: ctx.deps?.desktopToggle ?? desktopToggle,
-    desktopUninstall: ctx.deps?.desktopUninstall ?? desktopUninstall,
-    desktopUpgrade: ctx.deps?.desktopUpgrade ?? desktopUpgradeFromRegistry,
-    desktopSelfUpgradeViaTarball: ctx.deps?.desktopSelfUpgradeViaTarball ?? desktopSelfUpgradeViaTarball,
-    routeWebMutation: ctx.deps?.routeWebMutation ?? routeWebMutation,
     readUpgradeIntent: ctx.deps?.readUpgradeIntent ?? readUpgradeIntent,
     resolveUpgradeIntent: ctx.deps?.resolveUpgradeIntent ?? resolveUpgradeIntent,
-    writeUpgradeIntent: ctx.deps?.writeUpgradeIntent ?? writeUpgradeIntent,
-    npmTarballUrl: ctx.deps?.npmTarballUrl ?? npmTarballUrl,
     listInstalled: ctx.deps?.listInstalled ?? listInstalledPlugins,
-    ensureService: ctx.deps?.ensureService,
     listExternalOperations: ctx.deps?.listExternalOperations ?? listExternalOperations,
     clearExternalOperations: ctx.deps?.clearExternalOperations ?? clearExternalOperations,
     removeExternalOperation: ctx.deps?.removeExternalOperation ?? removeExternalOperation,
@@ -564,60 +526,30 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
         }
 
         case 'self-upgrade': {
-          assertWriteAllowed(profile, 'self-upgrade')
-          // ADR-0034（issue #65）：web 执行能力门（desktop kind 零探测直走委派臂）
-          const route = profile.kind === 'web'
-            ? await d.routeWebMutation({ getService: d.getService as never, ensureService: d.ensureService as never, op: 'self-upgrade' })
-            : { route: 'delegate' as const }
-          if (route.route === 'refuse') throw route.error
-          // 0.10.0 D3 自升级专用通道（desktop）：tarball 直装。0.10.2 实证修订：0.2.1 守卫经
-          // specPackageName 对 tarball URL 同样解析包名（自升级写穿后宿主完成路径自触守卫 = post-write
-          // 伪失败），由 D3 的账实复读改判兜住；通道分治不变——remove+registry-spec 通用两步仍不达自升级。
-          // 恒 panel 语义零外部日志（ADR-0018），intent 预写/收口在 core 层。
-          if (profile.kind !== 'web' || route.route === 'delegate') {
-            const managed = await d.desktopSelfUpgradeViaTarball(ctx.pkg.name, ctx.pkg.version, {
-              timeoutMs: cfg().timeoutMs,
-              signal,
-              // 0.10.2：账实复读（post-write 伪失败改判）读 scope 单源（ADR-0043 T4）
-              scope: { profile, namespace: 'host' },
-            }, {
-              getService: d.getService,
-              ensureService: d.ensureService,
-              npmLatest: d.npmLatest,
-              npmTarballUrl: d.npmTarballUrl,
-              writeUpgradeIntent: d.writeUpgradeIntent,
-              resolveUpgradeIntent: d.resolveUpgradeIntent,
-              listInstalled: d.listInstalled,
-            })
-            if ('needsBuildApproval' in managed) {
-              // build-blocked（自升级罕见）：结构化透出，不冒充成功
-              payload = { ...managed }
-              break
-            }
-            payload = {
-              pkg: managed.pkg,
-              version: managed.version,
-              buildApprovals: managed.buildApprovals ?? [],
-              fallbackAllBuilds: false,
-              // R10：忠实透传宿主 application——applied/overridden → false；restart-required → true
-              needsRestart: managed.needsRestart,
-            }
-            break
-          }
-          // M2 Task 3：self-upgrade 收编 market.selfUpgrade（统一 mutation session + 守卫，直调事务旁路封死）
-          // ADR-0030：web 分支补 profileDir/profileName（自定义 profile 与 web 名同权，读写同一 dir 权威）
-          const result = await d.selfUpgrade(ctx.pkg.name, ctx.pkg.version, cfg(), { signal, channel: 'panel', scope: { profile, namespace: 'host' }, ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}) })
-          if ('needsBuildApproval' in result) {
+          // ADR-0043 T5：受理点单点（能力表 → 执行能力门/desktop 分臂 → 变更会话 → 梯）。
+          // 0.10.0 D3 自升级专用通道（desktop）在梯内承接；恒 panel 语义零外部日志（ADR-0018）。
+          const outcome = await ctx.intake.accept({
+            action: 'self-upgrade',
+            cfg: cfg(),
+            pkg: ctx.pkg.name,
+            currentVersion: ctx.pkg.version,
+            ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
+            signal,
+          })
+          if ('needsBuildApproval' in outcome) {
             // 构建审批未遂（自升级同样可能被拦）：结构化透出，不冒充成功
-            payload = { ...result }
+            payload = { ...outcome }
             break
           }
+          // R10：desktop 臂忠实透传宿主 application（needsRestart 随 outcome）；web 臂恒 true（陷阱 #14 分键）
+          const selfResult = outcome as InstallResult
+          const managedArm = (selfResult as { via?: string }).via === 'desktop-manager'
           payload = {
-            pkg: result.pkg,
-            version: result.version,
-            buildApprovals: result.buildApprovals ?? [],
-            fallbackAllBuilds: result.fallbackAllBuilds === true,
-            needsRestart: true as const,
+            pkg: selfResult.pkg,
+            version: selfResult.version,
+            buildApprovals: selfResult.buildApprovals ?? [],
+            fallbackAllBuilds: managedArm ? false : selfResult.fallbackAllBuilds === true,
+            needsRestart: managedArm ? selfResult.needsRestart : (true as const),
           }
           break
         }
@@ -636,7 +568,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           // 三条读路径同款接线）。此前缺省落 WEB_PROFILE 段，desktop 下摘要臂永远读不到 market 臂
           // 写入的 cache/<profile>/host/awesome/，只能另起整份目录的网络拉取；而摘要 waiter 仅 3s、
           // 回包即 abort（res close → signal），弱网下 flight 被腰斩、web 段缓存永不落盘 → 设置页
-          // 社区卡「始终不可用」且强制刷新不自愈。web 宿主 profile.name === WEB_PROFILE，缓存路径
+          // 社区卡「始终不可用」且强制刷新不自愈。web 宿主名等于 WEB_PROFILE 时缓存路径
           // 与改道前逐字节同路。
           const community = await d.getCommunitySummary(snap.loaded, cfg(), {
             force: false,
@@ -766,7 +698,7 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           await ctx.controller.ensureReady()
           // 0.9.5 双 profile 读路径接线（实机回归 2026-10-01）：desktop 下已装列表此前
           // 漏传 profile → 落回 webProfileDir，已装页恒显「web profile 尚未安装任何插件」。
-          // 与 tools.ts dshm_list 同款接线（profile.dir 单一事实源）。
+          // 与 tools.ts dshm_list 同款接线（profile 目录单一事实源）。
           // 两段加载（ADR-0008）：body.probe === false → 跳过探测段（面板第一段快列表）；
           // 缺省 'full'——工具/CLI/旧客户端行为不变。
           const result = await d.listInstalledWithMeta(cfg(), {
@@ -843,64 +775,28 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
         case 'install': {
           const id = strArg(body, 'id')
           if (!id) throw fail('API_MISSING_PARAM', '缺少 id')
-          // ADR-0034（issue #65）：web 执行能力门——desktop kind 零探测直走委派臂；web 残局委派/结构化拒绝（进事务前）
-          const route = profile.kind === 'web'
-            ? await d.routeWebMutation({ getService: d.getService as never, ensureService: d.ensureService as never, op: 'install' })
-            : { route: 'delegate' as const }
-          if (route.route === 'refuse') throw route.error
-          // 0.9.0：desktop → 官方 pluginManager 委派（新包）；web 残局 → 同路同账
-          if (profile.kind !== 'web' || route.route === 'delegate') {
-            assertWriteAllowed(profile, 'install')
-            payload = { ...(await d.desktopInstall(id, cfg(), {
-              version: typeof body.version === 'string' ? body.version : undefined,
-              forceIncompatible: boolArg(body.forceIncompatible),
-              ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-              scope: { profile, namespace: 'host' },
-              signal,
-              channel: 'panel',
-            }, {
-              getService: d.getService,
-              ensureService: d.ensureService,
-              // 0.10.0：R5 previousVersion / SELF_PKG 缝改道注入透传（生产缺省 = 真实现；测试面经 overrides）
-              npmLatest: d.npmLatest,
-              listInstalled: d.listInstalled,
-              npmTarballUrl: d.npmTarballUrl,
-              writeUpgradeIntent: d.writeUpgradeIntent,
-              resolveUpgradeIntent: d.resolveUpgradeIntent,
-            })) }
-            break
-          }
-          const version = typeof body.version === 'string' ? body.version : undefined
-          // ADR-0030：web 写分支补 profileDir/profileName（此前缺省落 webProfileDir()——issue #39 写路径错配）
-          const result = await d.installFromRegistry(id, cfg(), {
-            version,
-            forceIncompatible: boolArg(body.forceIncompatible),
-            // 安全修订 sfind-5dbc…：web 路径构建审批回显（needsBuildApproval 未遂后的重试通道）
+          // ADR-0043 T5：受理点单点（能力表 → 执行能力门/desktop 分臂 → 变更会话 → 梯）。
+          // 0.9.0 desktop 委派与 web 残局同路同账在 intake 内承接；安全修订 sfind-5dbc… 的
+          // 构建审批回显（needsBuildApproval 未遂 → approvedBuilds 重试）随请求透传。
+          const outcome = await ctx.intake.accept({
+            action: 'install',
+            cfg: cfg(),
+            id,
+            ...(typeof body.version === 'string' ? { version: body.version } : {}),
+            ...(boolArg(body.forceIncompatible) !== undefined ? { forceIncompatible: boolArg(body.forceIncompatible) } : {}),
             ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-            scope: { profile, namespace: 'host' },
             signal,
-            channel: 'panel',
           })
-          payload = { ...result }
+          payload = { ...outcome }
           break
         }
 
         case 'uninstall': {
           const target = strArg(body, 'pkg')
           if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
-          assertWriteAllowed(profile, 'uninstall')
-          // ADR-0034（issue #65）：web 执行能力门（desktop kind 零探测直走委派臂）
-          const route = profile.kind === 'web'
-            ? await d.routeWebMutation({ getService: d.getService as never, ensureService: d.ensureService as never, op: 'uninstall' })
-            : { route: 'delegate' as const }
-          if (route.route === 'refuse') throw route.error
-          // 0.9.8：desktop → 官方管理器 removeBundle（dsh-market 同策略；此前结构化拒绝）
-          if (profile.kind !== 'web' || route.route === 'delegate') {
-            payload = { ...(await d.desktopUninstall(target, { getService: d.getService, ensureService: d.ensureService, scope: { profile, namespace: 'host' }, channel: 'panel' })) }
-            break
-          }
-          const result = await d.uninstallPlugin(target, cfg(), { scope: { profile, namespace: 'host' }, signal, channel: 'panel' })
-          payload = { ...result }
+          // ADR-0043 T5：受理点单点（能力表 → 门 → 会话 → 梯；desktop removeBundle 委派在梯内承接）
+          const outcome = await ctx.intake.accept({ action: 'uninstall', cfg: cfg(), pkg: target, signal })
+          payload = { ...outcome }
           break
         }
 
@@ -908,55 +804,26 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           const target = strArg(body, 'pkg')
           if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
           if (typeof body.enabled !== 'boolean') throw fail('API_MISSING_PARAM', '缺少 enabled（必须为 boolean）')
-          // 0.9.0：desktop → 官方管理器委派（服务缺席结构化拒绝，禁 fallback 文件写）
-          if (profile.kind !== 'web') {
-            assertWriteAllowed(profile, 'set-enabled')
-            payload = { ...(await d.desktopToggle(target, body.enabled, { getService: d.getService as never, scope: { profile, namespace: 'host' }, channel: 'panel' })) } // ADR-0043 T4（issue #43 标签承接到 scope）
-            break
-          }
-          const result = await d.toggle(target, body.enabled, { getService: d.getService, channel: 'panel', scope: { profile, namespace: 'host' } }) // ADR-0043 T4（issue #43 承接）
-          payload = { ...result }
+          // ADR-0043 T5：受理点单点；set-enabled 永不过执行能力门（同现状 host-api 分派点），
+          // desktop 官方管理器委派在梯内承接（issue #43 标签承接为 scope 单源）。
+          const outcome = await ctx.intake.accept({ action: 'set-enabled', cfg: cfg(), pkg: target, enabled: body.enabled })
+          payload = { ...outcome }
           break
         }
 
         case 'upgrade': {
           const target = strArg(body, 'pkg')
           if (!target) throw fail('API_MISSING_PARAM', '缺少 pkg')
-          assertWriteAllowed(profile, 'upgrade')
-          // ADR-0034（issue #65）：web 执行能力门（desktop kind 零探测直走委派臂）
-          const route = profile.kind === 'web'
-            ? await d.routeWebMutation({ getService: d.getService as never, ensureService: d.ensureService as never, op: 'upgrade' })
-            : { route: 'delegate' as const }
-          if (route.route === 'refuse') throw route.error
-          // 0.9.8：desktop → 官方管理器覆盖安装（dsh-market 同策略；此前结构化拒绝）
-          if (profile.kind !== 'web' || route.route === 'delegate') {
-            payload = { ...(await d.desktopUpgrade(target, cfg(), {
-              forceIncompatible: boolArg(body.forceIncompatible),
-              ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-              scope: { profile, namespace: 'host' },
-              signal,
-              channel: 'panel',
-            }, {
-              getService: d.getService,
-              ensureService: d.ensureService,
-              // 0.10.0：两步化 previousVersion / SELF_PKG 缝改道 → D3 全链注入透传（生产缺省 = 真实现）
-              npmLatest: d.npmLatest,
-              listInstalled: d.listInstalled,
-              npmTarballUrl: d.npmTarballUrl,
-              writeUpgradeIntent: d.writeUpgradeIntent,
-              resolveUpgradeIntent: d.resolveUpgradeIntent,
-            })) }
-            break
-          }
-          const result = await d.upgradePlugin(target, cfg(), {
-            forceIncompatible: boolArg(body.forceIncompatible),
-            // 安全修订 sfind-5dbc…：web 路径构建审批回显（needsBuildApproval 未遂后的重试通道）
+          // ADR-0043 T5：受理点单点；desktop 覆盖安装委派与 SELF_PKG 缝改道在梯内承接。
+          const outcome = await ctx.intake.accept({
+            action: 'upgrade',
+            cfg: cfg(),
+            pkg: target,
+            ...(boolArg(body.forceIncompatible) !== undefined ? { forceIncompatible: boolArg(body.forceIncompatible) } : {}),
             ...(Array.isArray(body.approvedBuilds) && body.approvedBuilds.length > 0 ? { approvedBuilds: body.approvedBuilds.map(String) } : {}),
-            scope: { profile, namespace: 'host' },
             signal,
-            channel: 'panel',
           })
-          payload = { ...result }
+          payload = { ...outcome }
           break
         }
 
@@ -983,8 +850,9 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
         }
 
         case 'restart': {
-          // 0.9.0：Desktop 不触发旧 helper（Electron 生命周期归官方；杀子进程=红线）
-          assertWriteAllowed(profile, 'restart')
+          // 0.9.0：Desktop 不触发旧 helper（Electron 生命周期归官方；杀子进程=红线）。
+          // ADR-0043 决策 9：restart 不进受理执行——能力表判定经 intake.assertAllowed 复用。
+          ctx.intake.assertAllowed('restart')
           const result = d.scheduleRestart(servingPort(req), 'panel')
           payload = { ...result }
           break

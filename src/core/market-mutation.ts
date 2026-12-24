@@ -210,26 +210,8 @@ export type InstallableEntry = Pick<RegistryEntry, 'id' | 'source' | 'npm' | 'gi
 
 // ---------- M2 Task 3：统一 mutation session + 装后守卫 + 补偿接线 ----------
 
-let sessionTail: Promise<unknown> = Promise.resolve()
-
-/**
- * 统一 mutation 串行区间（模块级 FIFO，非重入）：包住全部五个 profile mutation 入口
- * （installFromRegistry / upgradePlugin / uninstallPlugin / selfUpgrade / toggle）。
- * session 单点获取——只在 core façade 获取（toggle 在 togglePlugin 本体），host-api/tools/CLI
- * 层不得重复获取（session 非重入，多层重复获取会死锁）。锁序：mutation session 外层 →
- * toggle file lock / 事务 FIFO 内层。
- */
-export async function withMutationSession<T>(fn: () => Promise<T>): Promise<T> {
-  const run = sessionTail.then(
-    () => fn(),
-    () => fn(),
-  )
-  sessionTail = run.then(
-    () => undefined,
-    () => undefined,
-  )
-  return run
-}
+// ADR-0043 T5：会话实现迁 intake.ts（受理点单点获取）；既有 tests 直引符号经此 re-export 兼容。
+export { withMutationSession } from './intake.js'
 
 /** 守卫拦截的结构化错误（非成功状态）：三端按 kind/needsRestart/restartSafe 渲染，无 force 通道。 */
 export class InstallGuardError extends Error {
@@ -578,7 +560,8 @@ export async function installEntry(
   opts: { version?: string; forceIncompatible?: boolean; approvedBuilds?: string[]; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
-  return withMutationSession(() => installEntryLocked(entry, cfg, opts, deps))
+  // ADR-0043 T5：会话由受理点 accept 单点获取（此前本入口自包——flip 后 *Locked 直通）
+  return installEntryLocked(entry, cfg, opts, deps)
 }
 
 /** installEntry 主体（session 区间内）。入口约定：installFromRegistry 走 installEntry（获取 session）；
@@ -864,28 +847,26 @@ export interface UninstallDeps {
 }
 
 /** 卸载：validate（严格读取）→ live-disable → 摘补丁 → pnpm remove → verify gone（DESIGN.md §3：删包不删数据）。 */
-export function uninstallPlugin(
+export async function uninstallPlugin(
   pkg: string,
   cfg: RegistryConfig = {},
   opts: { channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps: UninstallDeps = {},
 ): Promise<UninstallResult> {
-  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，session 区间内保持单写者
-  return withMutationSession(async () => {
-    try {
-      const result = await uninstallPluginLocked(pkg, cfg, opts, deps)
-      await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'ok', {
-        appendExternalOperation: deps.appendExternalOperation,
-      })
-      return result
-    } catch (err) {
-      await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'failed', {
-        reason: errText(err),
-        appendExternalOperation: deps.appendExternalOperation,
-      })
-      throw err
-    }
-  })
+  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩（ADR-0043 T5：journal 随 accept 的 session 区间内执行，trap #12）
+  try {
+    const result = await uninstallPluginLocked(pkg, cfg, opts, deps)
+    await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'ok', {
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    return result
+  } catch (err) {
+    await journalExternalOperation(opts.channel, { kind: 'uninstall', target: pkg }, 'failed', {
+      reason: errText(err),
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    throw err
+  }
 }
 
 async function uninstallPluginLocked(
@@ -932,44 +913,42 @@ export interface UpgradeResult extends InstallResult {
 }
 
 /** 升级 = 按最新重新安装（npm 拉最新精确版；github 重新锁 HEAD）。 */
-export function upgradePlugin(
+export async function upgradePlugin(
   pkg: string,
   cfg: RegistryConfig = {},
   opts: { forceIncompatible?: boolean; approvedBuilds?: string[]; channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<UpgradeResult | (BuildApprovalPending & { fromVersion?: string })> {
-  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，session 区间内保持单写者
-  return withMutationSession(async () => {
-    try {
-      const result = await upgradePluginLocked(pkg, cfg, opts, deps)
-      if ('needsBuildApproval' in result) {
-        // 构建审批未遂：journal 记 failed（与 desktop profile-ops 同语义），不冒充成功
-        await journalExternalOperation(opts.channel, { kind: 'upgrade', target: pkg }, 'failed', {
-          reason: result.message,
-          appendExternalOperation: deps?.appendExternalOperation,
-        })
-        return result
-      }
-      await journalExternalOperation(
-        opts.channel,
-        {
-          kind: 'upgrade',
-          target: pkg,
-          ...(result.fromVersion ? { fromVersion: result.fromVersion } : {}),
-          ...(result.version ? { toVersion: result.version } : {}),
-        },
-        'ok',
-        { appendExternalOperation: deps?.appendExternalOperation },
-      )
-      return result
-    } catch (err) {
+  // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩（ADR-0043 T5：journal 随 accept 的 session 区间内执行，trap #12）
+  try {
+    const result = await upgradePluginLocked(pkg, cfg, opts, deps)
+    if ('needsBuildApproval' in result) {
+      // 构建审批未遂：journal 记 failed（与 desktop profile-ops 同语义），不冒充成功
       await journalExternalOperation(opts.channel, { kind: 'upgrade', target: pkg }, 'failed', {
-        reason: errText(err),
+        reason: result.message,
         appendExternalOperation: deps?.appendExternalOperation,
       })
-      throw err
+      return result
     }
-  })
+    await journalExternalOperation(
+      opts.channel,
+      {
+        kind: 'upgrade',
+        target: pkg,
+        ...(result.fromVersion ? { fromVersion: result.fromVersion } : {}),
+        ...(result.version ? { toVersion: result.version } : {}),
+      },
+      'ok',
+      { appendExternalOperation: deps?.appendExternalOperation },
+    )
+    return result
+  } catch (err) {
+    await journalExternalOperation(opts.channel, { kind: 'upgrade', target: pkg }, 'failed', {
+      reason: errText(err),
+      appendExternalOperation: deps?.appendExternalOperation,
+    })
+    throw err
+  }
 }
 
 async function upgradePluginLocked(
@@ -1026,7 +1005,8 @@ export async function selfUpgrade(
   opts: { approvedBuilds?: string[]; channel?: OperationChannel; signal?: AbortSignal; scope: ReadScope },
   deps?: InstallDeps,
 ): Promise<InstallResult | BuildApprovalPending> {
-  return withMutationSession(async () => {
+  // ADR-0043 T5：会话由受理点 accept 单点获取；函数体原 session 区间内容直通
+  {
     try {
       const timeoutMs = cfg.timeoutMs ?? 20_000
       const latest = await (deps?.npmLatest ?? defaultNpmLatest)(pkgName, timeoutMs, opts.signal)
@@ -1092,7 +1072,7 @@ export async function selfUpgrade(
       )
       throw err
     }
-  })
+  }
 }
 
 /** 疑似残留路径（存在才列出）：删包不删数据，只报告。 */

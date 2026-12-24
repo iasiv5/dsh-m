@@ -8,9 +8,9 @@ import { bindLoaderHost, type LoaderHost } from './core/live-plugin.js'
 import { createRegistryController, type RegistrySettingsStore } from './core/registry-controller.js'
 import { wireRegistrySettings, unwrapConfig } from './core/settings-compat.js'
 import { resolveActiveProfile } from './core/active-profile.js'
+import { createIntake, createLiveNetPort, createWebLadder, createDesktopLadder, type IntakeEnv, type PluginManagerPort, type ManagerService } from './core/intake.js'
 import { registerTools } from './tools.js'
 import { appExitFromContext, scheduleRestart } from './core/restart.js'
-import type { PluginManagerLike } from './core/toggle.js'
 
 const require = createRequire(import.meta.url)
 const pkg = require('../package.json') as { name: string; version: string }
@@ -74,39 +74,49 @@ export function apply(ctx: Context, config: Config): void {
   // 0.9.8 与 dsh-market 同源修正（Windows 实机 2026-10-01）：pluginManager 是惰性服务，
   // 外层 apply ctx 的一次性 get 在本机探不到；改为双上下文探测（webServer 注入回调的
   // hostCtx 优先——dshmarket 即此路径，两轮覆盖安装实证）+ inject 惰性拉起兜底。
+  // ADR-0043 T5：探测闭包原样搬入 CordisManagerPort（get→ensure 次序不变，陷阱 #11）。
   let serviceCtx: unknown = undefined
-  const getService = (): PluginManagerLike | undefined => {
-    for (const c of [serviceCtx, ctx]) {
-      const svc = (c as unknown as { get?: (name: string) => unknown } | null)?.get?.('pluginManager') as
-        | PluginManagerLike
-        | undefined
-      if (svc !== undefined && svc !== null) return svc
-    }
-    return undefined
+  const managerPort: PluginManagerPort = {
+    get(): ManagerService | undefined {
+      for (const c of [serviceCtx, ctx]) {
+        const svc = (c as unknown as { get?: (name: string) => unknown } | null)?.get?.('pluginManager') as
+          | ManagerService
+          | undefined
+        if (svc !== undefined && svc !== null) return svc
+      }
+      return undefined
+    },
+    ensure(timeoutMs = 5_000): Promise<ManagerService | undefined> {
+      return new Promise((resolve) => {
+        const immediate = managerPort.get()
+        if (immediate !== undefined) {
+          resolve(immediate)
+          return
+        }
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          resolve(managerPort.get())
+        }
+        const timer = setTimeout(finish, timeoutMs)
+        try {
+          ;(ctx as unknown as { inject?: (deps: string[], cb: (c: unknown) => void) => unknown }).inject?.(['pluginManager'], () => finish())
+        } catch {
+          finish()
+        }
+      })
+    },
   }
-  // 惰性拉起：get 缺席时经 cordis inject 等官方服务实例化（短超时，仍缺席由调用方 fail-closed）
-  const ensureService = (timeoutMs = 5_000): Promise<PluginManagerLike | undefined> =>
-    new Promise((resolve) => {
-      const immediate = getService()
-      if (immediate !== undefined) {
-        resolve(immediate)
-        return
-      }
-      let settled = false
-      const finish = () => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        resolve(getService())
-      }
-      const timer = setTimeout(finish, timeoutMs)
-      try {
-        ;(ctx as unknown as { inject?: (deps: string[], cb: (c: unknown) => void) => unknown }).inject?.(['pluginManager'], () => finish())
-      } catch {
-        finish()
-      }
-    })
-  registerTools(ctx, controller.config, { restart, getService, ensureService }, profile)
+
+  // ADR-0043 T5：panel 与 host-tool 两个受理点（channel 分账、同一梯与 manager 端口）
+  // web 宿主双梯（web 文件事务 + desktop 委派）；desktop 宿主单梯（恒委派）
+  const ladder = profile.kind === 'web' ? createWebLadder() : createDesktopLadder({ manager: managerPort })
+  const baseEnv: IntakeEnv = { manager: managerPort, net: createLiveNetPort(), ladder, ...(profile.kind === 'web' ? { desktopLadder: createDesktopLadder({ manager: managerPort }) } : {}) }
+  const intake = createIntake(baseEnv, { profile, namespace: 'host', channel: 'panel', policy: 'host' })
+  const hostToolIntake = createIntake(baseEnv, { profile, namespace: 'host', channel: 'host-tool', policy: 'host' })
+  registerTools(ctx, controller.config, { restart }, profile, hostToolIntake)
 
   // 设置页接线（双代兼容，详见 core/settings-compat.ts）：
   // - ≤0.1.5：settings.register('dshm', …) scope（get/update/watch）；
@@ -160,10 +170,9 @@ export function apply(ctx: Context, config: Config): void {
       controller,
       pkg,
       profile,
+      intake,
       deps: {
         scheduleRestart: restart,
-        getService,
-        ensureService,
         rejectRequest,
       },
     })

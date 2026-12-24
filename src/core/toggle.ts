@@ -24,7 +24,6 @@ import { withFileLock, writeFileAtomic } from './atomic-write.js'
 import { listInstalledPlugins, type InstalledPlugin } from './installed.js'
 import { isSingleRowPlugin, planRowOverride } from './patch-yaml.js'
 import { bareEntryId, loaderEntryId, PROTECTED_MODULES } from './enablement.js'
-import { withMutationSession } from './market-mutation.js'
 import { entryMatchesPkg, setLivePluginDisabled, loaderHost, type LoaderEntry, type LoaderHost } from './live-plugin.js'
 import { journalExternalOperation, type OperationChannel, type AppendExternalOperation } from './external-journal.js'
 import type { ReadScope } from './intake.js'
@@ -105,24 +104,23 @@ interface BundlesManifest {
   [key: string]: unknown
 }
 
-export function togglePlugin(pkg: string, enabled: boolean, deps: ToggleDeps): Promise<ToggleResult> {
-  // M2 Task 3：toggle 纳入统一 mutation session（本体单点获取；自身 file lock 在 session 内层）
+export async function togglePlugin(pkg: string, enabled: boolean, deps: ToggleDeps): Promise<ToggleResult> {
+  // M2 Task 3 曾在本体单点获取 mutation session；ADR-0043 T5 flip 后由受理点 accept 单点获取
+  // （非重入防线改构造保证——本体内层获取已删，嵌套经 desktopToggle 直调 togglePluginLocked 亦不再获取）。
   // 0.9.79 外部操作直落（ADR-0018）：终态后挂钩，成功与失败都记；append 失败被钩子吞（R1-1）
-  return withMutationSession(async () => {
-    try {
-      const result = await togglePluginLocked(pkg, enabled, deps)
-      await journalExternalOperation(deps.channel, { kind: 'toggle', target: pkg }, 'ok', {
-        appendExternalOperation: deps.appendExternalOperation,
-      })
-      return result
-    } catch (err) {
-      await journalExternalOperation(deps.channel, { kind: 'toggle', target: pkg }, 'failed', {
-        reason: err instanceof Error ? err.message : String(err),
-        appendExternalOperation: deps.appendExternalOperation,
-      })
-      throw err
-    }
-  })
+  try {
+    const result = await togglePluginLocked(pkg, enabled, deps)
+    await journalExternalOperation(deps.channel, { kind: 'toggle', target: pkg }, 'ok', {
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    return result
+  } catch (err) {
+    await journalExternalOperation(deps.channel, { kind: 'toggle', target: pkg }, 'failed', {
+      reason: err instanceof Error ? err.message : String(err),
+      appendExternalOperation: deps.appendExternalOperation,
+    })
+    throw err
+  }
 }
 
 export async function togglePluginLocked(pkg: string, enabled: boolean, deps: ToggleDeps): Promise<ToggleResult> {

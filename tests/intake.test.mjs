@@ -257,3 +257,74 @@ describe('ADR-0043 desktop 梯转发（createDesktopLadder）', () => {
     assert.equal(typeof deps.npmLatest, 'function')
   })
 })
+
+// ---------- T6 串行化钉例（ADR-0043 决策 3：desktop 卸载/开关进会话 + 非重入构造保证） ----------
+
+/** 真 intake（web binding，desktopLadder 恒 stub——分臂断言只看调用序）。 */
+function t6Intake(ladderScripts) {
+  return createIntake(
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder(ladderScripts).ladder, desktopLadder: recordingLadder({}).ladder },
+    { profile: SCOPE.profile, namespace: 'host', channel: 'panel', policy: 'host' },
+  )
+}
+
+const sleep6 = (ms) => new Promise((r) => setTimeout(r, ms))
+
+describe('ADR-0043 T6 串行化钉例', () => {
+  it('① desktop uninstall/toggle 与 install 串行：并发发起按 FIFO 次序进梯（行为变化②）', async () => {
+    const seq = []
+    const release = []
+    const ladderScripts = {
+      install: async () => { seq.push('install:start'); await sleep6(30); seq.push('install:end'); return { id: 'x', pkg: 'p', spec: 'p@1', version: '1', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } },
+      uninstall: async (req) => { seq.push(`uninstall:start:${req.pkg}`); seq.push(`uninstall:end:${req.pkg}`); return { pkg: req.pkg, liveDisabled: false, needsRestart: true, leftovers: [] } },
+      'set-enabled': async (req) => { seq.push(`toggle:start:${req.pkg}`); seq.push(`toggle:end:${req.pkg}`); return { pkg: req.pkg, enabled: req.enabled, applied: 'restart-required', via: 'fallback', warnings: [] } },
+    }
+    // desktop profile（分臂走 desktop 梯）
+    const desktopIntake = createIntake(
+      { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: ladderScripts.install, uninstall: ladderScripts.uninstall, 'set-enabled': ladderScripts['set-enabled'] }).ladder, desktopLadder: recordingLadder(ladderScripts).ladder },
+      { profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/d', source: 'host' }, namespace: 'host', channel: 'panel', policy: 'host' },
+    )
+    await Promise.all([
+      desktopIntake.accept({ action: 'install', cfg: {}, id: 'p1' }),
+      desktopIntake.accept({ action: 'uninstall', cfg: {}, pkg: 'p2' }),
+      desktopIntake.accept({ action: 'set-enabled', cfg: {}, pkg: 'p3', enabled: false }),
+    ])
+    assert.deepEqual(seq, [
+      'install:start', 'install:end',
+      'uninstall:start:p2', 'uninstall:end:p2',
+      'toggle:start:p3', 'toggle:end:p3',
+    ], 'desktop 卸载/开关与安装同一 FIFO：install 先入队先完成，uninstall/toggle 不得与其交错')
+  })
+
+  it('② accept 全程单次获取会话：并发 accept × N 不死锁且按 FIFO 完成（结构性防回归）', async () => {
+    let inFlight = 0
+    let maxInFlight = 0
+    const ladderScripts = {
+      install: async () => {
+        inFlight += 1
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        await sleep6(10)
+        inFlight -= 1
+        return { id: 'x', pkg: 'p', spec: 'p@1', version: '1', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
+      },
+    }
+    const intake = t6Intake(ladderScripts)
+    // 8 并发：任何二次获取都会自死锁（sessionTail 挂起）→ 本 Promise.all 永不返回
+    await Promise.all(Array.from({ length: 8 }, (_, i) => intake.accept({ action: 'install', cfg: {}, id: `p${i}` })))
+    assert.equal(maxInFlight, 1, 'FIFO 串行：任一时刻至多一个变更在 session 区间内（accept 全程单次获取）')
+  })
+
+  it("③ policy 'cli' 不过执行能力门：残局环境下 install 仍走 web 梯而非 no-exec-capability（ADR-0034 CLI 不加门）", async () => {
+    const seen = []
+    const { createNullManagerPort } = await import('../lib/core/intake.js')
+    const cliIntake = createIntake(
+      // 残局环境（execGate 恒 refuse + null manager）——CLI 不应被门拦截
+      { manager: createNullManagerPort(), net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seen.push(req); return { id: req.id, pkg: 'p', spec: 'p@1', version: '1', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } } }).ladder, execGate: async () => ({ route: 'refuse', error: new (await import('../lib/core/profile-ops.js')).DesktopOpsError('no-exec-capability', '残局（测试注入）') }) },
+      { profile: { name: 'aqua', kind: 'web', dir: '/tmp/aqua', source: 'fallback' }, namespace: 'cli', channel: 'cli', policy: 'cli' },
+    )
+    const out = await cliIntake.accept({ action: 'install', cfg: {}, id: 'pkg-a' })
+    assert.equal(out.pkg, 'p', 'policy cli 绕过执行能力门，直达 web 文件事务梯')
+    assert.deepEqual(seen[0].scope.profile.name, 'aqua')
+    assert.equal(seen[0].channel, 'cli')
+  })
+})

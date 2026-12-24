@@ -17,11 +17,11 @@
  * 对象透传给入口既有形参，不新建任何用户可见面。
  */
 
-import type { ActiveProfile, ProfileAction } from './active-profile.js'
+import { assertWriteAllowed, type ActiveProfile, type ProfileAction } from './active-profile.js'
 import type { RegistryConfig, RegistryCacheNamespace } from './registry.js'
 import type { OperationChannel, AppendExternalOperation } from './external-journal.js'
 import type { TransactionDeps } from './profile-transaction.js'
-import type { routeWebMutation } from './exec-route.js'
+import { routeWebMutation, type WebMutationOp } from './exec-route.js'
 import type { writeUpgradeIntent, resolveUpgradeIntent } from './upgrade-intent.js'
 import {
   githubLatestTag as defaultGithubLatestTag,
@@ -31,6 +31,7 @@ import {
 } from './versions.js'
 import { precheckNpmCompat, type CompatIssue } from './compat-check.js'
 import type { ReleaseAgePrecheckDeps } from './release-age.js'
+import { listInstalledPlugins as defaultListInstalled } from './installed.js'
 import {
   installFromRegistry,
   uninstallPlugin,
@@ -161,7 +162,10 @@ export interface LadderPort {
 export interface IntakeEnv {
   manager: PluginManagerPort
   net: RegistryNetPort
+  /** web 文件事务梯（web 臂与 policy 'cli' 用） */
   ladder: LadderPort
+  /** desktop 梯（desktop kind 与 web 残局 delegate 臂；缺省 = ladder——纯 web 形态占位） */
+  desktopLadder?: LadderPort
   transaction?: TransactionDeps
   journal?: AppendExternalOperation
   execGate?: typeof routeWebMutation
@@ -231,6 +235,13 @@ export interface LadderFactoryEnv {
   writeUpgradeIntent?: typeof writeUpgradeIntent
   resolveUpgradeIntent?: typeof resolveUpgradeIntent
   npmTarballUrl?: typeof defaultNpmTarballUrl
+  /** D3 全链测试注入位：已装列表（previousVersion 探测/账实复读；缺省 = installed.ts 真实现） */
+  listInstalled?: typeof defaultListInstalled
+  /** hermetic 测试缝（缺省 = core 真实现；desktop 升级的收录匹配链） */
+  loadRegistry?: InstallDeps['loadRegistry']
+  fetchCommunityCatalog?: InstallDeps['fetchCommunityCatalog']
+  /** peer 兼容预检缝（缺省 = compat-check 真实现） */
+  precheck?: InstallDeps['precheck']
 }
 
 /**
@@ -363,6 +374,11 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
         ...(env.writeUpgradeIntent !== undefined ? { writeUpgradeIntent: env.writeUpgradeIntent } : {}),
         ...(env.resolveUpgradeIntent !== undefined ? { resolveUpgradeIntent: env.resolveUpgradeIntent } : {}),
         ...(env.journal !== undefined ? { appendExternalOperation: env.journal } : {}),
+        ...(env.listInstalled !== undefined ? { listInstalled: env.listInstalled } : {}),
+        ...(env.loadRegistry !== undefined ? { loadRegistry: env.loadRegistry } : {}),
+        ...(env.fetchCommunityCatalog !== undefined ? { fetchCommunityCatalog: env.fetchCommunityCatalog } : {}),
+        ...(env.precheck !== undefined ? { precheck: env.precheck } : {}),
+        ...(net.packumentTimes !== undefined ? { packumentTimes: net.packumentTimes } : {}),
       })
     },
     upgrade(r) {
@@ -381,6 +397,11 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
         ...(env.writeUpgradeIntent !== undefined ? { writeUpgradeIntent: env.writeUpgradeIntent } : {}),
         ...(env.resolveUpgradeIntent !== undefined ? { resolveUpgradeIntent: env.resolveUpgradeIntent } : {}),
         ...(env.journal !== undefined ? { appendExternalOperation: env.journal } : {}),
+        ...(env.listInstalled !== undefined ? { listInstalled: env.listInstalled } : {}),
+        ...(env.loadRegistry !== undefined ? { loadRegistry: env.loadRegistry } : {}),
+        ...(env.fetchCommunityCatalog !== undefined ? { fetchCommunityCatalog: env.fetchCommunityCatalog } : {}),
+        ...(env.precheck !== undefined ? { precheck: env.precheck } : {}),
+        ...(net.packumentTimes !== undefined ? { packumentTimes: net.packumentTimes } : {}),
       })
     },
     uninstall(r) {
@@ -413,7 +434,114 @@ export function createDesktopLadder(env: LadderFactoryEnv = {}, targets: Desktop
         ...(env.npmTarballUrl !== undefined ? { npmTarballUrl: env.npmTarballUrl } : {}),
         ...(env.writeUpgradeIntent !== undefined ? { writeUpgradeIntent: env.writeUpgradeIntent } : {}),
         ...(env.resolveUpgradeIntent !== undefined ? { resolveUpgradeIntent: env.resolveUpgradeIntent } : {}),
+        ...(env.listInstalled !== undefined ? { listInstalled: env.listInstalled } : {}),
       })
     },
   }
+}
+
+// ---------- 受理点（T5 flip：能力表 → 执行能力门 → 变更会话 → ladder） ----------
+
+/** 请求闭联合 → ladder 方法分派键（install/upgrade/uninstall/set-enabled/self-upgrade）。 */
+const EXEC_GATE_OPS: ReadonlySet<MutationRequest['action']> = new Set(['install', 'upgrade', 'uninstall', 'self-upgrade'])
+
+/**
+ * 受理点工厂（ADR-0043 决策 9 接口概要）：binding 恒定（profile 绑定 + 缓存段 + 记账通道 +
+ * policy），请求逐调用。accept 固定次序：assertWriteAllowed（能力表，web 恒过）→ 执行能力门
+ * （仅 policy!=='cli' 且 kind==='web' 且 action ∈ 四写；set-enabled 永不过门，同现状
+ * host-api/tools 分派点）→ withMutationSession（变更会话单点获取，非重入）→ ladder。
+ * '先过门后查能力表' 与相反次序已核等价（ADR-0043 决策 6），受理点内统一。
+ */
+export function createIntake(env: IntakeEnv, binding: IntakeBinding): MutationIntake {
+  const scope: ReadScope = { profile: binding.profile, namespace: binding.namespace }
+  return {
+    scope,
+    assertAllowed(action: ProfileAction): void {
+      assertWriteAllowed(binding.profile, action)
+    },
+    async accept(req: MutationRequest): Promise<MutationOutcome> {
+      const action: ProfileAction = req.action
+      assertWriteAllowed(binding.profile, action)
+      // 执行能力门（ADR-0034）：desktop kind 不进本门（tools/host-api 分派点原样语义）；
+      // policy 'cli' 显式关门（ADR-0034「CLI 不加门」）；set-enabled 永不过门。
+      if (
+        binding.policy !== 'cli' &&
+        binding.profile.kind === 'web' &&
+        EXEC_GATE_OPS.has(req.action)
+      ) {
+        const gate = env.execGate ?? routeWebMutation
+        const route = await gate({
+          getService: () => env.manager.get(),
+          ensureService: (timeoutMs?: number) => env.manager.ensure(timeoutMs),
+          op: req.action as WebMutationOp,
+        })
+        if (route.route === 'refuse') throw route.error
+        if (route.route === 'delegate') {
+          // web 残局委派：desktop 梯同路同账（现状 host-api `route.route === 'delegate'` 臂承接）
+          return dispatchDesktop(env, binding, req, scope, env.desktopLadder ?? env.ladder)
+        }
+      }
+      if (binding.profile.kind !== 'web') {
+        return dispatchDesktop(env, binding, req, scope, env.desktopLadder ?? env.ladder)
+      }
+      const channel = binding.channel
+      return withMutationSession(async () => {
+        switch (req.action) {
+          case 'install':
+            return env.ladder.install({ scope, cfg: req.cfg, id: req.id, ...(req.version !== undefined ? { version: req.version } : {}), ...(req.forceIncompatible !== undefined ? { forceIncompatible: req.forceIncompatible } : {}), ...(req.approvedBuilds !== undefined ? { approvedBuilds: req.approvedBuilds } : {}), ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+          case 'upgrade':
+            return env.ladder.upgrade({ scope, cfg: req.cfg, pkg: req.pkg, ...(req.version !== undefined ? { version: req.version } : {}), ...(req.forceIncompatible !== undefined ? { forceIncompatible: req.forceIncompatible } : {}), ...(req.approvedBuilds !== undefined ? { approvedBuilds: req.approvedBuilds } : {}), ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+          case 'uninstall':
+            return env.ladder.uninstall({ scope, cfg: req.cfg, pkg: req.pkg, ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+          case 'set-enabled':
+            return env.ladder.setEnabled({ scope, cfg: req.cfg, pkg: req.pkg, enabled: req.enabled, channel })
+          case 'self-upgrade':
+            return env.ladder.selfUpgrade({ scope, cfg: req.cfg, pkg: req.pkg, ...(req.currentVersion !== undefined ? { currentVersion: req.currentVersion } : {}), ...(req.approvedBuilds !== undefined ? { approvedBuilds: req.approvedBuilds } : {}), ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+        }
+      })
+    },
+  }
+}
+
+/** desktop kind / web 残局委派臂：直进变更会话（已批准的行为变化②：desktop 卸载与开关串行化）。
+ *  梯参由调用方按「desktop kind / delegate」分臂传入（web 残局 delegate 恒 desktop 梯，陷阱 #14）。 */
+function dispatchDesktop(env: IntakeEnv, binding: IntakeBinding, req: MutationRequest, scope: ReadScope, ladder: LadderPort): Promise<MutationOutcome> {
+  const channel = binding.channel
+  return withMutationSession(async () => {
+    switch (req.action) {
+      case 'install':
+        return ladder.install({ scope, cfg: req.cfg, id: req.id, ...(req.version !== undefined ? { version: req.version } : {}), ...(req.forceIncompatible !== undefined ? { forceIncompatible: req.forceIncompatible } : {}), ...(req.approvedBuilds !== undefined ? { approvedBuilds: req.approvedBuilds } : {}), ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+      case 'upgrade':
+        return ladder.upgrade({ scope, cfg: req.cfg, pkg: req.pkg, ...(req.version !== undefined ? { version: req.version } : {}), ...(req.forceIncompatible !== undefined ? { forceIncompatible: req.forceIncompatible } : {}), ...(req.approvedBuilds !== undefined ? { approvedBuilds: req.approvedBuilds } : {}), ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+      case 'uninstall':
+        return ladder.uninstall({ scope, cfg: req.cfg, pkg: req.pkg, ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+      case 'set-enabled':
+        return ladder.setEnabled({ scope, cfg: req.cfg, pkg: req.pkg, enabled: req.enabled, channel })
+      case 'self-upgrade':
+        return ladder.selfUpgrade({ scope, cfg: req.cfg, pkg: req.pkg, ...(req.currentVersion !== undefined ? { currentVersion: req.currentVersion } : {}), ...(req.approvedBuilds !== undefined ? { approvedBuilds: req.approvedBuilds } : {}), ...(req.signal !== undefined ? { signal: req.signal } : {}), channel })
+    }
+  })
+}
+
+// ---------- 变更会话（自 market-mutation 迁入，ADR-0043 决策 3：会话单点获取） ----------
+
+let sessionTail: Promise<unknown> = Promise.resolve()
+
+/**
+ * 统一 mutation 串行区间（模块级 FIFO，非重入）：包住全部五个 profile mutation 入口
+ * （installFromRegistry / upgradePlugin / uninstallPlugin / selfUpgrade / toggle）。
+ * session 单点获取——只由受理点 accept 获取（ADR-0043 决策 3：由构造保证不再重复获取），
+ * host-api/tools/CLI 层不得重复获取（session 非重入，多层重复获取会死锁）。锁序：mutation
+ * session 外层 → toggle file lock / 事务 FIFO 内层。
+ */
+export async function withMutationSession<T>(fn: () => Promise<T>): Promise<T> {
+  const run = sessionTail.then(
+    () => fn(),
+    () => fn(),
+  )
+  sessionTail = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
 }

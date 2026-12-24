@@ -3,6 +3,8 @@
  * 运行：npm run build && node --test tests/host-api.test.mjs
  */
 import { makeScope } from './helpers/scope.mjs'
+import { recordingLadder, fakeManagerPort } from './helpers/intake-fakes.mjs'
+import { createIntake, createLiveNetPort } from '../lib/core/intake.js'
 const SCOPE = makeScope('/tmp/profile')
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,7 +27,6 @@ const ORIGIN = 'http://127.0.0.1:3080'
 const JSON_HEADERS = { 'content-type': 'application/json', origin: ORIGIN, host: '127.0.0.1:3080' }
 
 /** ADR-0034 hermetic 桩：既有用例的 gate 恒 spawn（迁移表落点，真探测只在生产）。 */
-const spawnRouteStub = async () => ({ route: 'spawn' })
 
 function entry(i) {
   return {
@@ -84,16 +85,38 @@ async function callApi(dispatcher, args) {
   return { status: res.statusCode, body: parsed, raw: res.bodyText }
 }
 
-function setup(overrides = {}, controllerInitial = {}, installedResult = null) {
+function setup(overrides = {}, controllerInitial = {}, installedResult = null, { execGate, ladderScripts, desktopLadderScripts } = {}) {
   // round-2 遗留外网清偿 A 类：default 双线路指环回源（controller defaultRoutes 测试缝），
   // ensureReady/snapshot/registry-method 的真实 controller 装载零外网；断言面不变。
   const controller = createRegistryController(controllerInitial, { scope: SCOPE, defaultRoutes: LB_ROUTES })
-  const calls = { listMarket: [], listInstalled: [], selfInstalled: [], diagnose: [], npm: [] }
+  const calls = { listMarket: [], listInstalled: [], selfInstalled: [], diagnose: [], npm: [], install: [], upgrade: [], uninstall: [], toggle: [], selfUpgrade: [] }
+  const webProfileShape = { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }
+  // ADR-0043 T5：写路径经真 intake + recordingLadder（写假件退役）；断言键 calls.<cmd>[0].opts
+  const builtinScripts = {
+    install: (req) => { calls.install.push({ id: req.id, cfg: req.cfg, opts: req }); return { id: req.id, pkg: 'pkg-i', spec: 'pkg-i@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } },
+    upgrade: (req) => { calls.upgrade.push({ pkg: req.pkg, opts: req }); return { id: 'x', pkg: req.pkg, spec: `${req.pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } },
+    uninstall: (req) => { calls.uninstall.push({ pkg: req.pkg, opts: req }); return { pkg: req.pkg, liveDisabled: false, needsRestart: true, leftovers: [] } },
+    'set-enabled': (req) => { calls.toggle.push({ pkg: req.pkg, enabled: req.enabled, opts: req }); return { pkg: req.pkg, enabled: req.enabled, applied: 'restart-required', via: 'fallback', warnings: [] } },
+    'self-upgrade': (req) => { calls.selfUpgrade.push({ pkgName: req.pkg, currentVersion: req.currentVersion, opts: req }); return { pkg: 'dsh-m', version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true } },
+  }
+  // desktop 假梯（web 残局 delegate 臂承接）：回放 delegate-marker 形态，web 脚本被触达即红
+  const desktopLadder = recordingLadder({
+    install: desktopLadderScripts?.install ?? (async () => ({ ok: true, pkg: 'p', via: 'delegate-marker' })),
+    upgrade: desktopLadderScripts?.upgrade ?? (async (req) => ({ id: 'x', pkg: req.pkg, spec: `${req.pkg}@2.0.0`, version: '2.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '', via: 'desktop-manager', fromVersion: '0.9.9' })),
+    uninstall: desktopLadderScripts?.uninstall ?? (async (req) => ({ pkg: req.pkg, via: 'delegate-marker' })),
+    'set-enabled': desktopLadderScripts?.['set-enabled'] ?? (async (req) => ({ pkg: req.pkg, enabled: req.enabled, applied: 'live', via: 'delegate', warnings: [] })),
+    'self-upgrade': desktopLadderScripts?.['self-upgrade'] ?? (async (req) => ({ pkg: req.pkg, version: '9.9.9', needsRestart: true })),
+  }).ladder
+  const intake = createIntake(
+    { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ ...builtinScripts, ...ladderScripts }).ladder, desktopLadder, ...(execGate !== undefined ? { execGate } : {}) },
+    { profile: webProfileShape, namespace: 'host', channel: 'panel', policy: 'host' },
+  )
   const dispatcher = createApiDispatcher({
     controller,
     pkg: { name: 'dsh-m', version: '0.0.0-test' },
     // 0.9.0：契约测试默认注入 pass-through 信任检查（守卫委派语义在 host-api-profile.test.mjs 单独覆盖）
-    profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
+    profile: webProfileShape,
+    intake,
     deps: {
       listMarket: async (cfg, opts) => {
         calls.listMarket.push(opts)
@@ -156,8 +179,6 @@ function setup(overrides = {}, controllerInitial = {}, installedResult = null) {
         route: null, acceptedCount: 0, upstreamCount: null, displaced: 0,
         skippedDirty: 0, skippedSubpathNoNpm: 0, errors: [], warnings: [],
       }),
-      // ADR-0034：web 执行能力门 hermetic 缺省（真探测只在生产；mutation 用例经 overrides 覆盖）
-      routeWebMutation: spawnRouteStub,
       ...overrides,
     },
   })
@@ -334,10 +355,10 @@ describe('host-api：协议防护', () => {
 
 describe('ADR-0042 Batch 1b：域站 errorCode 投影（HttpError 臂 / 422 臂码透传）', () => {
   it('HttpError 直达 errorStatus → 500 + failureClass target + errorCode HTTP_UPSTREAM_FAILED（httpx 14 站构造点零改动）', async () => {
-    const { dispatcher } = setup({
-      // web profile 经 delegate 臂打到 desktopUpgrade 桩——最小可达路径，域语义零涉入
-      routeWebMutation: async () => ({ route: 'delegate' }),
-      desktopUpgrade: async () => { throw new HttpError(502, 'HTTP 502') },
+    const { dispatcher } = setup({}, {}, null, {
+      // web profile 经 delegate 臂打到 desktop 梯桩——最小可达路径，域语义零涉入（T5：execGate + desktopLadderScripts）
+      execGate: async () => ({ route: 'delegate' }),
+      desktopLadderScripts: { upgrade: async () => { throw new HttpError(502, 'HTTP 502') } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-a' } })
     assert.equal(res.status, 500)
@@ -907,23 +928,15 @@ const _committedUpgrade = {
 
 describe('host-api：self-upgrade 事务委派（Task 7）', () => {
   it('锁收编：dispatcher 不再接受 onMutation，install 直接委派 market', async () => {
-    const { dispatcher } = setup({
-      installFromRegistry: async (id, _cfg2, _opts) => ({
-        id, pkg: 'pkg-1', spec: 'pkg-1@1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: 'ok',
-      }),
-    })
+    const { dispatcher } = setup() // T5：缺省 ladder 脚本回放 install 形态
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
     assert.equal(res.status, 200)
-    assert.equal(res.body.pkg, 'pkg-1')
+    assert.equal(res.body.pkg, 'pkg-i', 'T5 缺省 ladder 脚本回放形态')
     assert.equal(res.body.ok, true)
   })
 
   it('M2 收编：selfUpgrade 抛错 → 500 透传（integrity 检查在 market.selfUpgrade 内，⑦ 已测）', async () => {
-    const { dispatcher } = setup({
-      selfUpgrade: async () => {
-        throw new Error('npm metadata 缺少 dist integrity：dsh-m@9.9.9，拒绝升级')
-      },
-    })
+    const { dispatcher } = setup({}, {}, null, { ladderScripts: { 'self-upgrade': async () => { throw new Error('npm metadata 缺少 dist integrity：dsh-m@9.9.9，拒绝升级') } } })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
     assert.equal(res.status, 500)
     assert.match(res.body.error, /缺少 dist integrity/)
@@ -931,12 +944,7 @@ describe('host-api：self-upgrade 事务委派（Task 7）', () => {
 
   it('M2 收编：self-upgrade 委派 market.selfUpgrade（pkg/signal 透传）', async () => {
     const calls = []
-    const { dispatcher } = setup({
-      selfUpgrade: async (pkgName, currentVersion, cfg, opts) => {
-        calls.push({ pkgName, currentVersion, signal: opts?.signal })
-        return { pkg: pkgName, version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true }
-      },
-    })
+    const { dispatcher } = setup({}, {}, null, { ladderScripts: { 'self-upgrade': async (req) => { calls.push({ pkgName: req.pkg, currentVersion: req.currentVersion, signal: req?.signal }); return { pkg: req.pkg, version: '9.9.9', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true } } } })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
     assert.equal(res.status, 200)
     assert.equal(res.body.version, '9.9.9')
@@ -959,12 +967,12 @@ describe('host-api：self-upgrade 事务委派（Task 7）', () => {
       snapshotRestoreVerified: true,
       profileConverged: true,
     }
-    const { dispatcher } = setup({
-      selfUpgrade: async () => {
+    const { dispatcher } = setup({}, {}, null, {
+      ladderScripts: { 'self-upgrade': async () => {
         const err = new Error('安装失败，已回滚到安装前状态（三文件已按快照逐字节还原并重读复验）：boom')
         err.result = rolled
         throw err
-      },
+      } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
     assert.equal(res.status, 500)
@@ -987,11 +995,7 @@ describe('host-api：TransactionError → detail 白名单投影（Task 10）', 
       snapshotRestoreVerified: true,
       profileConverged: true,
     }
-    const { dispatcher } = setup({
-      installFromRegistry: async () => {
-        throw new TransactionError(rolled)
-      },
-    })
+    const { dispatcher } = setup({}, {}, null, { ladderScripts: { install: async () => { throw new TransactionError(rolled) } } })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
     assert.equal(res.status, 500)
     assert.equal(res.body.ok, false)
@@ -1019,18 +1023,14 @@ describe('host-api：TransactionError → detail 白名单投影（Task 10）', 
       snapshotRestoreVerified: false,
       profileConverged: false,
     }
-    const { dispatcher } = setup({
-      installFromRegistry: async () => {
-        throw new TransactionError(manual)
-      },
-    })
+    const { dispatcher } = setup({}, {}, null, { ladderScripts: { install: async () => { throw new TransactionError(manual) } } })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
     assert.equal(res.status, 500)
     assert.equal(res.body.errorCode, 'TX_RESTORE_VERIFY_MISMATCH')
     assert.equal(res.body.detail.status, 'manual-repair')
     // 对照组：manual-repair 但复验通过（true）→ 仍 TX_FAILED
     const manualOk = { ...manual, snapshotRestoreVerified: true }
-    const { dispatcher: d2 } = setup({ installFromRegistry: async () => { throw new TransactionError(manualOk) } })
+    const { dispatcher: d2 } = setup({}, {}, null, { ladderScripts: { install: async () => { throw new TransactionError(manualOk) } } })
     const res2 = await callApi(d2, { headers: JSON_HEADERS, body: { method: 'install', id: 'plug-1' } })
     assert.equal(res2.body.errorCode, 'TX_ROLLBACK_FAILED', '#104 Batch 2：manual-repair + 复验通过 → failure.code 派生 TX_ROLLBACK_FAILED（词典外码，客户端走泛键回退）')
   })
@@ -1061,23 +1061,28 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
   function setupToggle({ toggleImpl, installImpl } = {}) {
     const controller = createRegistryController({}, { scope: SCOPE })
     const seen = { toggle: [], install: null }
+    const profileShape = { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }
+    // ADR-0043 T5：写路径经真 intake + recordingLadder；manager 端口 null 占位（getService
+    // 恒 undefined = 委派降级路径的 hermetic 形态，生产由 host.ts 注入 ctx.get('pluginManager')）
+    const intake = createIntake(
+      { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({
+        'set-enabled': async (req) => { seen.toggle.push({ pkg: req.pkg, enabled: req.enabled, hasService: false }); return toggleImpl(req.pkg, req.enabled) },
+        install: async (req) => { seen.install = { id: req.id, opts: req }; return installImpl ? installImpl(req.id, req.cfg, req) : { id: req.id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' } },
+        upgrade: async () => { throw new Error('不应触达') },
+        uninstall: async () => { throw new Error('不应触达') },
+        'self-upgrade': async () => { throw new Error('不应触达') },
+      }).ladder },
+      { profile: profileShape, namespace: 'host', channel: 'panel', policy: 'host' },
+    )
     const dispatcher = createApiDispatcher({
       controller,
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       // 0.9.0：pass-through 信任检查 + web profile（能力表委派语义在 host-api-profile.test.mjs）
-      profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
+      profile: profileShape,
+      intake,
       deps: {
         rejectRequest: () => undefined,
-        togglePlugin: async (pkg, enabled, deps) => {
-          seen.toggle.push({ pkg, enabled, hasService: typeof deps?.getService === 'function' })
-          return toggleImpl(pkg, enabled)
-        },
-        installFromRegistry: installImpl ?? (async () => {
-          throw new Error('不应触达')
-        }),
-        getService: () => undefined, // 生产由 host.ts 注入 ctx.get('pluginManager')
-        // ADR-0034：web 执行能力门 hermetic 缺省
-        routeWebMutation: spawnRouteStub,
+        resolveDshVersion: async () => '0.0.0-dsh-test',
       },
     })
     return { dispatcher, seen }
@@ -1089,7 +1094,7 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
     assert.equal(res.status, 200)
     assert.equal(res.body.ok, true)
     assert.deepEqual(res.body, { ok: true, ...TOGGLE_LIVE })
-    assert.deepEqual(seen.toggle, [{ pkg: 'demo-pkg', enabled: false, hasService: true }])
+    assert.deepEqual(seen.toggle, [{ pkg: 'demo-pkg', enabled: false, hasService: false }], 'T5：null manager 端口 → getService 缺席（降级路径 hermetic 形态）')
   })
 
   it('set-enabled：restart-required 透传（fallback 降级形态）', async () => {
@@ -1143,7 +1148,7 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
     assert.equal(res2.status, 400)
   })
 
-  it('install：forceIncompatible 透传到 market opts', async () => {
+  it('install：forceIncompatible 透传到受理请求（T5 ladder 脚本缝）', async () => {
     const seenInstall = {}
     const { dispatcher } = setupToggle({
       toggleImpl: async () => TOGGLE_LIVE,
@@ -1179,16 +1184,18 @@ describe('host-api：0.4.0 set-enabled / forceIncompatible（Task 14）', () => 
 describe('host-api：install 装后守卫拦截 → 409 + toWire 投影', () => {
   it('InstallGuardError → 409 + toWire 六字段投影 + repairBasis 键缺席（0.9.93 收敛钉例）', async () => {
     const { InstallGuardError } = await import('../lib/core/market-mutation.js')
-    const { dispatcher } = setup({
-      installFromRegistry: async () => {
-        throw new InstallGuardError({
-          kind: 'manual_required',
-          message: '守卫拦截（测试注入）',
-          violations: [],
-          needsRestart: true,
-          restartSafe: false,
-          compensation: { status: 'manual-repair', note: 'n' },
-        })
+    const { dispatcher } = setup({}, {}, null, {
+      ladderScripts: {
+        install: async () => {
+          throw new InstallGuardError({
+            kind: 'manual_required',
+            message: '守卫拦截（测试注入）',
+            violations: [],
+            needsRestart: true,
+            restartSafe: false,
+            compensation: { status: 'manual-repair', note: 'n' },
+          })
+        },
       },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'p' } })
@@ -1426,10 +1433,9 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
 
   it('install delegate → desktopInstall 接管，installFromRegistry 未被调', async () => {
     let web = 0
-    const { dispatcher } = setup({
-      routeWebMutation: delegateStub,
-      desktopInstall: async () => ({ ok: true, pkg: 'p', via: 'delegate-marker' }),
-      installFromRegistry: async () => { web += 1; throw new Error('web 臂不应被调') },
+    const { dispatcher } = setup({}, {}, null, {
+      execGate: delegateStub,
+      ladderScripts: { install: async (req) => { if (req.scope.profile.kind === 'web') { web += 1; throw new Error('web 臂不应被调') } return { ok: true, pkg: 'p', via: 'delegate-marker' } } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'pkg-a' } })
     assert.equal(res.status, 200)
@@ -1439,9 +1445,9 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
 
   it('install refuse → 409 信封：code no-exec-capability + failureClass systemic（既有映射臂）', async () => {
     let web = 0
-    const { dispatcher } = setup({
-      routeWebMutation: refuseStub('install'),
-      installFromRegistry: async () => { web += 1; throw new Error('web 臂不应被调') },
+    const { dispatcher } = setup({}, {}, null, {
+      execGate: refuseStub('install'),
+      ladderScripts: { install: async () => { web += 1; throw new Error('web 臂不应被调') } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'pkg-a' } })
     assert.equal(res.status, 409)
@@ -1454,10 +1460,9 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
 
   it('uninstall delegate → desktopUninstall 接管', async () => {
     let web = 0
-    const { dispatcher } = setup({
-      routeWebMutation: delegateStub,
-      desktopUninstall: async () => ({ pkg: 'pkg-u', via: 'delegate-marker' }),
-      uninstallPlugin: async () => { web += 1; throw new Error('web 臂不应被调') },
+    const { dispatcher } = setup({}, {}, null, {
+      execGate: delegateStub,
+      ladderScripts: { uninstall: async (req) => { if (req.scope.profile.kind === 'web') { web += 1; throw new Error('web 臂不应被调') } return { pkg: 'pkg-u', via: 'delegate-marker' } } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'uninstall', pkg: 'pkg-u' } })
     assert.equal(res.status, 200)
@@ -1467,10 +1472,10 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
 
   it('upgrade delegate → desktopUpgrade 接管', async () => {
     let web = 0
-    const { dispatcher } = setup({
-      routeWebMutation: delegateStub,
-      desktopUpgrade: async () => ({ pkg: 'pkg-g', via: 'delegate-marker' }),
-      upgradePlugin: async () => { web += 1; throw new Error('web 臂不应被调') },
+    const { dispatcher } = setup({}, {}, null, {
+      execGate: delegateStub,
+      desktopLadderScripts: { upgrade: async () => ({ pkg: 'pkg-g', via: 'delegate-marker' }) },
+      ladderScripts: { upgrade: async () => { web += 1; throw new Error('web 臂不应被调') } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'pkg-g' } })
     assert.equal(res.status, 200)
@@ -1480,10 +1485,9 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
 
   it('self-upgrade delegate → desktopSelfUpgradeViaTarball 接管，payload 形态同 desktop 臂', async () => {
     let web = 0
-    const { dispatcher } = setup({
-      routeWebMutation: delegateStub,
-      desktopSelfUpgradeViaTarball: async () => ({ pkg: 'dsh-m', version: '9.9.9', needsRestart: true }),
-      selfUpgrade: async () => { web += 1; throw new Error('web 臂不应被调') },
+    const { dispatcher } = setup({}, {}, null, {
+      execGate: delegateStub,
+      ladderScripts: { 'self-upgrade': async (req) => { if (req.scope.profile.kind === 'web') { web += 1; throw new Error('web 臂不应被调') } return { pkg: 'dsh-m', version: '9.9.9', needsRestart: true } } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade' } })
     assert.equal(res.status, 200)
@@ -1492,11 +1496,10 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
     assert.equal(web, 0)
   })
 
-  it('spawn 桩 → web 臂照常；routeWebMutation 收到 op 实参', async () => {
+  it('spawn 路由 → web 臂照常；execGate 收到 op 实参（T5）', async () => {
     const ops = []
-    const { dispatcher } = setup({
-      routeWebMutation: async (deps) => { ops.push(deps.op); return { route: 'spawn' } },
-      installFromRegistry: async (id, _cfg, _opts, _deps) => ({ id, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }),
+    const { dispatcher } = setup({}, {}, null, {
+      execGate: async (deps) => { ops.push(deps.op); return { route: 'spawn' } },
     })
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'pkg-a' } })
     assert.equal(res.status, 200)
@@ -1509,17 +1512,17 @@ describe('ADR-0034：panel web 执行能力门（install/uninstall/upgrade/self-
 const APPROVAL_OK_RESULT = { ok: true, pkg: 'p', spec: 'p@1.0.0', version: '1.0.0', buildApprovals: [], fallbackAllBuilds: false, needsRestart: true, output: '' }
 
 describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
-  it('install web/desktop 两臂：body.approvedBuilds 原样进 opts；缺席不出现显式键（零漂移）', async () => {
+  it('install web/desktop 两臂：body.approvedBuilds 原样进请求；缺席不出现显式键（零漂移；T5 ladder 脚本缝）', async () => {
     const seenWeb = []
     const webDispatcher = createApiDispatcher({
       controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
-      deps: {
-        rejectRequest: () => undefined,
-        routeWebMutation: spawnRouteStub,
-        installFromRegistry: async (id, cfg, opts) => { seenWeb.push(opts); return { ...APPROVAL_OK_RESULT } },
-      },
+      intake: createIntake(
+        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seenWeb.push(req); return { ...APPROVAL_OK_RESULT } } }).ladder },
+        { profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
+      ),
+      deps: { rejectRequest: () => undefined },
     })
     await callApi(webDispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'pkg-a', approvedBuilds: ['node-pty'] } })
     assert.deepEqual(seenWeb[0].approvedBuilds, ['node-pty'])
@@ -1531,10 +1534,11 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
       controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' },
-      deps: {
-        rejectRequest: () => undefined,
-        desktopInstall: async (id, cfg, opts) => { seenDesktop.push(opts); return { ...APPROVAL_OK_RESULT, via: 'desktop-manager' } },
-      },
+      intake: createIntake(
+        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ install: async (req) => { seenDesktop.push(req); return { ...APPROVAL_OK_RESULT, via: 'desktop-manager' } } }).ladder },
+        { profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
+      ),
+      deps: { rejectRequest: () => undefined },
     })
     await callApi(desktopDispatcher, { headers: JSON_HEADERS, body: { method: 'install', id: 'pkg-a', approvedBuilds: ['node-pty'] } })
     assert.deepEqual(seenDesktop[0].approvedBuilds, ['node-pty'])
@@ -1542,18 +1546,20 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
     assert.ok(!('approvedBuilds' in seenDesktop[1]), '不传不得出现显式键')
   })
 
-  it('upgrade web/desktop 两臂与 self-upgrade web 臂：同一透传语义', async () => {
+  it('upgrade web/desktop 两臂与 self-upgrade web 臂：同一透传语义（T5 ladder 脚本缝）', async () => {
     const seenUpgradeWeb = []
     const webDispatcher = createApiDispatcher({
       controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' },
-      deps: {
-        rejectRequest: () => undefined,
-        routeWebMutation: spawnRouteStub,
-        upgradePlugin: async (pkg, cfg, opts) => { seenUpgradeWeb.push(opts); return { ...APPROVAL_OK_RESULT, fromVersion: '0.9.9' } },
-        selfUpgrade: async (name, cur, cfg, opts) => { seenUpgradeWeb.push({ selfUpgrade: opts }); return { ...APPROVAL_OK_RESULT } },
-      },
+      intake: createIntake(
+        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({
+          upgrade: async (req) => { seenUpgradeWeb.push(req); return { ...APPROVAL_OK_RESULT, fromVersion: '0.9.9' } },
+          'self-upgrade': async (req) => { seenUpgradeWeb.push({ selfUpgrade: req }); return { ...APPROVAL_OK_RESULT } },
+        }).ladder },
+        { profile: { name: 'web', kind: 'web', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
+      ),
+      deps: { rejectRequest: () => undefined },
     })
     await callApi(webDispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'p', approvedBuilds: ['node-pty'] } })
     await callApi(webDispatcher, { headers: JSON_HEADERS, body: { method: 'self-upgrade', pkg: { name: 'dsh-m', version: '0.9.9' }, approvedBuilds: ['node-pty'] } })
@@ -1565,10 +1571,11 @@ describe('approvedBuilds 五点透传（安全修订 sfind-5dbc…）', () => {
       controller: createRegistryController({}, { scope: SCOPE }),
       pkg: { name: 'dsh-m', version: '0.0.0-test' },
       profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' },
-      deps: {
-        rejectRequest: () => undefined,
-        desktopUpgrade: async (pkg, cfg, opts) => { seenDesktop.push(opts); return { ...APPROVAL_OK_RESULT, via: 'desktop-manager' } },
-      },
+      intake: createIntake(
+        { manager: fakeManagerPort().port, net: createLiveNetPort(), ladder: recordingLadder({ upgrade: async (req) => { seenDesktop.push(req); return { ...APPROVAL_OK_RESULT, via: 'desktop-manager' } } }).ladder },
+        { profile: { name: 'desktop', kind: 'desktop', dir: '/tmp/profile', source: 'fallback' }, namespace: 'host', channel: 'panel', policy: 'host' },
+      ),
+      deps: { rejectRequest: () => undefined },
     })
     await callApi(desktopDispatcher, { headers: JSON_HEADERS, body: { method: 'upgrade', pkg: 'p', approvedBuilds: ['node-pty'] } })
     assert.deepEqual(seenDesktop[0].approvedBuilds, ['node-pty'])

@@ -8,6 +8,11 @@ export function scriptedNetPort(map) {
     npmTarballUrl: (pkg, v) => Promise.resolve(map.tarball?.[`${pkg}@${v}`] ?? `https://registry.npmjs.org/${pkg}/-/${v}.tgz`),
     githubLatestTag: (repo) => Promise.resolve(map.gh?.[repo] ?? (() => { throw new Error('scriptedNetPort: githubLatestTag 未编脚本 ' + repo) })()),
     precheck: () => Promise.resolve(null),
+    packumentTimes: (pkg) => {
+      const scripted = map.times?.[pkg]
+      if (scripted === undefined) return Promise.reject(new Error('scriptedNetPort: packumentTimes 未编脚本 ' + pkg))
+      return Promise.resolve(scripted)
+    },
   }
 }
 

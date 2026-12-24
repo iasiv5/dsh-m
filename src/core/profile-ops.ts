@@ -21,7 +21,7 @@
  * 禁止事项：desktop 路径零 Web fallback——不做文件级装后守卫（app.asar 探测盲区）、
  * 不写 allowBuilds、不跑 dsh-m 自实现 pnpm 编排、服务缺席一律结构化拒绝。
  */
-import { withMutationSession, resolveRegistryEntry, type InstallableEntry, type InstallResult, type InstallDeps } from './market-mutation.js'
+import { resolveRegistryEntry, type InstallableEntry, type InstallResult, type InstallDeps } from './market-mutation.js'
 import { resolveUpgradeTarget, UpgradePathUnsupportedError, type UnsupportedReasonCode } from './upgrade-target.js'
 import { loadRegistry as defaultLoadRegistry } from './registry.js'
 import { fetchCommunityCatalog as defaultFetchCommunityCatalog } from './community.js'
@@ -210,7 +210,8 @@ export async function desktopInstallFromRegistry(
   // 0.9.79 外部操作直落（ADR-0018）：自记（call-graph audit：内部走 resolveEntry + service.installBundle，
   // 不经 market.ts 已插桩入口）；成功/失败/needsBuildApproval（结构化未遂）都记；append 失败被钩子吞
   try {
-    const result = await withMutationSession(() => desktopInstallLocked(id, cfg, opts, deps))
+    // ADR-0043 T5：会话由受理点 accept 单点获取（desktop 卸载/开关由此进会话——已批准的行为变化②）
+    const result = await desktopInstallLocked(id, cfg, opts, deps)
     if ('needsBuildApproval' in result) {
       await journalExternalOperation(opts.channel, { kind: 'desktop-install', target: id }, 'failed', {
         reason: result.message,
@@ -923,7 +924,8 @@ export async function desktopUpgradeFromRegistry(
   deps: DesktopUpgradeDeps = {},
 ): Promise<DesktopInstallResult & { fromVersion?: string; activation?: ActivationClassification }> {
   try {
-    const result = await withMutationSession(() => desktopUpgradeLocked(pkg, cfg, opts, deps))
+    // ADR-0043 T5：会话由受理点 accept 单点获取
+    const result = await desktopUpgradeLocked(pkg, cfg, opts, deps)
     if ('needsBuildApproval' in result) {
       await journalExternalOperation(opts.channel, { kind: 'desktop-upgrade', target: pkg }, 'failed', {
         reason: result.message,
@@ -975,8 +977,8 @@ export interface DesktopSelfUpgradeDeps {
  * - install 终态失败 → 旧版不受影响（spike 实证）+ intent 收口 failed；
  * - 成功（applied/restart-required/overridden）→ intent 收口 ok + installedVersion；
  * - promise 悬垂（进程死于活交换）→ intent 保持 delegated，由 self-check 对账收口（崩溃兜底网）。
- * 导出层自包 withMutationSession（market.ts 同惯例）；core 缝改道发生在宿主 upgrade/install 的
- * session 之内，直接调 Locked 内层避免嵌套。
+ * ADR-0043 T5：导出层不再自包 session——受理点 accept 单点获取；core 缝改道发生在宿主
+ * upgrade/install 的 session 之内，直接调 Locked 内层避免嵌套。
  */
 export async function desktopSelfUpgradeViaTarball(
   pkgName: string,
@@ -984,7 +986,7 @@ export async function desktopSelfUpgradeViaTarball(
   opts: { timeoutMs?: number; signal?: AbortSignal; scope: ReadScope },
   deps: DesktopSelfUpgradeDeps = {},
 ): Promise<DesktopInstallResult & { needsRestart: boolean }> {
-  return withMutationSession(() => desktopSelfUpgradeViaTarballLocked(pkgName, currentVersion, opts, deps))
+  return desktopSelfUpgradeViaTarballLocked(pkgName, currentVersion, opts, deps)
 }
 
 async function desktopSelfUpgradeViaTarballLocked(
