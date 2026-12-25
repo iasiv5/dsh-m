@@ -453,7 +453,7 @@
       "name": "LoopForge",
       "description": "LoopForge 平台接入：侧栏专属文件夹会话由平台助手应答，运行、产物与待审批在旁侧面板跟进；需 LoopForge 云或自建实例。",
       "descriptionEn": "LoopForge integration: sidebar-folder chats with runs, artifacts and approvals beside them; requires LoopForge.",
-      "category": "watchlist",
+      "category": "tencent-lighthouse",
       "tags": ["编程代理","工作流","审批","团队协作"],
       "source": "npm",
       "npm": "loopforge-dsh",
