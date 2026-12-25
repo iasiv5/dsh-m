@@ -626,7 +626,7 @@
       "suite": [
         "tests/cli-custom-profile.test.mjs"
       ],
-      "expect": "CLI 重启拒绝必须 exit 1",
+      "expect": "① --yes 也拒绝：exit 1 + 宿主通道指引",
       "build": true,
       "why": "ADR-0032 增补 CLI 守卫：拒绝退出码放宽为 0 后，脚本层会把「已拒绝」误读为成功——cli-custom-profile 守卫用例必须红"
     },
@@ -638,7 +638,7 @@
       "suite": [
         "tests/host-api.test.mjs"
       ],
-      "expect": "at < since 旧账 → available:false + stale:true",
+      "expect": "⑤ since 相关性过滤：at 早于 since",
       "build": true,
       "why": "ADR-0032 增补 since 相关性过滤是「旧账不冒充本次重启结果」的载律单点（2026-12-24 Host A 回显实录）——过滤被摘后守卫用例必须红"
     },
@@ -650,7 +650,7 @@
       "suite": [
         "tests/host-api.test.mjs"
       ],
-      "expect": "restart 响应携带 host 时钟 requestedAt",
+      "expect": "restart 委派注入的生命周期调度器并传递 serving port 与 panel 通道",
       "build": true,
       "why": "ADR-0032 增补：requestedAt 是客户端 since 相关性过滤的锚，缺失即过滤失效——payload 用例必须红"
     },
@@ -662,7 +662,7 @@
       "suite": [
         "tests/restart.test.mjs"
       ],
-      "expect": "app-exit 托管臂写成功终态（调度时同步落盘）",
+      "expect": "uses appExit for managed DSH 0.1.x hosts and does not spawn systemctl",
       "build": true,
       "why": "ADR-0032 增补：app-exit 不写终态则上一通道旧账永驻并被面板/工具面回显成本次失败——调度注入记录器用例必须红"
     }
