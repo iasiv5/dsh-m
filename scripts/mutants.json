@@ -634,13 +634,13 @@
       "id": "host-api-last-restart-since-filter-dropped",
       "file": "src/core/host-api.ts",
       "needle": "if (state !== null && since !== null && (typeof state.at !== 'number' || state.at < since)) {",
-      "replacement": "if (state !== null && since !== null && false && (typeof state.at !== 'number' || state.at < since)) {",
+      "replacement": "if (state !== null && since !== null && (typeof state.at !== 'number' || state.at < 0)) {",
       "suite": [
         "tests/host-api.test.mjs"
       ],
       "expect": "⑤ since 相关性过滤：at 早于 since",
       "build": true,
-      "why": "ADR-0032 增补 since 相关性过滤是「旧账不冒充本次重启结果」的载律单点（2026-12-24 Host A 回显实录）——过滤被摘后守卫用例必须红（变异取可编译语义形态：恒假短路项保留 since 引用，a295dce 先例）"
+      "why": "ADR-0032 增补 since 相关性过滤是「旧账不冒充本次重启结果」的载律单点（2026-12-24 Host A 回显实录）——过滤被摘后守卫用例必须红（变异取可编译语义形态：比较松弛为恒假的 at < 0，TS null 收窄链不动，a295dce 先例）"
     },
     {
       "id": "host-api-restart-requestedat-dropped",
