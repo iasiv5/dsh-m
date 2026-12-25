@@ -12,6 +12,8 @@ import { join } from 'node:path'
 import {
   readLastRestart,
   writeLastRestart,
+  writeLastRestartSync,
+  describeLastRestart,
   foldLastRestartIntoJournal,
 } from '../lib/core/restart-state.js'
 
@@ -66,6 +68,22 @@ describe('restart-state：状态文件读写（issue #51 / ADR-0032）', () => {
     await writeLastRestart(STATE)
     const leftovers = readdirSync(dir).filter((f) => f.includes('.tmp-'))
     assert.deepEqual(leftovers, [])
+  })
+
+  it('④b writeLastRestartSync → readLastRestart roundtrip（app-exit 形状；同步臂）', async () => {
+    const state = { ...STATE, via: 'app-exit', assumed: true, elapsedMs: 0 }
+    writeLastRestartSync(state)
+    assert.deepEqual(await readLastRestart(), state)
+    const leftovers = readdirSync(dir).filter((f) => f.includes('.tmp-'))
+    assert.deepEqual(leftovers, [], '同步臂同样无 .tmp 残留')
+  })
+
+  it('④c describeLastRestart：app-exit 走 service-manager 臂措辞；helper 措辞不变（ADR-0032 增补）', () => {
+    const appExit = describeLastRestart({ ...STATE, via: 'app-exit', assumed: true, elapsedMs: 0 })
+    assert.ok(appExit.includes('succeeded (requested; the service manager restarts DSH)'), appExit)
+    assert.ok(!appExit.includes('no port to probe'), appExit)
+    const helper = describeLastRestart({ ...STATE, assumed: true })
+    assert.ok(helper.includes('succeeded (assumed, no port to probe)'), helper)
   })
 })
 

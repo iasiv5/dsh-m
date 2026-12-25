@@ -262,36 +262,20 @@ describe('ADR-0030：dshm CLI 门禁放开 + 写命令接线', () => {
   })
 })
 
-describe('dshm restart --yes 上次重启终态行（issue #51 / ADR-0032）', () => {
-  it('① 状态文件存在 → 输出含 ⏮ 上次重启终态：成功（46.3s）', async () => {
-    process.env.DSHM_LAST_RESTART_FILE = join(cacheRoot, 'last-restart.json')
-    const { writeLastRestart } = await import('../lib/core/restart-state.js')
-    await writeLastRestart({ ok: true, via: 'helper', port: 3080, requestChannel: 'cli', at: Date.UTC(2026, 11, 13, 15, 39, 52), elapsedMs: 46300 })
-    const channelCalls = []
-    const r = await runCapture(['restart', '--yes'], {
-      scheduleRestart: (port, opts) => {
-        channelCalls.push({ port, opts })
-        return { pid: 1, helperPid: undefined, via: 'helper' }
-      },
-    })
-    assert.equal(r.code, 0)
-    assert.ok(r.text.includes('⏮ Previous restart record: succeeded (46.3s) · recorded 2026-12-13 · via helper (cli)'), r.text)
-    assert.ok(r.text.includes('✅ Restart requested (via helper)'), r.text)
-    assert.deepEqual(channelCalls, [{ port: null, opts: { channel: 'cli' } }])
-    // F1 修复：CLI 读终态时惰性折叠外部通道 journal（外部通道操作记录可见性）
-    const journal = JSON.parse(readFileSync(process.env.DSHM_EXTERNAL_JOURNAL_FILE, 'utf8'))
-    assert.equal(journal.length, 1)
-    assert.equal(journal[0].kind, 'restart')
-    assert.equal(journal[0].channel, 'cli')
-  })
-  it('② 状态文件缺失 → 输出无 ⏮ 行（与今日逐字节一致）', async () => {
-    process.env.DSHM_LAST_RESTART_FILE = join(cacheRoot, 'missing-last-restart.json')
-    const r = await runCapture(['restart', '--yes'], {
-      scheduleRestart: () => ({ pid: 1, helperPid: undefined, via: 'helper' }),
-    })
-    assert.equal(r.code, 0)
+describe('dshm restart --yes CLI 守卫（ADR-0032 增补：CLI 进程非宿主，拒绝并指引宿主通道）', () => {
+  it('① --yes 也拒绝：exit 1 + 宿主通道指引；无「已请求重启」假成功、无 ⏮ 旧账行', async () => {
+    const r = await runCapture(['restart', '--yes'], {})
+    assert.equal(r.code, 1)
+    assert.ok(r.errText.includes('Refusing: dshm restart must be requested from inside the running DSH host'), r.errText)
+    assert.ok(r.errText.includes('sudo systemctl restart'), r.errText)
+    assert.ok(!r.text.includes('✅ Restart requested'), r.text)
     assert.ok(!r.text.includes('⏮'), r.text)
-    assert.ok(r.text.includes('✅ Restart requested (via helper). Refresh the page once the service is back.'), r.text)
+  })
+
+  it('② 无 --yes：确认门先于守卫（mutating operation 门文案不变）', async () => {
+    const r = await runCapture(['restart'], {})
+    assert.equal(r.code, 1)
+    assert.ok(r.errText.includes('pass --yes to confirm'), r.errText)
   })
 })
 

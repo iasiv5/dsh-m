@@ -392,6 +392,7 @@ describe('host-api：method 响应', () => {
     const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'restart' } })
     assert.equal(res.status, 200)
     assert.equal(res.body.via, 'app-exit')
+    assert.equal(typeof res.body.requestedAt, 'number', 'ADR-0032 增补：requestedAt（host 时钟）随 payload 下发')
     assert.deepEqual(calledWith, { port: 3080, channel: 'panel' })
   })
 
@@ -1426,6 +1427,32 @@ describe('host-api last-restart（issue #51 / ADR-0032：终态读缝点 + 惰�
     assert.equal(r2.body.state.foldedAt !== undefined, true, 'foldedAt 已回写')
     assert.equal(await journalCount(), 1, '幂等：journal 记录数不变')
     assert.equal(r2.body.state.reason, 'port 3081 still held', '失败态 reason 透传')
+  })
+
+  it('⑤ since 相关性过滤：at 早于 since → {available:false, stale:true}（旧账不冒充本次结果，ADR-0032 增补）', async () => {
+    await presetState({ ok: false, via: 'helper', port: null, requestChannel: 'cli', at: Date.now() - 86_400_000, elapsedMs: 1007, reason: 'replacement exited early' })
+    const { dispatcher } = setup()
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'last-restart', since: Date.now() } })
+    assert.equal(res.status, 200)
+    assert.deepEqual(res.body, { ok: true, available: false, stale: true })
+  })
+
+  it('⑥ since 之后的记录照常透传；无 since（旧客户端）保持现状', async () => {
+    const now = Date.now()
+    await presetState({ ok: true, via: 'app-exit', port: 3080, requestChannel: 'panel', at: now, elapsedMs: 0, assumed: true })
+    const { dispatcher } = setup()
+    const fresh = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'last-restart', since: now - 1000 } })
+    assert.equal(fresh.body.available, true)
+    assert.equal(fresh.body.state.via, 'app-exit')
+    const legacy = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'last-restart' } })
+    assert.equal(legacy.body.available, true, '无 since → 现状行为（不判 stale）')
+  })
+
+  it('⑦ 畸形记录（缺 at）+ since → stale（无法证明新鲜即隐藏）', async () => {
+    await presetState({ ok: true, via: 'helper', port: 3080, requestChannel: 'cli', elapsedMs: 10 })
+    const { dispatcher } = setup()
+    const res = await callApi(dispatcher, { headers: JSON_HEADERS, body: { method: 'last-restart', since: Date.now() } })
+    assert.deepEqual(res.body, { ok: true, available: false, stale: true })
   })
 })
 

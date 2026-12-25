@@ -25,3 +25,15 @@
 - **零漂移承诺**：`RestartResult` 形状、app-exit/systemd 托管路径（无 helper、无终态文件）、desktop 委派路径、「已请求重启」主文案（仅尾行追加）逐字节不变；状态文件缺失（首次使用/手工清理）时三面全部静默降级为现状行为。
 - **fail-open**：状态写盘失败吞错（不反噬重启本身）；折叠失败吞错（至多 stderr 一行，ADR-0018 钩子同款纪律）；状态文件损坏按缺失处理（best-effort）。
 - **同形异义提示**：`last-restart.json` 的 `assumed: true`（null-port 路径「无端口可探，假定已启动」）与 `ok: true` 语义分层——assumed 成功不做耗时呈报依据，仅作终态记录。
+
+## 增补（2026-12-25：app-exit 终态 + since 相关性 + CLI 守卫）
+
+**现场实录（前提，2026-12-24 Host A）**：`dshm restart`（CLI 通道）落 detached helper——CLI 进程不是宿主，helper 等待的 pid 是 CLI 自己；replacement 由 `dshArgv()`（CLI 语境 path-fallback，args 空）+ `argv.slice(2)`（`['restart']`）拼成 `dsh restart`：dsh 无此子命令、该词被当 profile 名 → `profile "restart" does not exist` exit 1 → helper 记 `{ok:false, reason:"replacement exited early", requestChannel:"cli"}`。次日面板一键重启走 app-exit **实际成功**（journal：exit 75 → systemd Restart=on-failure 拉起 → 健康），但面板横幅把上述旧账回显成本次失败（「重启失败：replacement exited early」假阴性）——本 ADR 原设计「app-exit 托管路径无终态文件」使旧账永驻，正是回显缺口。
+
+**修订决定**（三件）：
+
+1. **app-exit 托管臂写成功终态**（修订上文「零漂移承诺」中「app-exit 托管路径无终态文件」条款）：`scheduleRestart` managed 臂在调度时**同步**写 `{ok:true, via:'app-exit', port, requestChannel, at, elapsedMs:0, assumed:true}`（同步 tmp+rename；写失败 fail-open 吞错照常 exit 75）。`assumed` 语义扩展：app-exit 的 assumed =「已请求，由服务管理器拉起」；describeLastRestart 走专属措辞 `succeeded (requested; the service manager restarts DSH)`（不带 null-port 的 no-port 注脚）；「assumed 不做耗时呈报依据」不变。`LastRestartState.via` 放宽为 `'helper' | 'app-exit'`。
+2. **since 相关性过滤（载律单点在宿主侧）**：`restart` action 响应新增 `requestedAt`（host 时钟，先于调度捕获）；`last-restart` action 接受可选 `since`，`state.at < since`（或缺 at，无法证明新鲜）→ `{available:false, stale:true}` 按缺失呈现。客户端只透传 since，零本地判定；两侧同钟零漂移。旧账折叠照常先行（台账不丢）。面板 toast 在 app-exit 路径从「静默/旧账」变为 `restart.done.assumed`（现成键，八语在场）。
+3. **CLI 守卫**：`dshm restart` 在 CLI 进程显式拒绝（exit 1 + 宿主通道指引：面板 ⚡ / dshm_restart 工具 / 服务管理器），不再产假成功/假失败台账。前提 =「CLI 进程非宿主进程」（今日恒真：dshm bin 是独立 node 入口；helper 语义要求调用方即被替换的宿主）；**失效判据** = 若未来出现「CLI 进程即宿主」的合法调用面，本守卫破产——届时应改走 systemd-run 托管臂（manager-owned transient），不是放松守卫。影响面：CLI 重启从假成功变显式拒绝；`dshm restart --yes` 类指引文案（cli.ts/activation.ts）同步改指宿主内通道。
+
+**同形异义提示（继承并扩展）**：`last-restart.json` 的 `assumed:true` 现有两种合法来源——helper null-port（「无端口可探」）与 app-exit（「服务管理器拉起」）；消费面按 `via` 区分措辞，耗时呈报规则不变。

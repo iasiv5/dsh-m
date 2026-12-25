@@ -191,14 +191,16 @@ describe('upgradeEffectLine：CLI 行文案', () => {
     assert.doesNotMatch(line, /dshm restart/)
   })
 
-  it('unknown → 建议重启，带 dshm restart 命令', () => {
+  it('unknown → 建议重启，带宿主通道指引（ADR-0032 增补：CLI restart 已守卫拒绝）', () => {
     assert.match(upgradeEffectLine('unknown'), /生效判定未完成/)
-    assert.match(upgradeEffectLine('unknown'), /dshm restart --yes/)
+    assert.match(upgradeEffectLine('unknown'), /dshm_restart 工具/)
+    assert.doesNotMatch(upgradeEffectLine('unknown'), /dshm restart --yes/)
   })
 
-  it('restart-required 与 undefined → 现状文案', () => {
-    assert.equal(upgradeEffectLine('restart-required'), '需要重启 DSH Web 生效：dshm restart --yes')
-    assert.equal(upgradeEffectLine(undefined), '需要重启 DSH Web 生效：dshm restart --yes')
+  it('restart-required 与 undefined → 现状文案（宿主内通道 + 服务管理器）', () => {
+    const line = '需要重启 DSH Web 生效：面板「⚡ 一键重启」或 dshm_restart 工具；宿主外走服务管理器重启'
+    assert.equal(upgradeEffectLine('restart-required'), line)
+    assert.equal(upgradeEffectLine(undefined), line)
   })
 })
 

@@ -6,6 +6,8 @@
  * 安全：restart 端点只经 /dshm 入口的宿主信任检查进入（0.9.0 起不再有独立的 trustedRestartRequest 守卫，见下文 0.9.0 注释）。
  * 0.12.8（ADR-0032/#51）：helper 九终态写 last-restart.json（restart-state 属主），
  * 调用通道随调用方注入（panel/cli/host-tool）供终态折叠归属。
+ * ADR-0032 增补（2026-12-25）：app-exit 托管臂调度时同步写成功终态；CLI 通道守卫拒绝
+ * （CLI 进程非宿主，helper replacement 恒 `dsh restart` 假命令，2026-12-24 Host A 实录）。
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -13,7 +15,7 @@ import type { IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { dshArgv, nodeExecutable } from './dsh-cli.js'
-import { lastRestartFile } from './restart-state.js'
+import { lastRestartFile, writeLastRestartSync } from './restart-state.js'
 import type { OperationChannel } from './external-journal.js'
 
 function headerString(raw: string | string[] | undefined): string | undefined {
@@ -366,6 +368,8 @@ export function scheduleRestart(
     env?: NodeJS.ProcessEnv
     /** Injectable systemd policy facts; omitted in production and queried when needed. */
     restartPolicy?: RestartPolicyFacts | null
+    /** ADR-0032 增补：app-exit 终态同步写（测试注入记录器；生产缺省 = restart-state 实现）。 */
+    writeTerminalStateSync?: typeof writeLastRestartSync
   } = {},
 ): RestartResult {
   const pid = deps.pid ?? process.pid
@@ -375,6 +379,23 @@ export function scheduleRestart(
   const managed = typeof deps.appExit === 'function' && serviceManagedEnv(deps.env ?? process.env)
   const policy = deps.restartPolicy ?? (managed && systemd !== null ? readSystemdRestartPolicy({ cgroup, uid }) : null)
   if (managed && (systemd === null || restartPolicyAllowsExit(policy))) {
+    // ADR-0032 增补（2026-12-25）：app-exit 通道在调度时同步写成功终态——本进程此后 exit 75 交
+    // 服务管理器拉起，没有 helper 写盘；不写则上一通道旧账（实录：Host A 2026-12-24 CLI helper
+    // 「replacement exited early」失败账）永驻磁盘，被面板/工具面回显成本次失败。写失败 fail-open
+    // （吞错照常退出，ADR-0032 fail-open 纪律）。
+    try {
+      ;(deps.writeTerminalStateSync ?? writeLastRestartSync)({
+        ok: true,
+        via: 'app-exit',
+        port,
+        requestChannel: deps.channel ?? 'external',
+        at: Date.now(),
+        elapsedMs: 0,
+        assumed: true,
+      })
+    } catch (error) {
+      reportRestartError('restart terminal state write', error)
+    }
     const timer = (deps.setTimeout ?? setTimeout)(() => deps.appExit!(MANAGED_RESTART_EXIT_CODE), 150)
     timer.unref?.()
     return { pid, helperPid: undefined, via: 'app-exit' }

@@ -95,6 +95,16 @@ describe('dshm_restart 上次重启终态尾行（issue #51 / ADR-0032）', () =
     assert.ok(!lines[0].text.includes('10.0s'), 'assumed 不显耗时')
   })
 
+  it('④b app-exit 终态（ADR-0032 增补）→ 尾行走 service-manager 臂措辞，不带 no-port 注脚', async () => {
+    const { writeLastRestart } = await import('../lib/core/restart-state.js')
+    await writeLastRestart({ ok: true, via: 'app-exit', port: 3080, requestChannel: 'host-tool', at: Date.UTC(2026, 11, 25, 8, 0, 0), elapsedMs: 0, assumed: true })
+    const tool = await registerRestartWith(() => ({ pid: 1, helperPid: undefined, via: 'app-exit' }))
+    const out = await tool.execute({})
+    const lines = tool.output.render(null, out)
+    assert.ok(lines[0].text.includes('Previous restart record: succeeded (requested; the service manager restarts DSH) · recorded 2026-12-25 · via app-exit (host-tool)'), lines[0].text)
+    assert.ok(!lines[0].text.includes('no port to probe'), lines[0].text)
+  })
+
   it('⑦ describeLastRestart 纯函数：at 缺失/非法 → 省略记录日期；requestChannel 缺席 → 只显 via', async () => {
     const { describeLastRestart } = await import('../lib/core/restart-state.js')
     const base = { ok: true, via: 'helper', port: 3080, elapsedMs: 46300 }

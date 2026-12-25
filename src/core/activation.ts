@@ -165,8 +165,9 @@ export async function classifyUpgradeActivation(
 /** CLI 行文案（tools/GUI 有各自的专用措辞；此处只服务 cli.ts upgrade case）。 */
 export function upgradeEffectLine(activation: ActivationClassification | undefined): string {
   if (activation === 'client-only') return '纯客户端更新：刷新页面即生效，无需重启'
-  if (activation === 'unknown') return '生效判定未完成；建议重启 DSH Web 生效：dshm restart --yes'
-  return '需要重启 DSH Web 生效：dshm restart --yes'
+  // ADR-0032 增补：dshm restart CLI 通道已守卫拒绝（CLI 进程非宿主），指引改宿主内通道 + 服务管理器。
+  if (activation === 'unknown') return '生效判定未完成；建议重启 DSH Web 生效：面板「⚡ 一键重启」或 dshm_restart 工具；宿主外走服务管理器重启'
+  return '需要重启 DSH Web 生效：面板「⚡ 一键重启」或 dshm_restart 工具；宿主外走服务管理器重启'
 }
 
 // ---------- #34：升级链 post-executor 单点（两 Locked 尾段生效判定块收编，ADR-0007 出处） ----------

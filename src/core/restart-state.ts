@@ -12,14 +12,15 @@
  *   任何失败 → `'fold-failed'` 且不回写 foldedAt（下次调用可重试）。
  */
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises'
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { dshHome } from './env.js'
 import { journalExternalOperation } from './external-journal.js'
 
-/** 重启终态（helper 侧写入形状；foldedAt 由宿主折叠回写追加）。 */
+/** 重启终态（helper 侧写入形状；foldedAt 由宿主折叠回写追加；ADR-0032 增补：app-exit 托管臂亦写）。 */
 export interface LastRestartState {
   ok: boolean
-  via: 'helper'
+  via: 'helper' | 'app-exit'
   port: number | null
   requestChannel?: string
   at: number
@@ -54,7 +55,9 @@ export async function readLastRestart(): Promise<LastRestartState | null> {
  */
 export function describeLastRestart(last: LastRestartState): string {
   const body = last.ok
-    ? (last.assumed ? 'succeeded (assumed, no port to probe)' : `succeeded (${(last.elapsedMs / 1000).toFixed(1)}s)`)
+    ? (last.assumed
+        ? (last.via === 'app-exit' ? 'succeeded (requested; the service manager restarts DSH)' : 'succeeded (assumed, no port to probe)')
+        : `succeeded (${(last.elapsedMs / 1000).toFixed(1)}s)`)
     : `failed (${last.reason ?? 'unknown reason'})`
   const meta: string[] = []
   const recorded = new Date(last.at)
@@ -70,6 +73,15 @@ export async function writeLastRestart(state: LastRestartState): Promise<void> {
   const tmp = `${path}.tmp-${process.pid}-${Date.now()}`
   await writeFile(tmp, JSON.stringify(state))
   await rename(tmp, path)
+}
+
+/** 同步写终态（原子替换同款惯例）：app-exit 通道进程即刻退出，异步写有「未落盘先 exit」竞态，退出前专用同步臂。 */
+export function writeLastRestartSync(state: LastRestartState): void {
+  const path = lastRestartFile()
+  mkdirSync(dirname(path), { recursive: true })
+  const tmp = `${path}.tmp-${process.pid}-${Date.now()}`
+  writeFileSync(tmp, JSON.stringify(state))
+  renameSync(tmp, path)
 }
 
 export type FoldOutcome = 'folded' | 'skipped-panel' | 'already-folded' | 'absent' | 'fold-failed'

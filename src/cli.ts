@@ -20,8 +20,6 @@ import { loadRegistry, type LoadedRegistry, type RegistryConfig } from './core/r
 import { parseMarketQueryInput, PRIMARY_CATEGORY_LABELS, SEARCH_CORE_DEADLINE_MS, INSTALLED_CORE_DEADLINE_MS } from './core/market-query.js'
 import { publishedAtParts } from './core/published-at.js'
 import { COMMUNITY_CATEGORY_LABELS } from './core/community.js'
-import { scheduleRestart } from './core/restart.js'
-import { readLastRestart, foldLastRestartIntoJournal, describeLastRestart } from './core/restart-state.js'
 import { upgradeEffectLine } from './core/activation.js'
 import { unsupportedCauseLabel } from './core/upgrade-target.js'
 import { pathToFileURL } from 'node:url'
@@ -46,8 +44,6 @@ export interface CliDeps {
   listInstalledWithMeta?: typeof listInstalledWithMeta
   /** ADR-0043 T5：写路径受理点（生产 = cliIntake 缺省构造；测试经 createIntake + recordingLadder 注入）。 */
   intake?: MutationIntake
-  /** #51/ADR-0032：CLI 通道注入（测试桩走此位；生产缺省走真实现）。 */
-  scheduleRestart?: typeof scheduleRestart
 }
 
 export interface CliIo {
@@ -183,7 +179,7 @@ Mutating commands (all except install require --yes):
   dshm upgrade --pkg <pkg> --yes [--force] [--approved-builds <pkg,pkg>]
   dshm uninstall --pkg <pkg> --yes
   dshm toggle --pkg <pkg> --on|--off --yes   (toggle enabled state; file-level edit, effective after restart)
-  dshm restart --yes
+  dshm restart --yes                        (refused outside the DSH host; restart via panel / dshm_restart tool / service manager)
   Note: mutating-command mutual exclusion is in-process only — do not start another mutation from the GUI / agent tools while one is running.
 
 Profile targeting (0.9.0; ADR-0030): default is web; --profile <safe custom name> is on equal footing with the web name,
@@ -214,7 +210,6 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
     listMarket: deps.listMarket ?? listMarket,
     loadRegistry: deps.loadRegistry ?? loadRegistry,
     listInstalledWithMeta: deps.listInstalledWithMeta ?? listInstalledWithMeta,
-    scheduleRestart: deps.scheduleRestart ?? scheduleRestart,
   }
   const { cmd, flags, positionals } = parseArgs(argv)
   const cfg = cliConfig()
@@ -411,7 +406,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         if (e instanceof InstallGuardError) {
           err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
           err(e.message)
-          err(e.restartSafe ? 'DSH Web can be restarted: dshm restart --yes' : 'Repair first, then restart (do not restart now).')
+          err(e.restartSafe ? 'DSH Web can be restarted: market panel Restart, dshm_restart tool, or your service manager' : 'Repair first, then restart (do not restart now).')
           return 1
         }
         throw e
@@ -425,7 +420,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       const installed = res as InstallResult
       out(`✅ installed ${installed.pkg} (${installed.spec})`)
       outBuildsNote(installed, out)
-      out('Restart DSH Web to take effect: dshm restart --yes')
+      out('Restart DSH Web to take effect: market panel Restart, dshm_restart tool, or your service manager')
       return 0
     }
 
@@ -450,7 +445,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         if (e instanceof InstallGuardError) {
           err('[⛔ post-install guard block] ' + JSON.stringify(e.toWire()))
           err(e.message)
-          err(e.restartSafe ? 'DSH Web can be restarted: dshm restart --yes' : 'Repair first, then restart (do not restart now).')
+          err(e.restartSafe ? 'DSH Web can be restarted: market panel Restart, dshm_restart tool, or your service manager' : 'Repair first, then restart (do not restart now).')
           return 1
         }
         throw e
@@ -491,19 +486,20 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       const res = (await writeIntake.accept({ action: 'uninstall', cfg, pkg: target })) as import('./core/market-mutation.js').UninstallResult
       out(`✅ uninstalled ${res.pkg}${res.liveDisabled ? ' (running UI taken offline first)' : ''}`)
       if (res.leftovers.length) out(`ℹ️  Suspected leftover data (not deleted): ${res.leftovers.join(', ')}`)
-      out('Restart DSH Web to take effect: dshm restart --yes')
+      out('Restart DSH Web to take effect: market panel Restart, dshm_restart tool, or your service manager')
       return 0
     }
 
     case 'restart': {
       requireYes(flags, 'restart DSH Web')
-      const res = d.scheduleRestart(null, { channel: 'cli' })
-      // #51/ADR-0032（F1 修复）：惰性折叠外部通道 journal 先于读取——读取态携带 foldedAt（幂等证据）；fail-open（B6 不反噬）。
-      await foldLastRestartIntoJournal().catch(() => {})
-      const last = await readLastRestart().catch(() => null)
-      if (last) out(`⏮ ${describeLastRestart(last)}`)
-      out(`✅ Restart requested (via ${res.via}). Refresh the page once the service is back.`)
-      return 0
+      // ADR-0032 增补（2026-12-25）：CLI 进程不是 DSH 宿主——detached helper 等待的 pid 是 CLI 自己，
+      // replacement 由 dshArgv()（CLI 语境 path-fallback：args 空）+ argv.slice(2) 拼接恒为 `dsh restart`：
+      // dsh 无 restart 子命令，该词被当 profile 名（实录：Host A 2026-12-24 `profile "restart" does not
+      // exist` → exit 1 →「replacement exited early」假失败账，宿主从未被重启）。守卫：拒绝并指引宿主
+      // 通道，不再产假成功/假失败台账。
+      err('Refusing: dshm restart must be requested from inside the running DSH host -')
+      err('use the market panel Restart button, the dshm_restart agent tool, or your service manager (e.g. sudo systemctl restart <dsh-unit>).')
+      return 1
     }
 
     case 'doctor': {

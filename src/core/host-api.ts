@@ -853,8 +853,11 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           // 0.9.0：Desktop 不触发旧 helper（Electron 生命周期归官方；杀子进程=红线）。
           // ADR-0043 决策 9：restart 不进受理执行——能力表判定经 intake.assertAllowed 复用。
           ctx.intake.assertAllowed('restart')
+          // ADR-0032 增补：requestedAt（host 时钟）先于调度捕获——app-exit 终态在调度内同步落盘，
+          // 其 at ≥ requestedAt；客户端回传 since 做相关性过滤，旧账（at < since）按缺失呈现。
+          const requestedAt = Date.now()
           const result = d.scheduleRestart(servingPort(req), 'panel')
-          payload = { ...result }
+          payload = { ...result, requestedAt }
           break
         }
 
@@ -864,6 +867,14 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
           if (d.foldLastRestart) await d.foldLastRestart()
           else await foldLastRestartIntoJournal()
           const state = d.lastRestart ? await d.lastRestart() : await readLastRestart()
+          // ADR-0032 增补：since 相关性过滤（host 时钟 ms，两侧同钟零漂移）——at 早于 since 的记录是
+          // 「此前某次」旧账（2026-12-24 实录：CLI helper 失败账被面板回显成本次失败），按缺失呈现；
+          // 缺 at 的畸形记录无法证明新鲜，同判 stale。旧账折叠照常先行（台账不丢）。
+          const since = typeof body.since === 'number' && Number.isFinite(body.since) ? body.since : null
+          if (state !== null && since !== null && (typeof state.at !== 'number' || state.at < since)) {
+            payload = { available: false, stale: true }
+            break
+          }
           payload = state === null ? { available: false } : { available: true, state }
           break
         }

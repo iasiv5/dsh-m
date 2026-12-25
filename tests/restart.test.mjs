@@ -55,6 +55,7 @@ describe('scheduleRestart', () => {
   it('uses appExit for managed DSH 0.1.x hosts and does not spawn systemctl', () => {
     const timer = fakeTimer()
     const exitCodes = []
+    const written = []
     let spawned = false
     const result = scheduleRestart(null, {
       pid: 123,
@@ -65,9 +66,19 @@ describe('scheduleRestart', () => {
       restartPolicy: { restart: 'on-failure', successExitStatus: '', restartPreventExitStatus: '' },
       setTimeout: timer.setTimeout,
       spawn: () => { spawned = true; throw new Error('systemctl must not be used') },
+      writeTerminalStateSync: (state) => written.push(state),
     })
 
     assert.deepEqual(result, { pid: 123, helperPid: undefined, via: 'app-exit' })
+    // ADR-0032 增补：调度时同步写成功终态（先于 exit 75），杜绝旧通道失败账回显成本次结果
+    assert.equal(written.length, 1)
+    assert.equal(written[0].ok, true)
+    assert.equal(written[0].via, 'app-exit')
+    assert.equal(written[0].port, null)
+    assert.equal(written[0].requestChannel, 'external')
+    assert.equal(written[0].assumed, true)
+    assert.equal(written[0].elapsedMs, 0)
+    assert.equal(typeof written[0].at, 'number')
     assert.equal(timer.timers.length, 1)
     assert.equal(timer.timers[0].ms, 150)
     assert.equal(timer.timers[0].unrefCalled, true)
@@ -75,6 +86,44 @@ describe('scheduleRestart', () => {
     timer.timers[0].fn()
     assert.deepEqual(exitCodes, [MANAGED_RESTART_EXIT_CODE])
     assert.equal(spawned, false)
+  })
+
+  it('app-exit 终态携带调用通道与端口，at 不早于调度时刻（ADR-0032 增补）', () => {
+    const timer = fakeTimer()
+    const written = []
+    const before = Date.now()
+    scheduleRestart(3080, {
+      pid: 200,
+      uid: 0,
+      cgroup: '0::/system.slice/unit.service',
+      env: { INVOCATION_ID: 'boot-9' },
+      appExit: () => {},
+      restartPolicy: { restart: 'always', successExitStatus: '', restartPreventExitStatus: '' },
+      setTimeout: timer.setTimeout,
+      channel: 'host-tool',
+      writeTerminalStateSync: (state) => written.push(state),
+    })
+    assert.equal(written.length, 1)
+    assert.equal(written[0].requestChannel, 'host-tool')
+    assert.equal(written[0].port, 3080)
+    assert.ok(written[0].at >= before, 'at ≥ 调度时刻（host-api since 相关性过滤的前提）')
+  })
+
+  it('app-exit 终态写盘失败 fail-open：仍照常 exit 75（不反噬重启）', () => {
+    const timer = fakeTimer()
+    const exitCodes = []
+    scheduleRestart(null, {
+      pid: 201,
+      uid: 1039,
+      cgroup: '0::/system.slice/old-unit.service',
+      env: { INVOCATION_ID: 'boot-3' },
+      appExit: (code) => exitCodes.push(code),
+      restartPolicy: { restart: 'on-failure', successExitStatus: '', restartPreventExitStatus: '' },
+      setTimeout: timer.setTimeout,
+      writeTerminalStateSync: () => { throw new Error('disk gone') },
+    })
+    timer.timers[0].fn()
+    assert.deepEqual(exitCodes, [MANAGED_RESTART_EXIT_CODE])
   })
 
   it('uses transient fallback when Restart policy would not revive appExit', () => {

@@ -213,8 +213,10 @@ function RestartBanner({ note, onDone, desktop, onRestarted, onOutcome }) {
     setPhase("restarting");
     try {
       const ping0 = await api("ping");
+      let requestedAt; // ADR-0032 增补：host 时钟锚——last-restart 端点以此过滤旧账（at < since → stale）
       try {
-        await api("restart");
+        const started = await api("restart");
+        if (started && typeof started.requestedAt === "number") requestedAt = started.requestedAt;
       } catch (requestError) {
         // The host may have accepted restart and closed the socket before the
         // JSON response flushed. Continue with boot-id verification for that
@@ -237,10 +239,12 @@ function RestartBanner({ note, onDone, desktop, onRestarted, onOutcome }) {
         }
         if (nextRestartWait({ phase: "after-ping", bootChanged }) === "done") break;
       }
-      // #51（ADR-0032）：boot 变化后读重启终态（helper 可能仍在就绪等待，缺失则静默保持现状）
+      // #51（ADR-0032）：boot 变化后读重启终态（helper 可能仍在就绪等待，缺失则静默保持现状）；
+      // ADR-0032 增补：携带 restart 响应的 requestedAt 作 since——旧账（at < since）由宿主判 stale 按
+      // 缺失呈现（2026-12-24 实录：CLI helper 失败旧账被回显成本次「重启失败」；判定载律单点在宿主侧）。
       if (onOutcome) {
         try {
-          const last = await api("last-restart");
+          const last = await api("last-restart", requestedAt === undefined ? undefined : { since: requestedAt });
           if (last && last.available && last.state) onOutcome(last.state);
         } catch { /* 终态通知失败不阻塞重启完成 */ }
       }
