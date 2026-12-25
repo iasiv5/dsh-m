@@ -447,6 +447,18 @@
       "github": "iasiv5/dsh-pkill-guard",
       "icon": "https://cdn.jsdelivr.net/npm/dsh-pkill-guard@0/icon.svg",
       "audience": "internal"
+    },
+    {
+      "id": "loopforge-dsh",
+      "name": "LoopForge",
+      "description": "LoopForge 平台接入：侧栏专属文件夹会话由平台助手应答，运行、产物与待审批在旁侧面板跟进；需 LoopForge 云或自建实例。",
+      "descriptionEn": "LoopForge integration: sidebar-folder chats with runs, artifacts and approvals beside them; requires LoopForge.",
+      "category": "watchlist",
+      "tags": ["编程代理","工作流","审批","团队协作"],
+      "source": "npm",
+      "npm": "loopforge-dsh",
+      "github": "Tencent/LoopForge",
+      "homepage": "https://github.com/Tencent/LoopForge/tree/main/integrations/dsh-plugin#readme"
     }
   ]
 }
