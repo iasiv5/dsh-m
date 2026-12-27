@@ -6,7 +6,7 @@
  * 调用者 deadline/signal 不进入共享 loader——waiter 在调用层各自 race（本模块只接受
  * 每调用者的 signal 用于取消「自己的等待」，最后一个 waiter 离开才 abort 共享加载）。
  */
-import { mkdir, readFile, rm, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, rename, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 import { cacheRoot } from './env.js'
 import { decodeUtf8Fatal, fetchBytesLimited, describeFetchFailure } from './httpx.js'
@@ -182,6 +182,9 @@ const META_LATEST = 'meta.json'
 const metaPinName = (v: string) => `meta-pin-${v}.json`
 const bodyName = (v: string) => `catalog-${v}.json`
 
+/** 快照 body 文件名 → version（严格形态 catalog-<version>.json；捕获组再过 isExactVersion 双保险）。 */
+const CATALOG_BODY_NAME_RE = /^catalog-(.+)\.json$/
+
 /** 社区缓存目录（0.9.0 双 profile：web=旧路径，非 web 加 `<root>/<profile>` 段）。 */
 function awesomeDir(namespace: 'host' | 'cli', profile: string): string {
   return join(cacheRoot(profile), namespace, 'awesome')
@@ -290,6 +293,69 @@ async function readCache(
 async function writeMeta(dir: string, pin: string | null, meta: CommunityMeta): Promise<void> {
   await mkdir(dir, { recursive: true })
   await atomicWrite(join(dir, pin ? metaPinName(pin) : META_LATEST), JSON.stringify(meta, null, 2))
+}
+
+// ---------- 社区目录快照保留清扫 ----------
+// 上游目录每天发数版、每版约 20–25MB，catalog-<version>.json 此前只增不减（2026-12-09
+// 手工清到 75M，18 天后 2026-12-27 实测 734M）。旧版本 body 写完后永不再读（readCache
+// 只读 meta 指向的那一份），保留口径按 meta 指向收敛：
+// - 保留集合 = 目录内全部 meta 文件（meta.json 与 meta-pin-*.json，仅计「可解析且 version
+//   过 isExactVersion」者）指向的版本 ∪ 按 mtime 最新的 2 份兜底——并发进程刚写的新版本
+//   mtime 最新，必在保留集合内（meta 尚未写完的窗口竞态同样被兜底覆盖）。
+// - 只删文件名严格匹配 catalog-<version>.json（version 过 isExactVersion）且不在保留集合
+//   里的文件；meta、*.tmp-<pid>-<ts> 临时文件、认不出的文件一律不碰（同名目录形态候选的
+//   删除失败即放弃，盘面等同不碰）。
+// - 失败隔离：清扫任何一步（readdir/meta 解析/stat/删除）出错整体吞掉，绝不让调用方
+//   因此失败；删除时文件已不存在视为成功（rm force）。
+// 同步 await 而非 fire-and-forget（取舍三件套）：
+//   前提——清扫只做 readdir + 小 meta 读 + unlink 元数据操作（20–25MB 的数据释放不经调用
+//   路径），耗时相对整链网络拉取可忽略；
+//   失效判据——目录内候选文件数量级异常增长导致清扫耗时可观测（拉取返回被拖慢）时，
+//   改后台化并补测试等待钩子；
+//   影响面——仅新版本快照落盘后的 runChain 尾段；同版本短路的 checkedAt-only 刷新与
+//   readCache/SWR 读路径不触发。
+const RETAIN_NEWEST_BODIES = 2
+
+/**
+ * 快照保留清扫（只在新版本 body 落盘并写完 meta 后调用）。保留口径的保守边界：pin 机制
+ * 要求 meta 指向的任意历史版本长期可读，故所有 meta 指向一律保留；仓内无其它按文件名读
+ * 历史快照的消费端（scripts 语料工具只取版本最新一份，恒在保留集合内）。
+ */
+async function pruneSnapshotBodies(dir: string): Promise<void> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true })
+    const keep = new Set<string>()
+    const candidates: Array<{ name: string; version: string; mtimeMs: number }> = []
+    for (const ent of entries) {
+      const name = ent.name
+      if (name === META_LATEST || name.startsWith('meta-pin-')) {
+        try {
+          const raw = JSON.parse(await readFile(join(dir, name), 'utf8')) as { version?: unknown }
+          const v = raw?.version
+          if (typeof v === 'string' && isExactVersion(v)) keep.add(v)
+        } catch {
+          // 认不出的 meta：不产生保留项，文件本身不碰（坏 meta 的清理属 readCache 读路径职责）
+        }
+        continue
+      }
+      const m = CATALOG_BODY_NAME_RE.exec(name)
+      if (!m || !isExactVersion(m[1])) continue
+      try {
+        const st = await stat(join(dir, name))
+        candidates.push({ name, version: m[1], mtimeMs: st.mtimeMs })
+      } catch {
+        // stat 失败：进不了候选即不会被删（保守：删不动好过误删）
+      }
+    }
+    candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
+    for (const c of candidates.slice(0, RETAIN_NEWEST_BODIES)) keep.add(c.version)
+    for (const c of candidates) {
+      if (keep.has(c.version)) continue
+      await rm(join(dir, c.name), { force: true }).catch(() => undefined)
+    }
+  } catch {
+    // 整体 fail-open：readdir 失败、目录消失等一律不影响拉取返回
+  }
 }
 
 function withinTtl(cfg: CommunityConfig, meta: CommunityMeta): boolean {
@@ -455,6 +521,8 @@ async function runChain(
       await mkdir(dir, { recursive: true })
       await atomicWrite(join(dir, bodyName(version)), text)
       await writeMeta(dir, pin, { version, checkedAt: now, fetchedAt: now, route: label })
+      // 保留清扫：新快照落盘 + meta 写完后收敛旧版本（只此触发点；checkedAt-only 刷新不触发）
+      await pruneSnapshotBodies(dir)
       return {
         state: stateOf({
           status: 'ready',

@@ -124,7 +124,7 @@ describe('COMMUNITY_CATEGORY_LABELS 与 fixture 一致（0.7.0 Task 4 改名导�
 
 // ================= Task 3：获取链 / TTL / pin 隔离 / in-flight =================
 
-import { mkdtempSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
 import { fetchCommunityCatalog, _waitForCommunityBackgroundForTests, _communityBodyReadsForTests, _resetCommunityBodyMemoForTests } from '../lib/core/community.js'
@@ -623,8 +623,10 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
     st.version = '3.0.0'
     await readRound()                                                     // v3 → cap 满，淘汰 1.0.0
     assert.equal(_communityBodyReadsForTests(), 3)
-    // 手写 meta.json 指回 1.0.0（TTL 内）：memo 已淘汰 → 必须重新实读
     const awesome = join(cacheRoot, 'host', 'awesome')
+    // 快照保留清扫契约下 v1 body 已在换代时被清（窗口外）——用例自植该 body；本用例只测 memo 淘汰语义
+    writeFileSync(join(awesome, 'catalog-1.0.0.json'), catalogJson('1.0.0'))
+    // 手写 meta.json 指回 1.0.0（TTL 内）：memo 已淘汰 → 必须重新实读
     writeFileSync(join(awesome, 'meta.json'), JSON.stringify({
       version: '1.0.0', checkedAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), route: 'jsdelivr',
     }))
@@ -632,5 +634,92 @@ describe('L1 body memo（ADR-0016 决策 1：body 文件名 version-pin 不可�
     assert.equal(back.state.version, '1.0.0')
     assert.equal(_communityBodyReadsForTests(), 4, '最早版本被淘汰后重读实读一次')
     assert.notEqual(back.catalog, v1Catalog, '淘汰后重建 → 新 catalog 对象（非旧引用）')
+  })
+})
+
+// ---------- 社区目录快照保留清扫（新版本快照落盘后收敛旧 catalog-*.json） ----------
+
+describe('社区目录快照保留清扫', () => {
+  let cacheRoot
+  beforeEach(() => {
+    cacheRoot = mkdtempSync(join(tmpdir(), 'dshm-prune-'))
+    process.env.DSHM_CACHE_DIR = cacheRoot
+    _resetCommunityBodyMemoForTests()
+  })
+  afterEach(async () => {
+    delete process.env.DSHM_CACHE_DIR
+    rmSync(cacheRoot, { recursive: true, force: true })
+    while (task3Servers.length) await task3Servers.pop().close()
+  })
+
+  const awesome = () => join(cacheRoot, 'host', 'awesome')
+  /** force 换代拉取一次（版本由 st.version 控制；写新 body + meta + 触发清扫），间隔 sleep 垫开 mtime 便于窗口判定。 */
+  const advanceTo = async (routes) => {
+    const r = await fetchCommunityCatalog({}, { scope: SCOPE, routes, force: true })
+    await sleep2(10)
+    return r
+  }
+
+  it('连续换代 4 版：目录只剩 meta 指向版 ∪ mtime 最新 2 份（更早快照被清）', async () => {
+    const st = makeState()
+    const s = await startCatalog(st)
+    for (const v of ['1.0.0', '2.0.0', '3.0.0', '4.0.0']) {
+      st.version = v
+      await advanceTo(s.routes)
+    }
+    // 写完 4.0.0：保留 = meta{4.0.0} ∪ 窗口{3.0.0, 4.0.0} → 1.0.0/2.0.0 已清
+    assert.deepEqual(readdirSync(awesome()).sort(), ['catalog-3.0.0.json', 'catalog-4.0.0.json', 'meta.json'])
+  })
+
+  it('meta 指向必留：pin=1.0.0（mtime 最老）跨 3 次换代保留，窗口外的 2.0.0 被清', async () => {
+    const st = makeState()
+    const s = await startCatalog(st)
+    await fetchCommunityCatalog({ communityCatalogPin: '1.0.0' }, { scope: SCOPE, routes: s.routes })
+    await sleep2(10)
+    for (const v of ['2.0.0', '3.0.0', '4.0.0']) {
+      st.version = v
+      await advanceTo(s.routes)
+    }
+    // 保留 = meta{1.0.0(pin), 4.0.0(latest)} ∪ 窗口{3.0.0, 4.0.0}；2.0.0 双不在 → 清
+    assert.deepEqual(readdirSync(awesome()).sort(), [
+      'catalog-1.0.0.json', 'catalog-3.0.0.json', 'catalog-4.0.0.json', 'meta-pin-1.0.0.json', 'meta.json',
+    ])
+  })
+
+  it('清扫删除失败（同名目录候选 → EISDIR）被吞：拉取照常 ready、errors 不受污染', async () => {
+    const st = makeState()
+    const s = await startCatalog(st)
+    mkdirSync(join(awesome(), 'catalog-9.9.9.json'), { recursive: true })   // 候选形态但是目录：rm 必失败
+    for (const v of ['1.0.0', '2.0.0', '3.0.0']) {
+      st.version = v
+      const r = await advanceTo(s.routes)
+      assert.equal(r.state.status, 'ready')
+      assert.equal(r.state.version, v)
+      assert.deepEqual(r.state.errors, [], '清扫内部错误不得进入 errors')
+    }
+    // 9.9.9（mtime 最老）已出窗口：删除尝试失败被吞，目录形态原样存活；正常文件口径不变
+    assert.ok(statSync(join(awesome(), 'catalog-9.9.9.json')).isDirectory())
+    assert.deepEqual(readdirSync(awesome()).sort(), [
+      'catalog-2.0.0.json', 'catalog-3.0.0.json', 'catalog-9.9.9.json', 'meta.json',
+    ])
+  })
+
+  it('非快照文件不删：meta、pin meta、tmp 临时件、认不出的文件、非法 version 候选均保留', async () => {
+    const st = makeState()
+    const s = await startCatalog(st)
+    mkdirSync(awesome(), { recursive: true })
+    writeFileSync(join(awesome(), 'catalog-1.0.0.json'), catalogJson('1.0.0'))
+    writeFileSync(join(awesome(), 'meta-pin-1.0.0.json'), JSON.stringify({ version: '1.0.0', checkedAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), route: 'jsdelivr' }))
+    writeFileSync(join(awesome(), 'catalog-1.0.0.json.tmp-424242-1700000000000'), '{partial')
+    writeFileSync(join(awesome(), 'notes.txt'), 'not a snapshot')
+    writeFileSync(join(awesome(), 'catalog-not.semver.json'), '{junk')
+    st.version = '2.0.0'
+    const r = await advanceTo(s.routes)
+    assert.equal(r.state.status, 'ready')
+    assert.equal(r.state.version, '2.0.0')
+    assert.deepEqual(readdirSync(awesome()).sort(), [
+      'catalog-1.0.0.json', 'catalog-1.0.0.json.tmp-424242-1700000000000', 'catalog-2.0.0.json',
+      'catalog-not.semver.json', 'meta-pin-1.0.0.json', 'meta.json', 'notes.txt',
+    ])
   })
 })
