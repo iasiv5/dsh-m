@@ -202,6 +202,8 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
           }),
           badges: [
             it.outdated ? h("span", { className: "dshm-badge warn", key: "u" }, `⬆ ${vm.latestLabel}`.trim()) : null,
+            // issue #126 ③：blocked 可见——最新版与当前运行时不兼容（不显 ⬆、不入批量），标明目标版本与运行时
+            it.upgradeBlocked ? h("span", { className: "dshm-badge info", key: "b", title: lookup("badge.blocked.title", { target: it.upgradeBlocked.target, runtime: it.upgradeBlocked.runtime }) }, lookup("badge.blocked")) : null,
             it.community === true
               ? h("span", { className: "dshm-badge info", key: "r" }, lookup("badge.community"))
               : it.registryId
@@ -233,6 +235,7 @@ function InstalledTab({ notify, installed, updates, onMutation, ops }) {
                 [lookup("detail.pkg"), it.pkg],
                 [lookup("detail.spec"), it.spec],
                 [lookup("detail.latest"), vm.latestLabelDetail],
+                it.upgradeBlocked ? [lookup("detail.blocked"), lookup("badge.blocked.title", { target: it.upgradeBlocked.target, runtime: it.upgradeBlocked.runtime })] : null,
                 [lookup("detail.listed"), it.registryId || lookup("detail.listed.no")],
                 it.localUpgradeAllowed ? [lookup("detail.localOverwrite.title"), lookup("detail.localOverwrite.text")] : null,
                 [lookup("detail.path"), it.path],

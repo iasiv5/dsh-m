@@ -417,6 +417,8 @@ function MarketTab({ notify, markets, onMutation, ops, favorites, profileKind, o
         it.deprecated === true ? h("span", { className: "dshm-badge warn", key: "dep" }, lookup("badge.deprecated")) : null,
         it.audience === "internal" ? h("span", { className: "dshm-badge dshm-badge-internal", key: "internal" }, lookup("badge.internal")) : null,
         it.outdated ? h("span", { className: "dshm-badge warn", key: "u" }, lookup("badge.update")) : null,
+        // issue #126 ③：blocked 可见——最新版与当前运行时不兼容（outdated 已归 false，不再出「可升级」徽标）
+        it.upgradeBlocked ? h("span", { className: "dshm-badge info", key: "b", title: lookup("badge.blocked.title", { target: it.upgradeBlocked.target, runtime: it.upgradeBlocked.runtime }) }, lookup("badge.blocked")) : null,
         it.installed ? h("span", { className: "dshm-badge", key: "i" }, lookup("badge.installed")) : null,
         // 「社区收录」仅在跨区搜索结果中有区分度（与精选结果区分来源）；社区区浏览态是同义反复，且徽章拥挤挤压卡名
         searching && it.community === true ? h("span", { className: "dshm-badge info", key: "c" }, lookup("badge.community")) : null,

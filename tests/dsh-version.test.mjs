@@ -194,6 +194,79 @@ describe('dsh-version：readAppAsarVersion（issue #32 桌面 asar 通路）', (
     assert.equal(readAppAsarVersion(), null)
   })
 
+  // issue #126 ④：DSH Desktop 形态——根 package.json 是桌面壳 manifest（name 非
+  // @deepseek-ai/dsh* → 根读取 null），真实 runtime 包内嵌在 app.asar/dsh/package.json
+  //（报告人实测 version=0.4.0-alpha.1）。fixture 按真实 asar 布局手工构造。
+  function makeDesktopAsarBuffer({ shellName = 'dsh-desktop-shell', runtimeVersion = '0.4.0-alpha.1', includeRoot = true } = {}) {
+    const shellPkg = Buffer.from(JSON.stringify({ name: shellName, version: '1.2.3' }), 'utf8')
+    const dshPkg = Buffer.from(JSON.stringify({ name: '@deepseek-ai/dsh', version: runtimeVersion }), 'utf8')
+    const files = {}
+    let offset = 0
+    const chunks = []
+    if (includeRoot) {
+      files['package.json'] = { size: String(shellPkg.length), offset: String(offset) }
+      chunks.push(shellPkg)
+      offset += shellPkg.length
+    }
+    files['dsh'] = { files: { 'package.json': { size: String(dshPkg.length), offset: String(offset) } } }
+    chunks.push(dshPkg)
+    const headerStr = Buffer.from(JSON.stringify({ files }), 'utf8')
+    const headerSize = headerStr.length + 8
+    const buf = Buffer.alloc(16 + headerStr.length + offset + dshPkg.length)
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+    dv.setUint32(0, 4, true); dv.setUint32(4, headerSize, true)
+    dv.setUint32(8, headerSize - 4, true); dv.setUint32(12, headerStr.length, true)
+    headerStr.copy(buf, 16)
+    let at = 16 + headerStr.length
+    for (const c of chunks) { c.copy(buf, at); at += c.length }
+    return buf
+  }
+
+  it('issue #126 ④：根 package.json 是壳 manifest → dsh/ 嵌套兜底读出 0.4.0-alpha.1', () => {
+    const a = mkdtempSync(join(tmpdir(), 'dshm-asar-nested1-'))
+    const b = mkdtempSync(join(tmpdir(), 'dshm-asar-nested1b-'))
+    try {
+      writeAsar(a, 'app.asar', makeDesktopAsarBuffer())
+      assert.equal(readAppAsarVersion({ resourcesPath: a, execPath: makeNodeStub(b) }), '0.4.0-alpha.1')
+    } finally {
+      rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true })
+    }
+  })
+
+  it('根优先序锚：根 package.json 合法（@deepseek-ai/dsh*）时不看嵌套', () => {
+    const a = mkdtempSync(join(tmpdir(), 'dshm-asar-nested2-'))
+    const b = mkdtempSync(join(tmpdir(), 'dshm-asar-nested2b-'))
+    try {
+      writeAsar(a, 'app.asar', makeDesktopAsarBuffer({ shellName: '@deepseek-ai/dsh', runtimeVersion: '9.9.9' }))
+      assert.equal(readAppAsarVersion({ resourcesPath: a, execPath: makeNodeStub(b) }), '1.2.3')
+    } finally {
+      rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true })
+    }
+  })
+
+  it('嵌套 dsh/ 内 name 非法 → null（守卫不因嵌套放宽）', () => {
+    const a = mkdtempSync(join(tmpdir(), 'dshm-asar-nested3-'))
+    const b = mkdtempSync(join(tmpdir(), 'dshm-asar-nested3b-'))
+    try {
+      const shellPkg = Buffer.from(JSON.stringify({ name: 'shell', version: '1.0.0' }), 'utf8')
+      const badPkg = Buffer.from(JSON.stringify({ name: '@evil/pkg', version: '0.4.0-alpha.1' }), 'utf8')
+      const headerStr = Buffer.from(JSON.stringify({ files: {
+        'package.json': { size: String(shellPkg.length), offset: '0' },
+        dsh: { files: { 'package.json': { size: String(badPkg.length), offset: String(shellPkg.length) } } },
+      } }), 'utf8')
+      const headerSize = headerStr.length + 8
+      const buf = Buffer.alloc(16 + headerStr.length + shellPkg.length + badPkg.length)
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+      dv.setUint32(0, 4, true); dv.setUint32(4, headerSize, true)
+      dv.setUint32(8, headerSize - 4, true); dv.setUint32(12, headerStr.length, true)
+      headerStr.copy(buf, 16); shellPkg.copy(buf, 16 + headerStr.length); badPkg.copy(buf, 16 + headerStr.length + shellPkg.length)
+      writeAsar(a, 'app.asar', buf)
+      assert.equal(readAppAsarVersion({ resourcesPath: a, execPath: makeNodeStub(b) }), null)
+    } finally {
+      rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true })
+    }
+  })
+
   it('双候选并存钉顺序：A/B 同时有效 → 返回 resourcesPath 侧（Task 4 锚①红灯判据）', () => {
     const a = mkdtempSync(join(tmpdir(), 'dshm-asar-a6-'))
     const b = mkdtempSync(join(tmpdir(), 'dshm-asar-b6-'))

@@ -314,3 +314,34 @@ describe('批量收录只看 outdated（issue #116 底线锚：领先 tag 形态
     assert.equal(installedUpdateStats(items).outdatedCount, 0)
   })
 })
+
+// ---------- issue #126 ⑤：blocked 项不入批量升级（outdated 已被 core 归 false，显式锚） ----------
+describe('issue #126：blocked 项不入批量升级', () => {
+  it('blocked 项（outdated=false + upgradeBlocked）不进 targets，兼容可升级项照常入队', () => {
+    const items = [
+      { ...base, outdated: false, upgradeBlocked: { target: '0.9.90', runtime: '0.4.0-alpha.1', unmet: { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' } } },
+      { ...base, pkg: 'b', name: 'B', outdated: true, latestVersion: '2.0.0' },
+    ]
+    const { targets, unsupported } = batchUpgradeOrder(items)
+    assert.deepEqual(targets.map((t) => t.pkg), ['b'], '仅兼容的 outdated 项入队')
+    assert.deepEqual(unsupported, [], 'blocked 不是 unsupported 桶（它根本不是升级目标）')
+  })
+
+  it('applyInstalledUpdates 落位：blocked 结构随第二段 updates 写入 merged item（host-api 透传链）', () => {
+    const items = [{ ...base }]
+    const updates = [
+      { pkg: 'a', latestVersion: '0.9.90', latestTag: null, latestSha: null, outdated: false, upgradeBlocked: { target: '0.9.90', runtime: '0.4.0-alpha.1', unmet: { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' } }, latestError: null, latestErrorCode: null },
+    ]
+    const merged = applyInstalledUpdates(items, updates)
+    assert.equal(merged[0].outdated, false)
+    assert.deepEqual(merged[0].upgradeBlocked, { target: '0.9.90', runtime: '0.4.0-alpha.1', unmet: { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' } })
+  })
+
+  it('core 契约锚：blocked 判定归 false 的 outdated 不再点亮「全部更新」红点计数（installedUpdateStats 口径）', () => {
+    const items = [
+      { ...base, outdated: false, upgradeBlocked: { target: '0.9.90', runtime: '0.4.0-alpha.1', unmet: { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' } } },
+    ]
+    const stats = installedUpdateStats(items)
+    assert.equal(stats.outdatedCount, 0, 'blocked 不计红点')
+  })
+})

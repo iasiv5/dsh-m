@@ -636,7 +636,7 @@ describe('host-api：method 响应', () => {
     assert.equal(calls.listInstalled[1].force, true, 'force 透传 listInstalledWithMeta')
     assert.equal(res.body.updates.length, 2, 'latestError 项（outdated=false）也在 updates 内')
     for (const u of res.body.updates) {
-      assert.deepEqual(new Set(Object.keys(u)), new Set(['pkg', 'latestVersion', 'latestTag', 'latestSha', 'outdated', 'latestError', 'latestErrorCode']))
+      assert.deepEqual(new Set(Object.keys(u)), new Set(['pkg', 'latestVersion', 'latestTag', 'latestSha', 'outdated', 'upgradeBlocked', 'latestError', 'latestErrorCode']))
     }
     assert.equal(res.body.updates[0].latestVersion, '2.0.0')
     assert.equal(res.body.updates[1].latestError, '更新检查未完成：超时')

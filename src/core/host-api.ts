@@ -732,6 +732,9 @@ export function createApiDispatcher(ctx: HostApiContext): (req: IncomingMessage,
               latestTag: it.latestTag ?? null,
               latestSha: it.latestSha ?? null,
               outdated: it.outdated,
+              // issue #126 ③：blocked 结构随第二段透传（已装页「暂不可升级」徽标数据源；
+              // blocked 项 outdated 已归 false，缺此键会让徽标在第二段刷新后丢失）
+              upgradeBlocked: it.upgradeBlocked ?? null,
               latestError: it.latestError ?? null,
               latestErrorCode: it.latestErrorCode ?? null,
             })),

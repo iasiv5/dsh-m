@@ -102,6 +102,14 @@ function latestErrorCodeReason(code: string | null | undefined): string {
   }
 }
 
+/** issue #126 ③：blocked 项原因标记（目标版本 + 不满足要求 + 当前运行时）。 */
+function cliBlockedLabel(it: { upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> } | null }): string {
+  const b = it.upgradeBlocked
+  if (!b) return 'blocked → latest (incompatible with the current DSH runtime)'
+  const req = Object.entries(b.unmet).map(([k, v]) => `${k} ${v}`).join(', ')
+  return `blocked → v${b.target} (requires ${req}; incompatible with DSH ${b.runtime})`
+}
+
 function needFlag(flags: Record<string, string | boolean>, name: string): string {
   const v = flags[name]
   if (typeof v !== 'string' || !v.trim()) {
@@ -326,6 +334,7 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
         const marks = [
           (result.registryState.status === 'unavailable' ? 'unknown' : it.registryId ? 'market' : 'non-market'),
           it.outdated && it.latestVersion ? `upgradable → v${it.latestVersion}` : null,
+          it.upgradeBlocked ? cliBlockedLabel(it) : null,
         ].filter(Boolean).join(', ')
         out(`• ${it.name} (${it.pkg}) v${it.version || '?'} · ${sourceLabel(it.source)}${marks ? ` · ${marks}` : ''}`)
       }
@@ -346,9 +355,19 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       }
       if (result.community.status === 'stale') err('Note: the community catalog is a cached snapshot (the data shown is not the latest).')
       const outdated = result.items.filter((it) => it.outdated)
+      const blocked = result.items.filter((it) => it.upgradeBlocked)
       const incomplete = result.items.filter((it) => it.latestErrorCode)
-      // 禁止「未完成检查」冒充「全部最新」（Task 7 ⑨）
+      // 禁止「未完成检查」冒充「全部最新」（Task 7 ⑨）；blocked 项不冒充 upgradable 也不算 up to date（issue #126 ③）
       if (!outdated.length) {
+        if (blocked.length) {
+          out(`Blocked (${blocked.length}) — latest incompatible with the current DSH; waiting for a compatible upstream release:`)
+          for (const it of blocked) out(`  · ${it.name} (${it.pkg}): ${cliBlockedLabel(it)}`)
+          if (incomplete.length) {
+            out(`\n${incomplete.length} check(s) incomplete:`)
+            for (const it of incomplete) out(`  · ${it.name} (${it.pkg}) — ${latestErrorCodeReason(it.latestErrorCode)}`)
+          }
+          return 0
+        }
         if (incomplete.length) {
           out(`No upgradable items among ${result.items.length} plugins; ${incomplete.length} check(s) incomplete:`)
           for (const it of incomplete) out(`  · ${it.name} (${it.pkg}) — ${latestErrorCodeReason(it.latestErrorCode)}`)
@@ -359,6 +378,10 @@ async function runCliDispatch(argv: string[], deps: CliDeps, io: Required<CliIo>
       }
       for (const it of outdated) {
         out(`• ${it.name} (${it.pkg}): v${it.version} → ${it.latestVersion || 'latest'}${it.upgradePath === 'unsupported' ? ` · ${unsupportedCauseLabel(it.upgradePathReason)} — excluded from auto upgrade` : ''}`)
+      }
+      if (blocked.length) {
+        out(`\nBlocked (${blocked.length}) — latest incompatible with the current DSH; excluded from auto upgrade:`)
+        for (const it of blocked) out(`  · ${it.name} (${it.pkg}): ${cliBlockedLabel(it)}`)
       }
       if (incomplete.length) {
         out(`\n${incomplete.length} check(s) incomplete:`)

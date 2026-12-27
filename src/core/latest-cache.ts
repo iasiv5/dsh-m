@@ -21,6 +21,10 @@ export interface LatestValue {
   version?: string
   tag?: string
   sha?: string
+  /** 候选版 `engines.dsh` 原文（issue #126 读侧 blocked 判定原料；旧缓存条目缺失 → 判定 fail-open） */
+  enginesDsh?: string
+  /** 候选版 peerDependencies（同上；与 enginesDsh 一同来自 /latest 响应，零新增 wire） */
+  peers?: Record<string, string>
 }
 
 interface LatestCacheEntry {

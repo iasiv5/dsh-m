@@ -29,6 +29,8 @@ export function applyInstalledUpdates(items, updates) {
       latestTag: u.latestTag ?? undefined,
       latestSha: u.latestSha ?? undefined,
       outdated: u.outdated === true,
+      // issue #126 ③：blocked 结构随第二段落位（缺席 = undefined，「缺失不产生键」同款）
+      upgradeBlocked: u.upgradeBlocked ?? undefined,
       latestError: u.latestError ?? undefined,
       latestErrorCode: u.latestErrorCode ?? undefined,
     }

@@ -66,6 +66,8 @@ const defaultFetchCuratedStats: (input: LoadCuratedStatsInput) => Promise<LoadCu
 const CURATED_DIRECT_RACE_MS = 2_500
 import { fetchPublishedAt } from './published-at.js'
 import { ensureLatestCacheSwept, invalidateLatestCache, latestCacheKey, latestItemId, peekLatestCache, readLatestCache, readLatestCacheStamped, writeLatestCache, type LatestValue } from './latest-cache.js'
+import { evaluateDshCompat } from './compat-check.js'
+import { resolveDshVersion as defaultDshVersion } from './dsh-version.js'
 import {
   githubLatestTag as defaultGithubLatestTag,
   npmLatest as defaultNpmLatest,
@@ -92,10 +94,17 @@ export interface MarketItem extends Omit<RegistryEntry, 'category'> {
   latestVersion?: string
   latestTag?: string
   latestSha?: string
+  /** 候选版 engines.dsh（issue #126：/latest 顺手保留的判定原料；探测/缓存命中时产生） */
+  enginesDsh?: string
+  /** 候选版 peerDependencies（同上；undefined = 元数据未知 → 判定 fail-open） */
+  peers?: Record<string, string>
   installed: boolean
   installedPkg?: string
   installedVersion?: string
   outdated: boolean
+  /** 升级受阻（issue #126 ①）：latest 候选与当前运行时不兼容 → outdated 归 false、
+   *  不进「全部更新」/批量；判定每次探测/刷新重算，上游发兼容版自动恢复可升级。 */
+  upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> }
   /** 查询最新版本失败的说明（不阻塞列表） */
   latestError?: string
   latestErrorCode?: LatestErrorCode
@@ -175,6 +184,8 @@ export interface MarketDeps {
   listInstalledPlugins: typeof defaultListInstalledPlugins
   npmLatest: typeof defaultNpmLatest
   githubLatestTag: typeof defaultGithubLatestTag
+  /** 运行时版本解析注入（issue #126 读侧 blocked 判定；缺省 = resolveDshVersion 进程内缓存） */
+  dshVersion?: () => Promise<string | null>
   /** 社区清单加载（M1 Task 5；测试注入） */
   fetchCommunityCatalog: typeof defaultFetchCommunityCatalog
   /** 缺口直查注入（ADR-0036；缺省真实兜底仅生产工厂，测试夹具显式惰性桩——R4⑩） */
@@ -244,12 +255,18 @@ export interface InstalledItem extends InstalledPlugin {
   registryId?: string
   latestTag?: string
   latestSha?: string
+  /** 候选版 engines.dsh（issue #126：探测/缓存命中时产生；语义同 MarketItem） */
+  enginesDsh?: string
+  /** 候选版 peerDependencies（同上） */
+  peers?: Record<string, string>
   registryGithub?: string | null
   registryIcon?: string | null
   /** 收录名（ADR-0029）：matchInstalled 命中时写 entry.name，空串归 null；未命中/早退臂缺席 */
   registryName?: string | null
   latestVersion?: string
   outdated: boolean
+  /** 升级受阻（issue #126 ①）：latest 候选与当前运行时不兼容（语义同 MarketItem） */
+  upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> }
   latestError?: string
   /** 结构化 code（Task 7 ⑨）：非空 = 该条检查未完成（三端按 code 呈现，不冒充「全部最新」） */
   latestErrorCode?: LatestErrorCode
@@ -383,7 +400,7 @@ interface ProbeOutcome {
 
 function probeTask(item: MarketItem, deps: MarketDeps, timeoutMs: number, signal?: AbortSignal): Promise<LatestValue> {
   if (item.source === 'npm' && item.npm) {
-    return deps.npmLatest(item.npm, timeoutMs, signal).then((r) => ({ version: r.version }))
+    return deps.npmLatest(item.npm, timeoutMs, signal).then((r) => ({ version: r.version, enginesDsh: r.enginesDsh, peers: r.peers }))
   }
   return deps.githubLatestTag(item.github!, timeoutMs, signal).then((r) => ({ tag: r.tag, sha: r.sha }))
 }
@@ -421,12 +438,17 @@ interface ProbeTarget {
   latestVersion?: string
   latestTag?: string
   latestSha?: string
+  enginesDsh?: string
+  peers?: Record<string, string>
 }
 
 function applyProbe(item: ProbeTarget, value: LatestValue): void {
   if (value.version !== undefined) item.latestVersion = value.version
   if (value.tag !== undefined) item.latestTag = value.tag
   if (value.sha !== undefined) item.latestSha = value.sha
+  // issue #126：判定原料随探测/缓存命中透传（undefined 不产生键 = 元数据未知 → fail-open）
+  if (value.enginesDsh !== undefined) item.enginesDsh = value.enginesDsh
+  if (value.peers !== undefined) item.peers = value.peers
 }
 
 /** probe 错误 → 结构化 code（Task 7 ⑨）：预算/限流/超时/其他网络错误各自归类，不得一律归因预算。 */
@@ -435,6 +457,36 @@ function classifyLatestError(err: unknown): LatestErrorCode {
   if (err instanceof HttpError && err.status === 403) return 'rate-limited'
   if (err instanceof Error && /限额已用尽/.test(err.message)) return 'rate-limited'
   return 'network-error'
+}
+
+/**
+ * 升级受阻判定（issue #126 ①，官方口径）：outdated 候选若与当前运行时不兼容
+ * （engines.dsh else @deepseek-ai/dsh* peers，evaluateDshCompat 单一产地）→
+ * 写 upgradeBlocked 并把 outdated 归 false（不进「全部更新」/批量、不出升级按钮）。
+ * fail-open 边界（不拦不标）：候选/已装版本缺席、运行时未知（null）、enginesDsh 与
+ * peers 均缺席（旧缓存/非 npm 元数据 = 元数据未知）、元数据 malformed（evaluateDshCompat
+ * 抛错——写路径由官方校验兜底）。判定每次探测/刷新重算，无持久屏蔽（期望 2）。
+ */
+function applyBlockedVerdict(
+  item: { outdated: boolean; upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> }; latestVersion?: string; enginesDsh?: string; peers?: Record<string, string> },
+  installedVersion: string | undefined,
+  runtimeVersion: string | null,
+): void {
+  if (!item.outdated) return
+  if (item.latestVersion === undefined || installedVersion === undefined) return
+  if (runtimeVersion === null || runtimeVersion === '') return
+  if (item.enginesDsh === undefined && item.peers === undefined) return
+  let unmet: Record<string, string>
+  try {
+    // item 上的 enginesDsh 是提取后的 dsh 值（字符串）——重组回官方 manifest 的 engines 形态
+    const engines = typeof item.enginesDsh === 'string' ? { dsh: item.enginesDsh } : undefined
+    unmet = evaluateDshCompat({ engines, peers: item.peers }, runtimeVersion)
+  } catch {
+    return
+  }
+  if (Object.keys(unmet).length === 0) return
+  item.upgradeBlocked = { target: item.latestVersion, runtime: runtimeVersion, unmet }
+  item.outdated = false
 }
 
 /** 旁路数值/日期读取（RegistryEntry 无这些键 → null/''；0.7.0 Task 2 排序用）。 */
@@ -820,6 +872,9 @@ export async function listMarket(
     // first-wins：与旧 installedItems.find 逐点一致（正常枚举无重复 pkg，理论边界防御）
     const instByPkg = new Map<string, typeof installedItems[number]>()
     for (const inst of installedItems) if (!instByPkg.has(inst.pkg)) instByPkg.set(inst.pkg, inst)
+    // issue #126：运行时版本惰性解析——页内存在 outdated npm 候选才解析一次（进程内缓存，
+    // 零 wire；页内无候选零开销，既有测试夹具不触发解析）
+    let runtimeVersion: string | null | undefined
     for (const item of items) {
       const inst = item.installedPkg !== undefined ? instByPkg.get(item.installedPkg) : undefined
       if (!inst) continue
@@ -832,6 +887,11 @@ export async function listMarket(
         version: inst.version,
         spec: inst.spec,
       })
+      // issue #126 ①：候选与运行时不兼容 → blocked（outdated 归 false），不进「全部更新」
+      if (item.outdated) {
+        if (runtimeVersion === undefined) runtimeVersion = await (d.dshVersion ?? defaultDshVersion)()
+        applyBlockedVerdict(item, inst.version, runtimeVersion ?? null)
+      }
     }
   }
 
@@ -1156,10 +1216,10 @@ async function probeLatest(
           let value: LatestValue | null = null
           if (!entry && (item.source === 'npm' || allowLocal)) {
             const latest = await d.npmLatest(item.pkg, Math.min(rt.timeoutMs, budget), rt.signal)
-            value = { version: latest.version }
+            value = { version: latest.version, enginesDsh: latest.enginesDsh, peers: latest.peers }
           } else if (entry?.source === 'npm' && entry.npm) {
             const latest = await d.npmLatest(entry.npm, Math.min(rt.timeoutMs, budget), rt.signal)
-            value = { version: latest.version }
+            value = { version: latest.version, enginesDsh: latest.enginesDsh, peers: latest.peers }
           } else if (item.source === 'github') {
             const m = /^github:([^#]+)/.exec(item.spec)
             if (m) {
@@ -1190,6 +1250,12 @@ async function probeLatest(
       version: item.version,
       spec: item.spec,
     })
+    // issue #126 ①：候选与运行时不兼容 → blocked（outdated 归 false）；resolveDshVersion
+    // 进程内缓存使并发回调共享同一解析，仅在存在 outdated 候选时触发
+    if (item.outdated) {
+      const runtime = await (d.dshVersion ?? defaultDshVersion)()
+      applyBlockedVerdict(item, item.version, runtime ?? null)
+    }
   })
 }
 

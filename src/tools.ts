@@ -232,7 +232,7 @@ export function registerTools(
   registerGated(ctx, defineTool({
     name: 'dshm_list',
     description:
-      'List installed DSH plugins (current profile) with market membership (market / non-market / unknown) and update status: upgradable (with the target version), up to date (checked and up to date), not checked (NOT checked; this is not the same as up to date), check incomplete (a check was attempted and failed). Use for any question about installed plugins, plugin status, or available updates. Read-only; changes nothing. To upgrade, pass the pkg from this result to dshm_upgrade. Pass refresh:true only when the user asks to re-check (bypasses the TTL cache).',
+      'List installed DSH plugins (current profile) with market membership (market / non-market / unknown) and update status: upgradable (with the target version), blocked (latest is incompatible with the current DSH runtime — with target version and the unmet engines/peer requirement; not upgradable and excluded from auto upgrade until upstream ships a compatible one), up to date (checked and up to date), not checked (NOT checked; this is not the same as up to date), check incomplete (a check was attempted and failed). Use for any question about installed plugins, plugin status, or available updates. Read-only; changes nothing. To upgrade, pass the pkg from this result to dshm_upgrade. Pass refresh:true only when the user asks to re-check (bypasses the TTL cache).',
     parameters: {
       refresh: { type: 'boolean', description: 'Bypass the TTL cache and re-probe all installed plugins (npm / GitHub). If a re-probe fails, old values are kept and honestly marked check incomplete; GitHub sources consume passive budget (25/req, 50/h rolling). Use when the user asks to re-check.' },
     },
@@ -271,6 +271,7 @@ export function registerTools(
           latestVersion: it.latestVersion ?? null,
           latestTag: it.latestTag ?? null,
           outdated: it.outdated,
+          upgradeBlocked: it.upgradeBlocked ?? null,
           update: status.update,
           uncheckedReason: status.uncheckedReason,
           latestError: it.latestError ?? null,
@@ -292,7 +293,7 @@ export function registerTools(
   registerGated(ctx, defineTool({
     name: 'dshm_install',
     description:
-      'Install a plugin from the dsh-m registry into the current web profile after the user names one (install dsh-skins / install web-search). Pass the id from dshm_search results. npm sources pin the latest exact version; github sources pin the commit SHA. A peer compat precheck runs before install (@deepseek-ai/dsh(-*) only; github sources skip it): on incompatibility a structured result is returned — explain the risk to the user, then retry with force: true after user confirmation (force equals forceIncompatible). Do not print CLI commands. After success, tell the user it needs a restart of dsh web, and offer dshm_restart. A needsBuildApproval result is an abort, not success: after the user confirms, retry dshm_install with approvedBuilds echoing the returned pendingBuilds verbatim; never claim the install succeeded.',
+      'Install a plugin from the dsh-m registry into the current web profile after the user names one (install dsh-skins / install web-search). Pass the id from dshm_search results. npm sources pin the latest exact version; github sources pin the commit SHA. A compat precheck runs before install (engines.dsh plus @deepseek-ai/dsh(-*) peers, same criteria as the official installer; github sources skip it): on incompatibility a structured result is returned — explain the risk to the user, then retry with force: true after user confirmation (force equals forceIncompatible). Do not print CLI commands. After success, tell the user it needs a restart of dsh web, and offer dshm_restart. A needsBuildApproval result is an abort, not success: after the user confirms, retry dshm_install with approvedBuilds echoing the returned pendingBuilds verbatim; never claim the install succeeded.',
     parameters: {
       id: { type: 'string', required: true, description: 'Registry id from dshm_search, e.g. dsh-skins' },
       version: { type: 'string', description: 'Optional exact semver (npm source). Default latest.' },
@@ -525,7 +526,8 @@ interface ListOut {
     latestVersion?: string | null
     latestTag?: string | null
     outdated?: boolean
-    update?: 'upgradable' | 'latest' | 'unchecked' | 'incomplete'
+    upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> } | null
+    update?: 'upgradable' | 'blocked' | 'latest' | 'unchecked' | 'incomplete'
     uncheckedReason?: 'registry-unavailable' | 'local-install' | 'not-probed' | null
     latestError?: string | null
     latestErrorCode?: string | null
@@ -613,6 +615,7 @@ type ListItemIn = {
   source?: string
   registryId?: string | null
   outdated?: boolean
+  upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> } | null
   latestVersion?: string | null
   latestTag?: string | null
   latestSha?: string | null
@@ -623,7 +626,7 @@ type ListItemIn = {
 }
 type ListStatus = {
   market: 'market' | 'non-market' | 'unknown'
-  update: 'upgradable' | 'latest' | 'unchecked' | 'incomplete'
+  update: 'upgradable' | 'blocked' | 'latest' | 'unchecked' | 'incomplete'
   uncheckedReason: 'registry-unavailable' | 'local-install' | 'not-probed' | null
 }
 
@@ -631,6 +634,8 @@ function listStatusOf(it: ListItemIn, unavailable: boolean): ListStatus {
   if (unavailable) return { market: 'unknown', update: 'unchecked', uncheckedReason: 'registry-unavailable' }
   const market = it.registryId ? 'market' : 'non-market'
   if (it.latestErrorCode) return { market, update: 'incomplete', uncheckedReason: null }
+  // issue #126 ①：latest 与运行时不兼容 → blocked（不冒充 upgradable，也不算 up to date）
+  if (it.upgradeBlocked) return { market, update: 'blocked', uncheckedReason: null }
   if (it.outdated === true) return { market, update: 'upgradable', uncheckedReason: null }
   if (it.latestVersion !== undefined || it.latestTag !== undefined || it.latestSha !== undefined) {
     return { market, update: 'latest', uncheckedReason: null }
@@ -641,10 +646,19 @@ function listStatusOf(it: ListItemIn, unavailable: boolean): ListStatus {
   return { market, update: 'unchecked', uncheckedReason: 'not-probed' }
 }
 
+/** issue #126 ③：blocked 项原因摘要（目标版本 + 不满足的要求 + 当前运行时）。 */
+function blockedReasonOf(it: { upgradeBlocked?: { target: string; runtime: string; unmet: Record<string, string> } | null }): string {
+  const b = it.upgradeBlocked
+  if (!b) return 'incompatible with the current DSH runtime'
+  const req = Object.entries(b.unmet).map(([k, v]) => `${k} ${v}`).join(', ')
+  return `v${b.target} requires ${req} — incompatible with DSH ${b.runtime}`
+}
+
 function listTitleOf(items: Array<{ update?: string }>): string {
   const n = (u: string) => items.filter((it) => it.update === u).length
   const extras = [
     n('upgradable') ? `upgradable ${n('upgradable')}` : null,
+    n('blocked') ? `blocked ${n('blocked')}` : null,
     n('unchecked') ? `not checked ${n('unchecked')}` : null,
     n('incomplete') ? `incomplete ${n('incomplete')}` : null,
   ].filter((x): x is string => x !== null)
@@ -679,13 +693,14 @@ function formatProbeHHMM(ms: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-/** 文字契约（ADR-0039 / spec §4）：计数头 → 更新摘要（或收录清单不可用声明）→ 可升级 → 未检查 → 检查未完成 → 清单 → 指引。 */
+/** 文字契约（ADR-0039 / spec §4）：计数头 → 更新摘要（或收录清单不可用声明）→ 可升级 → 受阻 → 未检查 → 检查未完成 → 清单 → 指引。 */
 function renderList(out: ListOut): string {
   const items = out.items ?? []
   if (!items.length) return 'No dsh plugins installed in the web profile yet. One short sentence to the user is enough.'
   const unavailable = out.registry?.status === 'unavailable'
   const of = (u: string) => items.filter((it) => it.update === u)
   const upgradable = of('upgradable')
+  const blocked = of('blocked')
   const latest = of('latest')
   const unchecked = of('unchecked')
   const incomplete = of('incomplete')
@@ -698,10 +713,10 @@ function renderList(out: ListOut): string {
   ]
   if (unavailable) {
     head.push('Registry unavailable: market membership unknown, updates not checked; cannot tell whether updates exist.')
-  } else if (!upgradable.length && !unchecked.length && !incomplete.length) {
+  } else if (!upgradable.length && !blocked.length && !unchecked.length && !incomplete.length) {
     head.push(`All ${items.length} plugins checked${parenSeg}; all are up to date.`)
   } else {
-    head.push(`Updates: upgradable ${upgradable.length} · up to date ${latest.length} · not checked ${unchecked.length} · check incomplete ${incomplete.length}${stampSeg}`)
+    head.push(`Updates: upgradable ${upgradable.length} · blocked ${blocked.length} · up to date ${latest.length} · not checked ${unchecked.length} · check incomplete ${incomplete.length}${stampSeg}`)
   }
   const sections: string[] = []
   if (upgradable.length) {
@@ -711,6 +726,10 @@ function renderList(out: ListOut): string {
       const cause = it.upgradePath === 'unsupported' ? ` · ${unsupportedCauseLabel(it.upgradePathReason)} — excluded from auto upgrade` : ''
       sections.push(`· ${it.name} (${it.pkg}) v${it.version || '?'} → ${targetOf(it)}${disabled}${cause}`)
     }
+  }
+  if (blocked.length) {
+    sections.push(`Blocked (${blocked.length}) — the latest version is incompatible with the current DSH runtime; excluded from auto upgrade until upstream ships a compatible one:`)
+    for (const it of blocked) sections.push(`· ${it.name} (${it.pkg}) v${it.version || '?'} — ${blockedReasonOf(it)}`)
   }
   if (!unavailable && unchecked.length) {
     sections.push(`Not checked (${unchecked.length}) — not the same as up to date:`)
@@ -723,6 +742,7 @@ function renderList(out: ListOut): string {
   const rows = items.map((it, i) => {
     const marketLabel = it.market === 'market' ? 'market' : it.market === 'non-market' ? 'non-market' : 'unknown'
     const updateLabel = it.update === 'upgradable' ? `upgradable → ${targetOf(it)}`
+      : it.update === 'blocked' ? `blocked (${blockedReasonOf(it)})`
       : it.update === 'latest' ? 'up to date'
       : it.update === 'incomplete' ? 'check incomplete'
       : 'not checked'
@@ -730,7 +750,7 @@ function renderList(out: ListOut): string {
       .filter((x): x is string => Boolean(x))
     return `${i + 1}. ${it.name} (${it.pkg}) v${it.version || '?'} · ${it.source} · ${marketLabel} · ${updateLabel}${tail.map((t) => ` · ${t}`).join('')}`
   })
-  const guidance = 'For the user: summarize status questions in at most 3 lines (upgradable names and versions; counts and reasons for not-checked and check-incomplete; the rest are up to date); do not repeat the list item by item. Before upgrade or uninstall, confirm with the user first, then call dshm_upgrade / dshm_uninstall (pkg).'
+  const guidance = 'For the user: summarize status questions in at most 3 lines (upgradable names and versions; blocked items with reasons; counts and reasons for not-checked and check-incomplete; the rest are up to date); do not repeat the list item by item. Before upgrade or uninstall, confirm with the user first, then call dshm_upgrade / dshm_uninstall (pkg).'
   return [...head, ...sections, 'List (internal numbering; do not repeat to the user):', ...rows, guidance].join('\n')
 }
 
