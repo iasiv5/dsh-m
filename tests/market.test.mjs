@@ -120,6 +120,9 @@ function fakeDeps(overrides = {}) {
     }),
     // ADR-0036 缺口直查缺省惰性桩（评审 R4⑩：测试夹具禁走真实网络；⑨/⑧ 用自有桩覆盖）
     fetchCuratedStats: async () => ({ stats: {}, errors: [] }),
+    // issue #126：blocked 判定的运行时解析默认桩（null = fail-open，与旧判定行为一致）；
+    // blocked 用例自有桩覆盖。缺省不桩会触发真实 resolveDshVersion（宿主 PATH 依赖 + spawn）
+    dshVersion: async () => null,
   }
   return { deps: { ...deps, ...overrides }, calls, maxInFlight: () => maxInFlight }
 }
@@ -2276,5 +2279,141 @@ describe('GitHub 本地已领先最新 tag（issue #116 消解，probeLatest 与
     assert.ok(item, '收录条目在场')
     assert.equal(item.installed, true)
     assert.equal(item.outdated, false, '市场查询路径经同一判定原子消解')
+  })
+})
+
+// ---------- issue #126 ①：读侧 blocked 判定（官方 engines-else-peers 口径，每次探测重算） ----------
+// 案例元数据 = npm 真实响应核对（2026-12-27 npm view）：dsh-brief-sidebar@0.9.90 engines.dsh
+// ">=0.1.0-rc.2 <0.4.0-0"（engines-only）；dsh-connect-trae@4.20.2 无 engines.dsh、8 个
+// @deepseek-ai/dsh-* peers ">=0.1.7-rc.1 <0.4.0-0"（peers-only）。
+describe('issue #126：读侧 blocked 判定', () => {
+  const BRIEF_LATEST = { version: '0.9.90', integrity: 'sha512-x', tarball: 'https://example.com/brief.tgz', enginesDsh: '>=0.1.0-rc.2 <0.4.0-0' }
+  const TRAE_LATEST = {
+    version: '4.20.2', integrity: 'sha512-x', tarball: 'https://example.com/trae.tgz',
+    peers: {
+      '@deepseek-ai/dsh-llm': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-settings': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-llm-pi-ai': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-attachment': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-home-paths': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-atomic-write': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-host-webserver': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.1.7-rc.1 <0.4.0-0',
+    },
+  }
+  const mkInstalledPage = (items) => ({ items, others: 0, complete: true, profileDir: '/tmp/profile' })
+  const mkItem = (over = {}) => ({ pkg: 'x', name: 'X', version: '1.0.0', description: '', homepage: '', spec: '^1.0.0', source: 'npm', dsh: true, path: '/tmp/x', ...over })
+
+  it('已装页 probeLatest：engines-only 案例（dsh-brief-sidebar）→ outdated=false + upgradeBlocked 结构', async () => {
+    const { deps } = fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([
+        mkItem({ pkg: 'dsh-brief-sidebar', version: '0.9.89' }),
+      ]),
+      loadRegistry: async () => readyLoaded(makeThousand().map((p, i) => (i === 0 ? { ...p, npm: 'dsh-brief-sidebar' } : p)), { configuredAddress: 'brief-126' }),
+      npmLatest: async () => ({ ...BRIEF_LATEST }),
+      dshVersion: async () => '0.4.0-alpha.1',
+    })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    const it = res.items.find((i) => i.pkg === 'dsh-brief-sidebar')
+    assert.ok(it, '已装项在场')
+    assert.equal(it.latestVersion, '0.9.90')
+    assert.equal(it.outdated, false, 'blocked 项不再标 outdated（不进批量/不出红点）')
+    assert.deepEqual(it.upgradeBlocked, {
+      target: '0.9.90',
+      runtime: '0.4.0-alpha.1',
+      unmet: { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' },
+    })
+  })
+
+  it('已装页 probeLatest：peers-only 案例（dsh-connect-trae）→ unmet 为 8 个 dsh peers', async () => {
+    const { deps } = fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([
+        mkItem({ pkg: 'dsh-connect-trae', version: '4.20.1' }),
+      ]),
+      loadRegistry: async () => readyLoaded(makeThousand().map((p, i) => (i === 0 ? { ...p, npm: 'dsh-connect-trae' } : p)), { configuredAddress: 'trae-126' }),
+      npmLatest: async () => ({ ...TRAE_LATEST }),
+      dshVersion: async () => '0.4.0-alpha.1',
+    })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    const it = res.items.find((i) => i.pkg === 'dsh-connect-trae')
+    assert.ok(it)
+    assert.equal(it.outdated, false)
+    assert.equal(Object.keys(it.upgradeBlocked.unmet).length, 8)
+    assert.equal(it.upgradeBlocked.unmet['@deepseek-ai/dsh-llm'], '>=0.1.7-rc.1 <0.4.0-0')
+    assert.equal(it.upgradeBlocked.runtime, '0.4.0-alpha.1')
+  })
+
+  it('上游放宽范围 → 自动恢复可升级（无持久屏蔽：判定按探测重算）', async () => {
+    const makeDeps = (enginesDsh, addr) => fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([mkItem({ pkg: 'dsh-brief-sidebar', version: '0.9.89' })]),
+      loadRegistry: async () => readyLoaded(makeThousand().map((p, i) => (i === 0 ? { ...p, npm: 'dsh-brief-sidebar' } : p)), { configuredAddress: addr }),
+      npmLatest: async () => ({ ...BRIEF_LATEST, enginesDsh }),
+      dshVersion: async () => '0.4.0-alpha.1',
+    })
+    const blockedRes = await listInstalledWithMeta(cfg, { scope: SCOPE }, makeDeps('>=0.1.0-rc.2 <0.4.0-0', 'brief-relax-a').deps)
+    const blocked = blockedRes.items.find((i) => i.pkg === 'dsh-brief-sidebar')
+    assert.equal(blocked.outdated, false)
+    assert.ok(blocked.upgradeBlocked)
+    // 不同 registry 身份（隔离 latest cache）= 上游重探后的新元数据；判定无持久屏蔽
+    const relaxedRes = await listInstalledWithMeta(cfg, { scope: SCOPE }, makeDeps('>=0.1.0-rc.2 <0.5.0-0', 'brief-relax-b').deps)
+    const relaxed = relaxedRes.items.find((i) => i.pkg === 'dsh-brief-sidebar')
+    assert.equal(relaxed.outdated, true, '范围放宽 → 恢复可升级')
+    assert.equal(relaxed.upgradeBlocked, undefined)
+  })
+
+  it('fail-open：latest 元数据缺 engines/peers（旧缓存形态）→ 不 blocked、维持可升级', async () => {
+    const { deps } = fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([mkItem({ pkg: 'pkg-plain' })]),
+      loadRegistry: async () => readyLoaded(makeThousand().map((p, i) => (i === 0 ? { ...p, npm: 'pkg-plain' } : p)), { configuredAddress: 'plain-126' }),
+      npmLatest: async () => ({ version: '2.0.0', integrity: 'sha512-x' }),
+      dshVersion: async () => '0.4.0-alpha.1',
+    })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    const it = res.items.find((i) => i.pkg === 'pkg-plain')
+    assert.equal(it.outdated, true)
+    assert.equal(it.upgradeBlocked, undefined)
+  })
+
+  it('fail-open：运行时版本未知（null，Desktop 解析失败形态）→ 不 blocked', async () => {
+    const { deps } = fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([mkItem({ pkg: 'dsh-brief-sidebar', version: '0.9.89' })]),
+      loadRegistry: async () => readyLoaded(makeThousand().map((p, i) => (i === 0 ? { ...p, npm: 'dsh-brief-sidebar' } : p)), { configuredAddress: 'brief-nullrt' }),
+      npmLatest: async () => ({ ...BRIEF_LATEST }),
+      dshVersion: async () => null,
+    })
+    const res = await listInstalledWithMeta(cfg, { scope: SCOPE }, deps)
+    const it = res.items.find((i) => i.pkg === 'dsh-brief-sidebar')
+    assert.equal(it.outdated, true, '运行时未知 → 维持 outdated（不拦不标）')
+    assert.equal(it.upgradeBlocked, undefined)
+  })
+
+  it('已装页 blocked 判定对缓存命中路径同样生效（TTL 内二次读取仍 blocked）', async () => {
+    const makeDeps = () => fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([mkItem({ pkg: 'dsh-brief-sidebar', version: '0.9.89' })]),
+      loadRegistry: async () => readyLoaded(makeThousand().map((p, i) => (i === 0 ? { ...p, npm: 'dsh-brief-sidebar' } : p)), { configuredAddress: 'brief-cache' }),
+      npmLatest: async () => ({ ...BRIEF_LATEST }),
+      dshVersion: async () => '0.4.0-rc.1',
+    })
+    const first = await listInstalledWithMeta(cfg, { scope: SCOPE }, makeDeps().deps)
+    assert.equal(first.items.find((i) => i.pkg === 'dsh-brief-sidebar').upgradeBlocked.target, '0.9.90')
+    // 二次读取走 TTL 缓存（ LatestValue 含 enginesDsh）→ 判定重算结果不变
+    const second = await listInstalledWithMeta(cfg, { scope: SCOPE }, makeDeps().deps)
+    const it = second.items.find((i) => i.pkg === 'dsh-brief-sidebar')
+    assert.equal(it.outdated, false)
+    assert.deepEqual(it.upgradeBlocked.unmet, { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' })
+  })
+
+  it('浏览页 listMarket：已装条目 blocked → 不出可升级徽标数据（outdated=false）', async () => {
+    const { deps } = fakeDeps({
+      listInstalledPlugins: async () => mkInstalledPage([mkItem({ pkg: 'pkg-1', version: '1.0.0' })]),
+      npmLatest: async (pkg) => pkg === 'pkg-1' ? { version: '2.0.0', enginesDsh: '>=0.1.0-rc.2 <0.4.0-0' } : { version: '2.0.0' },
+      dshVersion: async () => '0.4.0-alpha.1',
+    })
+    const out = await listMarket(cfg, { scope: SCOPE, query: 'P1' }, deps)
+    const item = out.items.find((e) => e.id === 'p-1')
+    assert.ok(item, '收录条目在场')
+    assert.equal(item.installed, true)
+    assert.equal(item.outdated, false, 'blocked 不标可升级')
+    assert.ok(item.upgradeBlocked, 'blocked 结构随市场查询输出')
   })
 })

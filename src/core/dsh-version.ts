@@ -151,9 +151,32 @@ const ASAR_HEADER_JSON_MAX = 32 * 1024 * 1024
 const ASAR_PKG_MAX = 1024 * 1024
 
 /**
+ * asar 头 files 树的候选内嵌 package.json 条目序列：根 `files["package.json"]` 优先，
+ * 其后 `files["dsh"]["files"]["package.json"]` 兜底（issue #126 ④：DSH Desktop 的
+ * app.asar 根 package.json 是桌面壳 manifest（name 非 @deepseek-ai/dsh* → 根读取失败），
+ * 真实 runtime 包内嵌在 dsh/ 子目录——报告人实测 app.asar/dsh/package.json version =
+ * 0.4.0-alpha.1。嵌套条目的 offset 与根条目同语义（相对内容区起点的绝对偏移）。
+ * 候选逐个尝试：根条目 name 校验不过（壳 manifest）继续试嵌套，合法即返回（根优先）。
+ */
+function asarPkgEntryCandidates(files: unknown): Array<{ size?: unknown; offset?: unknown }> {
+  const tree = files as Record<string, { size?: unknown; offset?: unknown; files?: unknown } | undefined> | undefined
+  const candidates: Array<{ size?: unknown; offset?: unknown }> = []
+  const root = tree?.['package.json']
+  if (root) candidates.push(root)
+  const dshDir = tree?.['dsh']
+  const nested = dshDir !== null && typeof dshDir === 'object'
+    ? (dshDir as { files?: Record<string, { size?: unknown; offset?: unknown } | undefined> }).files
+    : undefined
+  const nestedPkg = nested?.['package.json']
+  if (nestedPkg) candidates.push(nestedPkg)
+  return candidates
+}
+
+/**
  * 单个 asar 的解析：pickle 头（@0 u32=4、@4 headerSize、@8 headerSize-4、@12 jsonLen、@16…JSON，
- * 内容区起点 = 8 + headerSize）→ 头 JSON 定位 files["package.json"]（size/offset 为字符串）→
- * 按 offset 读实体 package.json → name 前缀 + semver + 越界守卫。任一步失败静默 null（不抛）。
+ * 内容区起点 = 8 + headerSize）→ 头 JSON 定位内嵌 package.json 候选（根优先、dsh/ 嵌套兜底，
+ * size/offset 为字符串）→ 逐候选按 offset 读实体 package.json → name 前缀 + semver + 越界守卫，
+ * 首个合法者胜出。任一步失败静默 null（不抛）。
  */
 function readAsarPackageVersionAt(asarPath: string): string | null {
   let fd: number | null = null
@@ -172,20 +195,25 @@ function readAsarPackageVersionAt(asarPath: string): string | null {
     if (readSync(fd, jsonBuf, 0, jsonLen, 16) !== jsonLen) return null
     const header: unknown = JSON.parse(jsonBuf.toString('utf8'))
     const files = (header as { files?: unknown } | null)?.files
-    const entry = (files as Record<string, { size?: unknown; offset?: unknown } | undefined> | undefined)?.['package.json']
-    if (!entry) return null
-    const pkgOffset = Number(entry.offset)
-    const pkgSize = Number(entry.size)
-    if (!Number.isSafeInteger(pkgOffset) || pkgOffset < 0) return null
-    if (!Number.isSafeInteger(pkgSize) || pkgSize < 2 || pkgSize > ASAR_PKG_MAX) return null
-    const pkgBuf = Buffer.alloc(pkgSize)
-    if (readSync(fd, pkgBuf, 0, pkgSize, 8 + headerSize + pkgOffset) !== pkgSize) return null
-    const pkg: unknown = JSON.parse(pkgBuf.toString('utf8'))
-    const name = (pkg as { name?: unknown } | null)?.name
-    const version = (pkg as { version?: unknown } | null)?.version
-    if (typeof name !== 'string' || !ASAR_NAME_RE.test(name)) return null
-    if (typeof version !== 'string' || !ASAR_VERSION_RE.test(version)) return null
-    return version
+    for (const entry of asarPkgEntryCandidates(files)) {
+      const pkgOffset = Number(entry.offset)
+      const pkgSize = Number(entry.size)
+      if (!Number.isSafeInteger(pkgOffset) || pkgOffset < 0) continue
+      if (!Number.isSafeInteger(pkgSize) || pkgSize < 2 || pkgSize > ASAR_PKG_MAX) continue
+      const pkgBuf = Buffer.alloc(pkgSize)
+      if (readSync(fd, pkgBuf, 0, pkgSize, 8 + headerSize + pkgOffset) !== pkgSize) continue
+      try {
+        const pkg: unknown = JSON.parse(pkgBuf.toString('utf8'))
+        const name = (pkg as { name?: unknown } | null)?.name
+        const version = (pkg as { version?: unknown } | null)?.version
+        if (typeof name !== 'string' || !ASAR_NAME_RE.test(name)) continue
+        if (typeof version !== 'string' || !ASAR_VERSION_RE.test(version)) continue
+        return version
+      } catch {
+        continue
+      }
+    }
+    return null
   } catch {
     return null
   } finally {

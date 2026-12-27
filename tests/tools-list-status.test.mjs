@@ -277,3 +277,57 @@ describe('ADR-0039 spec D14：dshm_list refresh 参数', () => {
     assert.ok(list.description.includes('TTL cache'), list.description)
   })
 })
+
+// ---------- issue #126 ③：blocked 单独报出（不与 upgradable / up to date 混列） ----------
+describe('issue #126：dshm_list blocked 态', () => {
+  const BLOCKED = { target: '0.9.90', runtime: '0.4.0-alpha.1', unmet: { 'engines.dsh': '>=0.1.0-rc.2 <0.4.0-0' } }
+
+  it('blocked 项独立成态：不冒充 upgradable，也不算 up to date', async () => {
+    const { out } = await listOf({
+      items: [
+        item('blocked', { outdated: false, latestVersion: '0.9.90', upgradeBlocked: BLOCKED }),
+        item('lt', { latestVersion: '1.0.0' }),
+      ],
+    })
+    assert.equal(out.items[0].update, 'blocked')
+    assert.equal(out.items[1].update, 'latest')
+    assert.deepEqual(out.items[0].upgradeBlocked, BLOCKED, 'upgradeBlocked 结构透传 execute 输出')
+  })
+
+  it('计数头含 blocked 计数；blocked 分节报原因摘要（目标版本 + 要求 + 运行时）', async () => {
+    const { text } = await listOf({
+      items: [item('blocked', { outdated: false, latestVersion: '0.9.90', upgradeBlocked: BLOCKED })],
+    })
+    assert.ok(text.includes('Updates: upgradable 0 · blocked 1 · up to date 0'), text)
+    assert.ok(text.includes('Blocked (1)'), text)
+    assert.ok(text.includes('v0.9.90 requires engines.dsh >=0.1.0-rc.2 <0.4.0-0 — incompatible with DSH 0.4.0-alpha.1'), text)
+  })
+
+  it('清单行 updateLabel 为 blocked（含原因），非 upgradable / up to date', async () => {
+    const { text } = await listOf({
+      items: [item('blocked', { outdated: false, latestVersion: '0.9.90', upgradeBlocked: BLOCKED })],
+    })
+    const row = text.split('\n').find((l) => /^1\. /.test(l))
+    assert.ok(row.includes('blocked (v0.9.90 requires'), row)
+    assert.ok(!row.includes('up to date'), row)
+  })
+
+  it('标题投影：blocked 计数入标题', async () => {
+    const { title } = await listOf({
+      items: [item('blocked', { outdated: false, latestVersion: '0.9.90', upgradeBlocked: BLOCKED })],
+    })
+    assert.equal(title, 'Installed · 1 · blocked 1')
+  })
+
+  it('blocked 在场时「全部最新」句不出现（诚实契约）', async () => {
+    const { text } = await listOf({
+      items: [item('blocked', { outdated: false, latestVersion: '0.9.90', upgradeBlocked: BLOCKED })],
+    })
+    assert.ok(!text.includes('all are up to date'), text)
+  })
+
+  it('dshm_list 描述提及 blocked 态', async () => {
+    const { tool } = await loadTools({ items: [] })
+    assert.ok(tool('dshm_list').description.includes('blocked'), 'description 提及 blocked')
+  })
+})

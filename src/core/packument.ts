@@ -266,10 +266,34 @@ export async function warmPackumentFor(
 
 // ---------- 迁入的 registry 元数据函数（versions.ts 原名 re-export，import 位零改动） ----------
 
+/**
+ * npm 元数据 `engines` 对象中的 `dsh` 值（issue #126 兼容判定原料）。
+ * 仅接受字符串；engines 缺席/非对象/dsh 缺席/非字符串 → undefined（判定 fail-open）。
+ */
+function enginesDshOf(engines: unknown): string | undefined {
+  if (engines === null || typeof engines !== 'object' || Array.isArray(engines)) return undefined
+  const dsh = (engines as Record<string, unknown>).dsh
+  return typeof dsh === 'string' ? dsh : undefined
+}
+
+/** npm 元数据 peerDependencies 的键值对提取（字符串值原样；缺席/非对象 → undefined，区别于空对象）。 */
+function peersOf(peerDependencies: unknown): Record<string, string> | undefined {
+  if (peerDependencies === null || typeof peerDependencies !== 'object') return undefined
+  const peers: Record<string, string> = {}
+  for (const [name, range] of Object.entries(peerDependencies as Record<string, unknown>)) {
+    if (typeof range === 'string') peers[name] = range
+  }
+  return peers
+}
+
 export interface NpmLatest {
   version: string
   integrity?: string
   tarball?: string
+  /** 候选版 `engines.dsh` 原文（缺失 = 该版未声明 → 兼容判定 fail-open，issue #126） */
+  enginesDsh?: string
+  /** 候选版 peerDependencies 原样（字符串值键值对；缺失/非对象 → 不产生键） */
+  peers?: Record<string, string>
 }
 
 /** 精确版本 metadata（Task 8 integrity 校验使用，与 NpmLatest 同形）。 */
@@ -322,21 +346,17 @@ export async function npmVersion(
     const data = await fetcher<{
       version?: unknown
       dist?: { integrity?: unknown; tarball?: unknown }
+      engines?: unknown
       peerDependencies?: unknown
     }>(`${registryBase(base)}/${encodeURIComponent(pkg)}/${version}`, { timeoutMs, signal })
     const resolved = typeof data.version === 'string' ? data.version : ''
     if (!resolved) throw fail('PACKUMENT_VERSION_NOT_FOUND', `npm 未返回版本: ${pkg}@${version}`, 500, 'target')
-    const peers: Record<string, string> = {}
-    if (data.peerDependencies !== null && typeof data.peerDependencies === 'object') {
-      for (const [name, range] of Object.entries(data.peerDependencies as Record<string, unknown>)) {
-        if (typeof range === 'string') peers[name] = range
-      }
-    }
     return {
       version: resolved,
       integrity: typeof data.dist?.integrity === 'string' ? data.dist.integrity : undefined,
       tarball: typeof data.dist?.tarball === 'string' ? data.dist.tarball : undefined,
-      peers,
+      enginesDsh: enginesDshOf(data.engines),
+      peers: peersOf(data.peerDependencies) ?? {},
     }
   }
   const primary = registry?.trim() ? registry.trim() : await activeNpmRegistry()
@@ -454,9 +474,13 @@ async function npmLatestInner(
   if (!PKG_RE.test(pkg)) throw fail('PACKUMENT_BAD_NAME', `无效 npm 包名: ${pkg}`, 500, 'target')
   const fetcher = deps?.fetchJsonLimited ?? fetchJsonLimited
   const leg = async (base: string, ms: number): Promise<NpmLatest> => {
+    // /latest 响应自带 engines/peerDependencies（issue #126 报告人实测、本仓 npm view 复核）——
+    // 探测腿顺手保留，读侧 blocked 判定零新增 wire 请求
     const data = await fetcher<{
       version?: unknown
       dist?: { integrity?: unknown; tarball?: unknown }
+      engines?: unknown
+      peerDependencies?: unknown
     }>(`${registryBase(base)}/${encodeURIComponent(pkg)}/latest`, { timeoutMs: ms, signal })
     const version = typeof data.version === 'string' ? data.version : ''
     if (!version) throw fail('PACKUMENT_VERSION_NOT_FOUND', `npm 未返回版本: ${pkg}`, 500, 'target')
@@ -464,6 +488,8 @@ async function npmLatestInner(
       version,
       integrity: typeof data.dist?.integrity === 'string' ? data.dist.integrity : undefined,
       tarball: typeof data.dist?.tarball === 'string' ? data.dist.tarball : undefined,
+      enginesDsh: enginesDshOf(data.engines),
+      peers: peersOf(data.peerDependencies),
     }
   }
   const explicit = registry?.trim()

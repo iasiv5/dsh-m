@@ -266,7 +266,13 @@ describe('搬迁函数回归（签名形状锚）', () => {
       },
     })
     const latest = await npmLatest('x', 20_000, undefined, 'https://r.example', { fetchJsonLimited: w.fn })
-    assert.deepEqual(latest, { version: '1.2.3', integrity: 'sha512-x', tarball: 'https://t/x.tgz' })
+    // issue #126：/latest 响应的 engines/peerDependencies 随探测保留（缺席 → undefined，不产生有效值）
+    assert.deepEqual(latest, { version: '1.2.3', integrity: 'sha512-x', tarball: 'https://t/x.tgz', enginesDsh: undefined, peers: undefined })
+    const w2 = stubWire({ other: (url) => (url.endsWith('/latest')
+      ? { version: '2.0.0', engines: { dsh: '>=0.1.0-rc.2 <0.5.0-0', node: '>=20' }, peerDependencies: { react: '^18', '@deepseek-ai/dsh-llm': '>=0.1.0' } }
+      : doc()) })
+    const latest2 = await npmLatest('y', 20_000, undefined, 'https://r.example', { fetchJsonLimited: w2.fn })
+    assert.deepEqual(latest2, { version: '2.0.0', integrity: undefined, tarball: undefined, enginesDsh: '>=0.1.0-rc.2 <0.5.0-0', peers: { react: '^18', '@deepseek-ai/dsh-llm': '>=0.1.0' } }, 'engines.dsh 与 peers 提取')
     const pack = await npmPackument('x', 20_000, undefined, 'https://r.example', { fetchJsonLimited: w.fn })
     assert.deepEqual(pack, { versions: ['1.0.0', '1.1.0'] })
     const ver = await npmVersion('x', '1.2.3', 20_000, undefined, 'https://r.example', { fetchJsonLimited: w.fn })

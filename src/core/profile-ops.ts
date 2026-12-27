@@ -710,9 +710,17 @@ async function runManagedInstall(
               // 复读失败按未知处理：保留既有缺席文案（含「可能」字样，不断言）
             }
           }
+          // issue #126 回装兜底（如实结论）：官方精确版本豁免（`dsh plugin allow-version` 授予的
+          // name@version→runtime 授权表）不在 dsh-m 的 installBundle 投影接口内，dsh-m 无法在
+          // 回装腿自动激活（报告人手动豁免装回即官方通道）；官方 diagnostic 在场时把授予途径
+          // 并入恢复指引（官方 pluginCompatibilityWarning 同源措辞）。主防线 = 不兼容候选在
+          // precheck 即拦（写路径守卫），两步升级根本不会对 blocked 候选发起。
+          const exemptionHint = /incompatible with dsh/i.test(addDiagnostic)
+            ? `；如需显式接受风险：用 \`dsh plugin allow-version ${ctx.pkg}@${ctx.previousVersion}\` 或官方 Desktop 插件页授予精确版本豁免后重试`
+            : ''
           const message = installedVersion !== undefined
-            ? `升级失败且自动回装未完成，但账面显示 ${ctx.pkg}@${installedVersion} 已写入（激活阶段可能未完成）：请重启 Desktop 完成激活；如重启后仍异常，请在官方 Desktop 插件页手动处理${addDiagnostic !== '' ? `；升级失败原因：${addDiagnostic}` : ''}`
-            : `升级失败且自动回装旧版也失败（${ctx.pkg}@${ctx.previousVersion}）：插件当前可能缺席，请在官方 Desktop 插件页手动重装 ${ctx.pkg}@${ctx.previousVersion}${addDiagnostic !== '' ? `；升级失败原因：${addDiagnostic}` : ''}`
+            ? `升级失败且自动回装未完成，但账面显示 ${ctx.pkg}@${installedVersion} 已写入（激活阶段可能未完成）：请重启 Desktop 完成激活；如重启后仍异常，请在官方 Desktop 插件页手动处理${addDiagnostic !== '' ? `；升级失败原因：${addDiagnostic}` : ''}${exemptionHint}`
+            : `升级失败且自动回装旧版也失败（${ctx.pkg}@${ctx.previousVersion}）：插件当前可能缺席，请在官方 Desktop 插件页手动重装 ${ctx.pkg}@${ctx.previousVersion}${addDiagnostic !== '' ? `；升级失败原因：${addDiagnostic}` : ''}${exemptionHint}`
           throw new DesktopOpsError(
             'rollback-failed',
             message,

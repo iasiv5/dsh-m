@@ -23,7 +23,7 @@ import {
 import { _resetReleaseAgeCachesForTests } from '../lib/core/release-age.js'
 import { readUpgradeIntent } from '../lib/core/upgrade-intent.js'
 import '../lib/core/toggle.js';
-import { IncompatibleError } from '../lib/core/compat-check.js'
+import { IncompatibleError, precheckNpmCompat } from '../lib/core/compat-check.js'
 import { _resetMergedMarketForTests } from '../lib/core/merged-market.js'
 // R1-1：L2 物化代跨用例隔离（fixture 假身份可能同键；node --test 文件内共享模块状态）
 beforeEach(() => _resetMergedMarketForTests())
@@ -1499,5 +1499,82 @@ describe('ADR-0009 排除条目治理 + 供应链等待期（治理/预检/双�
       (err) => err.code === 'release-age-wait' && err.message.includes('排除条目治理：合并 dsh-m'),
     )
     assert.equal(calls.installBundle.length, 2)
+  })
+})
+
+// ---------- issue #126：写路径守卫（precheck 全口径先于 removeBundle）+ 回装豁免指引 ----------
+// 判定走真实 precheckNpmCompat（runtimeVersion/fetchVersion 注入）——证据是「官方口径判定」
+// 本身拦截，而非测试桩的预编答案。案例元数据 = npm 真实响应核对（2026-12-27 npm view）。
+describe('issue #126：写路径 precheck 全口径先于 removeBundle', () => {
+  const runtimePrecheck = (meta) => (pkg, version, opts) =>
+    precheckNpmCompat(pkg, version, { ...opts, runtimeVersion: '0.4.0-alpha.1', fetchVersion: async () => ({ version, ...meta }) })
+  const enginesOnly = { enginesDsh: '>=0.1.0-rc.2 <0.4.0-0', peers: { react: '^18.2.0' } }
+  const peersOnly = {
+    peers: {
+      '@deepseek-ai/dsh-llm': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-settings': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-llm-pi-ai': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-attachment': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-home-paths': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-atomic-write': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-host-webserver': '>=0.1.7-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.1.7-rc.1 <0.4.0-0',
+    },
+  }
+
+  it('升级臂 engines-only 不兼容（dsh-brief-sidebar 案例）→ IncompatibleError 且零 installBundle / 零 removeBundle', async () => {
+    const { service, calls } = managerStub()
+    const deps = { ...depsFor(service), precheck: runtimePrecheck(enginesOnly), listInstalled: async () => ({ items: [{ pkg: 'pkg-a', name: 'Plug A', version: '0.9.0' }] }), loadRegistry: async () => registryWith([ENTRY]) }
+    await assert.rejects(
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, deps),
+      (err) => err instanceof IncompatibleError && err.issue.peers['engines.dsh'] === '>=0.1.0-rc.2 <0.4.0-0',
+    )
+    assert.equal(calls.installBundle.length, 0, '不兼容候选根本不进安装（旧版不会被 remove）')
+    assert.equal(calls.removeBundle.length, 0, 'precheck 先于 removeBundle：两步升级未发起')
+  })
+
+  it('升级臂 peers-only 不兼容（dsh-connect-trae 案例）→ 同样在 removeBundle 之前拦截', async () => {
+    const { service, calls } = managerStub()
+    const deps = { ...depsFor(service), precheck: runtimePrecheck(peersOnly), listInstalled: async () => ({ items: [{ pkg: 'pkg-a', name: 'Plug A', version: '4.20.1' }] }), loadRegistry: async () => registryWith([ENTRY]) }
+    await assert.rejects(
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, deps),
+      (err) => err instanceof IncompatibleError && Object.keys(err.issue.peers).length === 8,
+    )
+    assert.equal(calls.installBundle.length, 0)
+    assert.equal(calls.removeBundle.length, 0)
+  })
+
+  it('安装臂 engines-only 不兼容 → IncompatibleError 且零委派（同口径）', async () => {
+    const { service, calls } = managerStub()
+    const deps = { ...depsFor(service), precheck: runtimePrecheck(enginesOnly) }
+    await assert.rejects(
+      () => desktopInstallFromRegistry('plug-a', {}, { scope: SCOPE }, deps),
+      (err) => err instanceof IncompatibleError,
+    )
+    assert.equal(calls.installBundle.length, 0)
+    assert.equal(calls.removeBundle.length, 0)
+  })
+
+  it('回装失败且官方 diagnostic 为兼容拒绝 → rollback-failed 文案带精确版本豁免授予指引', async () => {
+    const GUARD_FAIL = { changed: false, application: 'failed', stage: 'install', error: { code: 'already-installed' } }
+    const COMPAT_FAIL = (code) => ({
+      changed: false, application: 'failed', stage: 'install',
+      error: { code, diagnostic: 'dsh: installation rejected: Plugin pkg-a@X is incompatible with dsh 0.4.0-alpha.1: requirements {"engines.dsh":">=0.1.0-rc.2 <0.4.0-0"}. ... Exact-version exemption: not active.' },
+      packageResult: { exitCode: 1 },
+    })
+    const { service, calls } = managerStub({ installBundle: async (spec) => {
+      calls.installBundle.push({ spec })
+      if (calls.installBundle.length === 1) return { ...GUARD_FAIL }
+      if (calls.installBundle.length === 2) return COMPAT_FAIL('operation-error')
+      return COMPAT_FAIL('rollback-boom')
+    } })
+    const deps = { ...depsFor(service), precheck: async () => null, classifyActivation: async () => 'unknown', listInstalled: async () => ({ items: [{ pkg: 'pkg-a', name: 'Plug A', version: '0.9.0' }] }), loadRegistry: async () => registryWith([ENTRY]) }
+    await assert.rejects(
+      () => desktopUpgradeFromRegistry('pkg-a', {}, { scope: SCOPE }, deps),
+      (err) => err instanceof DesktopOpsError && err.code === 'rollback-failed'
+        && err.message.includes('dsh plugin allow-version pkg-a@0.9.0')
+        && err.message.includes('Exact-version exemption'),
+    )
+    assert.deepEqual(calls.installBundle.map((c) => c.spec), ['pkg-a@1.2.3', 'pkg-a@1.2.3', 'pkg-a@0.9.0'], '回装腿行为不变（豁免不在 dsh-m 控制内，如实指引）')
   })
 })
